@@ -1,0 +1,21 @@
+﻿id,name,barcode,cost,price,stock,image
+1,كوفي ميت اكياس 1 كيلو,cof001,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/Qatif_water_tower.jpg/330px-Qatif_water_tower.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+2,فول مع حمص شتورة 400 غرام,فول001,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Al_Andalus_%26_Christian_Kingdoms-ar.png/330px-Al_Andalus_%26_Christian_Kingdoms-ar.png?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+3,فول بالخلطة الفلسطينية 400 غرام,فول002,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Foul_Mdammis%2C_Tunisie.jpg/330px-Foul_Mdammis%2C_Tunisie.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+4,شاي الفاخر 140 غرام,شاي001,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e2/Moroccan_cups_of_tea_with_ment.jpg/330px-Moroccan_cups_of_tea_with_ment.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+5,شاي الفاخر 350 غرام,شاي002,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e2/Moroccan_cups_of_tea_with_ment.jpg/330px-Moroccan_cups_of_tea_with_ment.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+6,شاي نسرين 150 غرام,شاي004,0.0,1.0,0,
+7,شاي نسرين 350 غرام,شاي005,0.0,1.0,0,
+8,شاي الحصان 140 غرام,شاي006,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/Tea_in_different_grade_of_fermentation.jpg/330px-Tea_in_different_grade_of_fermentation.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+9,شاي الحصان 350 غرام,شاي007,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/Tea_in_different_grade_of_fermentation.jpg/330px-Tea_in_different_grade_of_fermentation.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+10,صلصة الضرة600 غرام,صلص002,0.0,1.0,0,https://thumb.wikimedia.org/wikipedia/commons/thumb/5/56/%D8%B1%D8%AC%D8%A7%D8%A1_%D8%A7%D9%84%D8%AC%D8%AF%D8%A7%D9%88%D9%8A_2016.jpg/330px-%D8%B1%D8%AC%D8%A7%D8%A1_%D8%A7%D9%84%D8%AC%D8%AF%D8%A7%D9%88%D9%8A_2016.jpg?utm_source=ar.wikipedia.org&utm_campaign=api&utm_content=thumbnail
+11,صلصة الدرة1400 غرام,صلص003,0.0,1.0,0,
+12,فول بالخلطة الفلسطينية شتورة 600 غرام,فول003,0.0,1.0,0,
+13,مايونيز ايراني950 غرام,ماي001,0.0,1.0,0,
+14,مايونيز ايراني 450 غرام,ماي002,0.0,1.0,0,
+15,مايونيز ايراني 280 غرام,ماي003,0.0,1.0,0,
+16,مرتديلا الدار180 غرام,مرت001,0.0,1.0,0,
+17,مرتديلا الدار 340 غرام,مرت002,0.0,1.0,0,
+18,مرتديلا الدار 800 غرام,مرت003,0.0,1.0,0,
+19,شامبو نورا كبير,شام001,0.0,1.0,0,
+20,خميرة بكمايا كبير 450 غرام,خمي001,0.0,1.0,0,

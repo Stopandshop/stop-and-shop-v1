@@ -865,7 +865,13 @@
     };
 
     if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-    firebase.firestore().enablePersistence()
+    const db = firebase.firestore();
+    try {
+        db.settings({ experimentalForceLongPolling: true, merge: true });
+    } catch (e) {
+        console.warn("تعذر تطبيق إعدادات Long Polling:", e);
+    }
+    db.enablePersistence()
     .catch((err) => {
         if (err.code == 'failed-precondition') {
             console.error("Persistence failed: Multiple tabs open");
@@ -874,7 +880,6 @@
         }
     });
 
-    const db = firebase.firestore();
     let products = [];
     let cart = [];
     let heldInvoices = [];
@@ -1166,6 +1171,7 @@
 
         const currentCartCopy = [...cart];
         const currentEmpName = typeof currentEmployee !== 'undefined' ? currentEmployee : 'الكاشير';
+        const customerInput = document.getElementById('customer-phone');
         
         const invoicePayload = {
             items: currentCartCopy.map(i => ({ name: i.name || '', qty: i.qty || 1, price: i.price || 0, barcode: i.barcode || i.id || '' })),
@@ -1177,8 +1183,13 @@
         };
 
         if (!navigator.onLine) {
-            if (printWindow && !printWindow.closed) printWindow.close();
             if (typeof saveInvoiceOffline === 'function') saveInvoiceOffline(invoicePayload);
+            if (shouldPrint && typeof printInvoice === "function") {
+                printInvoice(printWindow);
+            } else if (printWindow && !printWindow.closed) {
+                printWindow.close();
+            }
+            if (customerInput) customerInput.value = '';
             cart = [];
             if (typeof renderCart === "function") renderCart();
             alert("تم الحفظ في الوضع المحلي (أوفلاين) بنجاح!");
@@ -1230,7 +1241,6 @@
             }
 
             let customerMessage = ""; 
-            const customerInput = document.getElementById('customer-phone');
             
             if (customerInput && customerInput.value.trim() !== "" && pointsToSave > 0) {
                 const customerPhone = customerInput.value.trim();
@@ -1270,6 +1280,8 @@
 
             if (shouldPrint && typeof printInvoice === "function") {
                 printInvoice(printWindow);
+            } else if (printWindow && !printWindow.closed) {
+                printWindow.close();
             }
 
             alert(`تم حفظ العملية بنجاح بواسطة: ${currentEmpName}${customerMessage}`);
@@ -1279,9 +1291,14 @@
             if (typeof renderCart === "function") renderCart();
 
         } catch (e) { 
-            if (printWindow && !printWindow.closed) printWindow.close();
             console.error("خطأ أثناء الحفظ على السحابة، تم تحويل الفاتورة للـ Offline:", e);
             if (typeof saveInvoiceOffline === 'function') saveInvoiceOffline(invoicePayload);
+            if (shouldPrint && typeof printInvoice === "function") {
+                printInvoice(printWindow);
+            } else if (printWindow && !printWindow.closed) {
+                printWindow.close();
+            }
+            if (customerInput) customerInput.value = '';
             cart = [];
             if (typeof renderCart === "function") renderCart();
             alert("حدث خطأ في الاتصال بالسحابة، تم حفظ الفاتورة محلياً لتفادي ضياعها.");

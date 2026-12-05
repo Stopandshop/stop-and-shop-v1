@@ -1,39 +1,51 @@
-const cacheName = 'stop-shop-v26';// غيرنا v1 إلى v2
+const cacheName = 'stop-shop-v27';
 const staticAssets = [
   './',
+  './cashier.html',
   './index.html',
   './index.js',
-  './logo.jpg' // تأكد من مطابقة الامتداد هنا
+  './logo.jpg',
+  './wshish.jpg'
 ];
 
 // 1. التثبيت وتخزين الملفات الأساسية
-self.addEventListener('install', e => {
+self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(cacheName).then(cache => {
-      return cache.addAll(staticAssets);
-    })
+    caches.open(cacheName).then((cache) => cache.addAll(staticAssets))
   );
   self.skipWaiting();
 });
 
 // 2. تنظيف الكاش القديم عند التحديث
-self.addEventListener('activate', e => {
+self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then(keys => {
-      return Promise.all(
-        keys.filter(key => key !== cacheName).map(key => caches.delete(key))
-      );
-    })
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key !== cacheName)
+          .map((key) => caches.delete(key))
+      )
+    )
   );
+  self.clients.claim();
 });
 
-// 3. جلب البيانات (استراتيجية ذكية)
-self.addEventListener('fetch', e => {
+// 3. جلب البيانات بأمان دون إرجاع undefined
+self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
 
-  // إذا كان الطلب موجهاً لـ Firebase، اجلبه من الشبكة مباشرة
-  if (url.origin === location.origin) {
+  // تجاهل الطلبات غير GET، أو طلبات Firebase / Google APIs
+  if (
+    req.method !== 'GET' ||
+    url.hostname.includes('firestore.googleapis.com') ||
+    url.hostname.includes('firebaseio.com') ||
+    url.hostname.includes('googleapis.com')
+  ) {
+    return;
+  }
+
+  if (url.origin === self.location.origin) {
     e.respondWith(cacheFirst(req));
   } else {
     e.respondWith(networkFirst(req));
@@ -43,14 +55,40 @@ self.addEventListener('fetch', e => {
 async function cacheFirst(req) {
   const cache = await caches.open(cacheName);
   const cachedResponse = await cache.match(req);
-  return cachedResponse || fetch(req);
+  if (cachedResponse) {
+    return cachedResponse;
+  }
+
+  try {
+    const networkResponse = await fetch(req);
+    if (networkResponse && networkResponse.ok) {
+      cache.put(req, networkResponse.clone());
+    }
+    return networkResponse;
+  } catch (err) {
+    return new Response('Offline', {
+      status: 503,
+      statusText: 'Service Unavailable'
+    });
+  }
 }
 
 async function networkFirst(req) {
+  const cache = await caches.open(cacheName);
   try {
-    return await fetch(req);
+    const networkResponse = await fetch(req);
+    if (networkResponse && networkResponse.ok) {
+      cache.put(req, networkResponse.clone());
+    }
+    return networkResponse;
   } catch (err) {
-    const cache = await caches.open(cacheName);
-    return await cache.match(req);
+    const cachedResponse = await cache.match(req);
+    return (
+      cachedResponse ||
+      new Response('Offline', {
+        status: 503,
+        statusText: 'Service Unavailable'
+      })
+    );
   }
 }

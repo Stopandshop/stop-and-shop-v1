@@ -1,4 +1,4 @@
-const cacheName = 'stop-shop-v28';
+const cacheName = 'stop-shop-v29';
 const staticAssets = [
   './',
   './cashier.html',
@@ -30,12 +30,11 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// 3. جلب البيانات بأمان دون إرجاع undefined
+// 3. جلب البيانات بأمان
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
 
-  // تجاهل الطلبات غير GET، أو طلبات Firebase / Google APIs
   if (
     req.method !== 'GET' ||
     url.hostname.includes('firestore.googleapis.com') ||
@@ -45,8 +44,17 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  const isHtmlOrScript =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js');
+
   if (url.origin === self.location.origin) {
-    e.respondWith(cacheFirst(req));
+    if (isHtmlOrScript) {
+      e.respondWith(networkFirst(req));
+    } else {
+      e.respondWith(cacheFirst(req));
+    }
   } else {
     e.respondWith(networkFirst(req));
   }

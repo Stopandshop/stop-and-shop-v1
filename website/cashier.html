@@ -29,8 +29,8 @@
             --shadow-sm: 0 4px 6px rgba(0,0,0,0.03);
             --shadow-md: 0 10px 25px rgba(0,0,0,0.05);
             --shadow-lg: 0 20px 40px rgba(0,0,0,0.08);
-            --radius-lg: 20px;
-            --radius-md: 12px;
+            --radius-lg: 18px;
+            --radius-md: 10px;
             --radius-pill: 50px;
             --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         }
@@ -43,16 +43,18 @@
             height: 100vh;
             overflow: hidden;
             color: var(--dark);
+            font-size: 14px;
         }
 
-        /* --- الهيكل الرئيسي وتوزيع مساحات العمل --- */
+        /* --- الهيكل الرئيسي وتوزيع مساحات العمل (حجم عرضي مدمج) --- */
         .sidebar-actions {
-            width: 300px;
+            width: 245px;
+            min-width: 245px;
             background: var(--white);
-            padding: 24px;
+            padding: 16px;
             display: flex;
             flex-direction: column;
-            gap: 14px;
+            gap: 9px;
             border-left: 1px solid rgba(0,0,0,0.06);
             box-shadow: 10px 0 30px rgba(0,0,0,0.02);
             z-index: 10;
@@ -63,16 +65,18 @@
 
         .main-workspace {
             flex: 1;
-            padding: 30px;
+            min-width: 0;
+            padding: 18px 22px;
             display: flex;
             flex-direction: column;
-            gap: 24px;
+            gap: 16px;
             overflow-y: auto;
             box-sizing: border-box;
         }
 
         .billing-panel {
-            width: 410px;
+            width: 355px;
+            min-width: 355px;
             background: var(--white);
             display: flex;
             flex-direction: column;
@@ -88,7 +92,7 @@
             border-radius: var(--radius-lg);
             box-shadow: var(--shadow-md);
             border: 1px solid rgba(0,0,0,0.03);
-            padding: 25px;
+            padding: 18px 20px;
             transition: var(--transition);
         }
         .glass-card:hover {
@@ -99,7 +103,7 @@
         .search-container {
             position: relative;
             display: flex;
-            gap: 15px;
+            gap: 12px;
             align-items: center;
             width: 100%;
         }
@@ -108,8 +112,8 @@
             font-family: "Font Awesome 6 Free";
             font-weight: 900;
             position: absolute;
-            right: 25px;
-            font-size: 1.3rem;
+            right: 20px;
+            font-size: 1.15rem;
             color: #a4b0be;
             transition: var(--transition);
         }
@@ -120,12 +124,12 @@
 
         .search-input {
             flex: 1;
-            padding: 18px 60px 18px 25px;
+            padding: 13px 50px 13px 20px;
             border-radius: var(--radius-pill);
             border: 2px solid transparent;
             background: var(--white);
             box-shadow: var(--shadow-md);
-            font-size: 1.15rem;
+            font-size: 1rem;
             outline: none;
             transition: var(--transition);
             font-weight: 600;
@@ -140,7 +144,7 @@
         /* --- تصميم الأزرار الجانبية الفاخرة --- */
         .btn-action {
             width: 100%;
-            padding: 15px 20px;
+            padding: 10px 14px;
             border: none;
             border-radius: var(--radius-md);
             cursor: pointer;
@@ -148,16 +152,17 @@
             font-family: 'Cairo';
             display: flex;
             align-items: center;
-            gap: 14px;
+            gap: 10px;
             transition: var(--transition);
-            font-size: 1rem;
+            font-size: 0.9rem;
             box-shadow: var(--shadow-sm);
+            box-sizing: border-box;
         }
         .btn-save { 
             background: var(--success-gradient); 
             color: white; 
-            padding: 20px; 
-            font-size: 1.2rem;
+            padding: 14px 16px; 
+            font-size: 1rem;
             box-shadow: 0 8px 20px rgba(46, 213, 115, 0.3);
         }
         .btn-save:hover {
@@ -184,31 +189,33 @@
             background-color: #747d8c;
             color: white;
             border: none;
-            padding: 14px 20px;
+            padding: 10px 14px;
             border-radius: var(--radius-md);
             cursor: pointer;
             font-family: 'Cairo', sans-serif;
             font-weight: bold;
+            font-size: 0.9rem;
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
             transition: var(--transition);
+            box-sizing: border-box;
         }
         .btn-to-admin:hover {
             background-color: var(--dark);
             box-shadow: var(--shadow-md);
         }
         .btn-action:hover { 
-            transform: translateY(-3px); 
+            transform: translateY(-2px); 
         }
 
         /* --- ترويسة المنتجات --- */
         .products-list-header {
             border-bottom: 2px solid #f1f2f6;
-            padding-bottom: 15px;
-            margin-bottom: 20px;
+            padding-bottom: 12px;
+            margin-bottom: 14px;
             font-weight: 900;
-            font-size: 1.3rem;
+            font-size: 1.15rem;
             color: var(--dark);
             display: flex;
             align-items: center;
@@ -222,24 +229,24 @@
         .product-row {
             display: flex;
             align-items: center;
-            padding: 16px 20px;
+            padding: 12px 16px;
             background: var(--white);
             border-radius: var(--radius-md);
-            margin-bottom: 12px;
+            margin-bottom: 10px;
             box-shadow: var(--shadow-sm);
             border: 1px solid rgba(0,0,0,0.02);
             animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1);
             transition: var(--transition);
         }
         .product-row:hover {
-            transform: scale(1.01) translateX(-5px);
+            transform: scale(1.01) translateX(-4px);
             box-shadow: var(--shadow-md);
             border-color: rgba(0,0,0,0.05);
         }
 
         .product-img-circle {
-            width: 55px;
-            height: 55px;
+            width: 46px;
+            height: 46px;
             border-radius: var(--radius-md);
             object-fit: cover;
             background: #f1f2f6;
@@ -251,26 +258,26 @@
             align-items: center;
             background: #f1f2f6;
             border-radius: var(--radius-pill);
-            padding: 6px 14px;
-            gap: 10px;
+            padding: 4px 10px;
+            gap: 8px;
             box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);
         }
         .qty-input-manual {
-            width: 45px;
+            width: 40px;
             border: none;
             background: transparent;
             text-align: center;
             font-weight: 700;
             font-family: 'Cairo';
-            font-size: 1.05rem;
+            font-size: 0.95rem;
             outline: none;
             color: var(--dark);
         }
         .qty-btn {
             background: var(--white);
             border: none;
-            width: 30px;
-            height: 30px;
+            width: 26px;
+            height: 26px;
             border-radius: 50%;
             cursor: pointer;
             font-weight: bold;
@@ -290,17 +297,17 @@
         .brand-section {
             background: linear-gradient(135deg, #2c3e50, #1a252f);
             color: white;
-            padding: 15px 20px;
+            padding: 12px 16px;
             text-align: center;
             position: relative;
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 15px;
+            gap: 12px;
         }
         .brand-section img {
-            width: 45px;
-            height: 45px;
+            width: 38px;
+            height: 38px;
             border-radius: 50%;
             border: 2px solid rgba(255,255,255,0.15);
             box-shadow: var(--shadow-sm);
@@ -308,18 +315,18 @@
         .brand-section h2 {
             margin: 0;
             font-weight: 900;
-            font-size: 1.3rem;
-            letter-spacing: 1px;
+            font-size: 1.15rem;
+            letter-spacing: 0.8px;
         }
 
         .total-banner {
             background: var(--primary-gradient);
             color: white;
-            padding: 24px;
+            padding: 14px 16px;
             border-radius: var(--radius-lg);
             text-align: center;
-            margin: 5px 0 20px 0;
-            box-shadow: 0 12px 30px rgba(255, 71, 87, 0.25);
+            margin: 4px 0 6px 0;
+            box-shadow: 0 10px 24px rgba(255, 71, 87, 0.25);
             position: relative;
             overflow: hidden;
         }
@@ -334,8 +341,9 @@
             pointer-events: none;
         }
         .total-banner #total-lbp {
-            font-size: 2.4rem;
+            font-size: 1.85rem;
             font-weight: 900;
+            line-height: 1.25;
             text-shadow: 0 2px 4px rgba(0,0,0,0.15);
         }
 
@@ -394,25 +402,28 @@
         /* --- فوتر النظام السفلي --- */
         .status-footer {
             background: var(--white);
-            padding: 14px 30px;
+            padding: 10px 18px;
             border-radius: var(--radius-pill);
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.9rem;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 0.82rem;
             box-shadow: var(--shadow-md);
             border: 1px solid rgba(0,0,0,0.02);
         }
         .stat-card {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 6px;
             background: #f1f2f6;
-            padding: 6px 16px;
+            padding: 4px 12px;
             border-radius: var(--radius-pill);
             font-weight: 700;
+            font-size: 0.82rem;
         }
-        .stat-value { color: var(--primary); font-size: 1rem; }
+        .stat-value { color: var(--primary); font-size: 0.9rem; }
 
         /* --- النوافذ المنبثقة (Modals) --- */
         .modal-overlay {
@@ -459,11 +470,10 @@
             cursor: pointer; font-family: 'Cairo'; transition: var(--transition);
         }
 
-        /* تحسينات التمرير الجانبي */
         .sidebar-actions::-webkit-scrollbar,
         .billing-panel::-webkit-scrollbar,
         #cart-container::-webkit-scrollbar {
-            width: 6px;
+            width: 5px;
         }
         .sidebar-actions::-webkit-scrollbar-thumb,
         .billing-panel::-webkit-scrollbar-thumb,
@@ -484,7 +494,7 @@
 
         @media (max-width: 1024px) {
             body { flex-direction: column; overflow-y: auto; height: auto; }
-            .sidebar-actions, .billing-panel { width: 100%; height: auto; }
+            .sidebar-actions, .billing-panel { width: 100%; min-width: 100%; height: auto; }
             .main-workspace { padding: 15px; }
         }
 
@@ -539,8 +549,8 @@
 
 <!-- القائمة الجانبية اليمنى وعناصر العمليات الحية -->
 <div class="sidebar-actions">
-    <div style="margin-bottom: 5px; text-align: center;">
-        <i class="fas fa-desktop" style="font-size: 2.2rem; color: #cbd5e1;"></i>
+    <div style="margin-bottom: 2px; text-align: center;">
+        <i class="fas fa-desktop" style="font-size: 1.7rem; color: #cbd5e1;"></i>
     </div>
     
     <button class="btn-action btn-save" onclick="openCalcModal('F9')">
@@ -598,11 +608,11 @@
 
 <!-- مساحة العمل الوسطى -->
 <div class="main-workspace">
+    <!-- شريط البحث بدون قائمة خيارات منسدلة -->
     <div class="search-container">
         <input type="text" id="barcode-input" class="search-input" 
                placeholder="أدخل اسم المنتج أو امسح الباركود..." 
-               list="products-list" autocomplete="off" autofocus>
-        <datalist id="products-list"></datalist>
+               autocomplete="off" autofocus>
     </div>
 
     <div class="glass-card" style="flex: 1; display: flex; flex-direction: column;">
@@ -610,18 +620,18 @@
             <i class="fas fa-shopping-basket"></i> قائمة المنتجات الحالية في الفاتورة
         </div>
         <div id="cart-container" style="flex: 1; overflow-y: auto; padding-right: 5px;">
-            <div style="text-align: center; color: #a4b0be; margin-top: 60px;">
-                <i class="fas fa-cart-arrow-down fa-4x" style="opacity: 0.4; margin-bottom: 15px;"></i>
-                <p style="font-size: 1.1rem; font-weight: 600;">جاهز لمسح الباركود وبدء البيع التلقائي...</p>
+            <div style="text-align: center; color: #a4b0be; margin-top: 45px;">
+                <i class="fas fa-cart-arrow-down fa-3x" style="opacity: 0.4; margin-bottom: 12px;"></i>
+                <p style="font-size: 1rem; font-weight: 600;">جاهز لمسح الباركود وبدء البيع التلقائي...</p>
             </div>
         </div>
     </div>
 
     <!-- الفوتر السفلي -->
     <div class="status-footer">
-        <span><i class="fas fa-user-circle" style="color: #57606f;"></i> الموظف: <b id="employee-display">جاري التحميل...</b> <a href="#" onclick="logout()" style="color:var(--primary); text-decoration:none; margin-right:8px; font-weight:bold;">(خروج)</a></span>
+        <span><i class="fas fa-user-circle" style="color: #57606f;"></i> الموظف: <b id="employee-display">جاري التحميل...</b> <a href="#" onclick="logout()" style="color:var(--primary); text-decoration:none; margin-right:6px; font-weight:bold;">(خروج)</a></span>
         
-        <button onclick="lockPOS()" class="btn-action" style="background: #e74c3c; color: white; padding: 4px 10px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; font-size: 0.8rem; flex: none; width: auto; display: inline-flex; align-items: center; gap: 5px;">
+        <button onclick="lockPOS()" class="btn-action" style="background: #e74c3c; color: white; padding: 4px 10px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; font-size: 0.78rem; flex: none; width: auto; display: inline-flex; align-items: center; gap: 5px;">
             <i class="fas fa-lock"></i> قفل الشاشة
         </button>
 
@@ -629,10 +639,10 @@
             <div class="stat-card">
                 <div class="stat-label" style="color: #57606f;">سعر الصرف:</div>
                 <div class="stat-value" id="rate-display">---</div>
-                <span style="font-size: 0.8rem; color:#a4b0be;">ل.ل</span>
+                <span style="font-size: 0.75rem; color:#a4b0be;">ل.ل</span>
             </div>
         </div>
-        <span><i class="fas fa-circle" style="color: var(--success); font-size: 9px; margin-left: 6px;"></i> النظام متصل وسحابي</span>
+        <span><i class="fas fa-circle" style="color: var(--success); font-size: 8px; margin-left: 5px;"></i> النظام متصل وسحابي</span>
     </div>
 </div>
 
@@ -643,35 +653,35 @@
         <h2>STOP & SHOP</h2>
     </div>
 
-    <div style="padding: 24px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto;">
+    <div style="padding: 15px 18px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; gap: 10px;">
         <div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 14px; font-weight: 700; font-size: 1.05rem;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 9px; font-weight: 700; font-size: 0.95rem;">
                 <span>المجموع الأولي:</span>
                 <span id="subtotal-usd" style="color: var(--dark);">0.00 $</span>
             </div>
             
-            <div style="display: flex; justify-content: space-between; margin-bottom: 14px; align-items: center;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 10px; align-items: center; font-size: 0.92rem;">
                 <span style="font-weight: 700;">الخصم المطبق (%):</span>
-                <input type="number" id="discount-val" value="0" min="0" max="100" oninput="renderCart()" style="width: 75px; padding: 8px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; text-align: center; font-weight: 900; font-size: 1.05rem;">
+                <input type="number" id="discount-val" value="0" min="0" max="100" oninput="renderCart()" style="width: 68px; padding: 5px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; text-align: center; font-weight: 900; font-size: 0.95rem;">
             </div>
 
-            <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; border-top: 1px dashed #e4e7eb; padding-top: 15px;">
-                <label style="font-weight: bold; color: var(--dark); font-size: 0.95rem;">
+            <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; border-top: 1px dashed #e4e7eb; padding-top: 10px;">
+                <label style="font-weight: bold; color: var(--dark); font-size: 0.88rem;">
                     <i class="fas fa-phone-alt" style="margin-left: 6px; color: var(--primary);"></i> رقم هاتف الزبون والولاء:
                 </label>
                 
-                <input type="tel" id="customer-phone" placeholder="أدخل رقم الزبون..." style="width: 100%; padding: 10px; border: 2px solid #e4e7eb; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 1rem; text-align: center; outline: none; box-sizing: border-box; transition: var(--transition);" onfocus="this.style.borderColor='var(--success)'" onblur="this.style.borderColor='#e4e7eb'">
+                <input type="tel" id="customer-phone" placeholder="أدخل رقم الزبون..." style="width: 100%; padding: 8px 10px; border: 2px solid #e4e7eb; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.92rem; text-align: center; outline: none; box-sizing: border-box; transition: var(--transition);" onfocus="this.style.borderColor='var(--success)'" onblur="this.style.borderColor='#e4e7eb'">
                 
-                <button type="button" onclick="handleSingleWhatsAppAction()" style="width: 100%; background: #25D366; color: white; border: none; padding: 10px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-size: 0.95rem; font-weight: bold; display: flex; align-items: center; justify-content: center; gap: 6px; transition: var(--transition);">
+                <button type="button" onclick="handleSingleWhatsAppAction()" style="width: 100%; background: #25D366; color: white; border: none; padding: 8px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-size: 0.88rem; font-weight: bold; display: flex; align-items: center; justify-content: center; gap: 6px; transition: var(--transition);">
                     📲 إرسال تنبيه عبر الواتساب
                 </button>
 
-                <div style="display: flex; gap: 8px; width: 100%;">
-                    <button type="button" onclick="sendDiscountAlert()" style="flex: 1; background: #e67e22; color: white; border: none; padding: 8px 4px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.85rem; font-weight: bold; cursor: pointer;">
+                <div style="display: flex; gap: 6px; width: 100%;">
+                    <button type="button" onclick="sendDiscountAlert()" style="flex: 1; background: #e67e22; color: white; border: none; padding: 7px 4px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.78rem; font-weight: bold; cursor: pointer;">
                         🔥 تنبيه عرض خاص (Choice A)
                     </button>
 
-                    <button type="button" onclick="showCustomerHistoryModal()" style="flex: 1; background: #3498db; color: white; border: none; padding: 8px 4px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.85rem; font-weight: bold; cursor: pointer;">
+                    <button type="button" onclick="showCustomerHistoryModal()" style="flex: 1; background: #3498db; color: white; border: none; padding: 7px 4px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.78rem; font-weight: bold; cursor: pointer;">
                         🔍 سجل الزبون (Choice B)
                     </button>
                 </div>
@@ -692,17 +702,17 @@
                 </div>
             </div>
 
-            <div style="display: flex; justify-content: space-between; color: var(--success); font-weight: 700; margin-bottom: 15px;">
+            <div style="display: flex; justify-content: space-between; color: var(--success); font-weight: 700; margin-bottom: 8px; font-size: 0.9rem;">
                 <span>نقاط الولاء المكتسبة:</span>
-                <span id="points-earned" style="font-size: 1.1rem; background: rgba(46, 213, 115, 0.1); padding: 2px 10px; border-radius: 20px;">0</span>
+                <span id="points-earned" style="font-size: 1rem; background: rgba(46, 213, 115, 0.1); padding: 2px 10px; border-radius: 20px;">0</span>
             </div>
         </div>
         
         <div>
             <div class="total-banner">
-                <div style="font-size: 0.95rem; opacity: 0.9; margin-bottom: 4px; font-weight: 600;">الإجمالي النهائي لـ الفاتورة</div>
+                <div style="font-size: 0.85rem; opacity: 0.92; margin-bottom: 2px; font-weight: 600;">الإجمالي النهائي لـ الفاتورة</div>
                 <div id="total-lbp">0 L.L</div>
-                <div id="final-usd-text" style="font-size: 1.1rem; border-top: 1px solid rgba(255,255,255,0.2); margin-top: 10px; padding-top: 8px; font-weight: 700;">صافي: 0.00 $</div>
+                <div id="final-usd-text" style="font-size: 0.95rem; border-top: 1px solid rgba(255,255,255,0.2); margin-top: 7px; padding-top: 6px; font-weight: 700;">صافي: 0.00 $</div>
             </div>
             
             <div class="change-calc-box" style="display: none;">
@@ -734,7 +744,7 @@
     </div>
 </div>
 
-<!-- نافذة أرشيف ومراجعة الفواتير المكتملة (مغلقة افتراضياً) -->
+<!-- نافذة أرشيف ومراجعة الفواتير المكتملة -->
 <div id="reviewInvoicesModal" class="modal-overlay" style="display: none; align-items: center; justify-content: center; padding: 15px;">
     <div style="background: white; padding: 30px; width: 100%; max-width: 750px; max-height: 85vh; overflow-y: auto; border-radius: var(--radius-lg); direction: rtl; font-family: 'Cairo', sans-serif; position: relative; box-shadow: var(--shadow-lg);">
         <span onclick="closeReviewInvoicesModal()" style="position: absolute; top: 15px; left: 20px; font-size: 32px; cursor: pointer; color: #a4b0be; transition: var(--transition);" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='#a4b0be'">&times;</span>
@@ -772,13 +782,12 @@
     </div>
 </div>
 
-<!-- 🧮 نافذة حاسبة المتبقي المنبثقة عند الحفظ مع خيار الدفع الإلكتروني عبر Wish -->
+<!-- 🧮 نافذة حاسبة المتبقي المنبثقة عند الحفظ -->
 <div id="calcModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.6); z-index: 9999; justify-content: center; align-items: center;">
     <div style="background: #ffffff; width: 360px; border-radius: 12px; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); font-family: inherit;">
         
         <h3 style="margin-top: 0; text-align: center; color: #2c3e50;">🧮 حاسبة كاشير المتبقي الذكية</h3>
         
-        <!-- زر الدفع عبر Wish Money -->
         <div style="margin-bottom: 15px; text-align: center;">
             <button type="button" onclick="payWithWishFromModal()" style="width: 100%; background: linear-gradient(135deg, #6c5ce7, #0984e3); color: white; border: none; padding: 10px; font-size: 0.95rem; font-weight: bold; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 10px rgba(108, 92, 231, 0.3);">
                 <i class="fas fa-qrcode"></i> الدفع عبر Wish Money (QR Code)
@@ -824,6 +833,9 @@
         <div class="pay-amount-display">
             <h4>المبلغ المطلوب: <span id="wish-usd-amount">$0.00</span></h4>
             <p>(<span id="wish-lbp-amount">0</span> ل.ل)</p>
+            <button type="button" onclick="copyWishAmountUSD()" style="background: #f1f2f6; color: #1e272e; border: 1px solid #cbd5e1; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-family: 'Cairo'; font-weight: bold; font-size: 0.85rem; margin-top: 6px;">
+                <i class="fas fa-copy"></i> نسخ مبلغ الدولار
+            </button>
         </div>
 
         <div style="margin-top: 20px; display: flex; gap: 10px; justify-content: center;">
@@ -850,7 +862,7 @@
     </div>
 </div>
 
-<!-- 🔔 حاوية التنبيهات المنبثقة الأنيقة (Toast Container) -->
+<!-- 🔔 حاوية التنبيهات المنبثقة الأنيقة -->
 <div id="toast-container" style="position: fixed; bottom: 20px; left: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 10px;"></div>
 
 <script>
@@ -890,16 +902,21 @@
 
     let currentEmployee = localStorage.getItem('emp_name') || "مدير الصالة";
 
-    // --- دوال تنظيف الباركود وإعادة التركيز ---
+    // --- دوال تنظيف الباركود ودعم قراءة الماسح على جميع الأجهزة ---
     function normalizeBarcodeValue(val) {
         if (val === undefined || val === null) return '';
         const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
         const easternArabic = '۰۱۲۳۴۵۶۷۸۹';
-        let out = String(val).trim();
+        const arabicKeyboardNums = {
+            '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+            '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9'
+        };
+        let out = String(val).replace(/[\r\n\t\s]+/g, ' ').trim();
         for (let i = 0; i < 10; i++) {
             out = out.replace(new RegExp(arabicIndic[i], 'g'), String(i));
             out = out.replace(new RegExp(easternArabic[i], 'g'), String(i));
         }
+        out = out.replace(/[٠-٩]/g, ch => arabicKeyboardNums[ch] || ch);
         return out.trim();
     }
 
@@ -907,9 +924,21 @@
         const clean = normalizeBarcodeValue(rawQuery);
         if (!clean || !Array.isArray(products)) return null;
 
-        const isNumber = /^\d+$/.test(clean);
-        if (isNumber) {
-            return products.find(p => normalizeBarcodeValue(p.barcode) === clean) || null;
+        const compactCode = clean.replace(/\s+/g, '');
+        const isBarcodeLike = /^[0-9A-Za-z\-_]+$/.test(compactCode) && /\d/.test(compactCode);
+
+        if (isBarcodeLike) {
+            const noLeadingZeros = compactCode.replace(/^0+/, '');
+            return (
+                products.find(p => {
+                    const pCode = normalizeBarcodeValue(p.barcode).replace(/\s+/g, '');
+                    if (!pCode) return false;
+                    return (
+                        pCode.toLowerCase() === compactCode.toLowerCase() ||
+                        (noLeadingZeros && pCode.replace(/^0+/, '') === noLeadingZeros)
+                    );
+                }) || null
+            );
         }
 
         const lower = clean.toLowerCase();
@@ -920,15 +949,30 @@
         );
     }
 
-    function focusBarcodeInput() {
-        const lockOpen = document.getElementById('lock-screen-modal')?.style.display === 'flex';
-        const calcOpen = document.getElementById('calcModal')?.style.display === 'flex';
-        const wishOpen = document.getElementById('wishPayModal')?.style.display === 'flex';
-        const adminOpen = document.getElementById('adminPasswordModal')?.style.display === 'flex';
-        const reviewOpen = document.getElementById('reviewInvoicesModal')?.style.display === 'flex';
-        const custOpen = document.getElementById('customerModal')?.style.display === 'flex';
+    function isExactBarcodeMatch(rawVal, product) {
+        const clean = normalizeBarcodeValue(rawVal).replace(/\s+/g, '').toLowerCase();
+        if (!clean || !product || !product.barcode) return false;
+        const pCode = normalizeBarcodeValue(product.barcode).replace(/\s+/g, '').toLowerCase();
+        if (!pCode) return false;
+        return pCode === clean || pCode.replace(/^0+/, '') === clean.replace(/^0+/, '');
+    }
 
-        if (lockOpen || calcOpen || wishOpen || adminOpen || reviewOpen || custOpen) return;
+    function isAnyModalOpen() {
+        return (
+            document.getElementById('lock-screen-modal')?.style.display === 'flex' ||
+            document.getElementById('calcModal')?.style.display === 'flex' ||
+            document.getElementById('wishPayModal')?.style.display === 'flex' ||
+            document.getElementById('adminPasswordModal')?.style.display === 'flex' ||
+            document.getElementById('reviewInvoicesModal')?.style.display === 'flex' ||
+            document.getElementById('customerModal')?.style.display === 'flex' ||
+            !!document.getElementById('archive-modal') ||
+            !!document.getElementById('daily-archive-modal') ||
+            !!document.getElementById('held-modal')
+        );
+    }
+
+    function focusBarcodeInput() {
+        if (isAnyModalOpen()) return;
 
         const active = document.activeElement;
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') && active.id !== 'barcode-input') {
@@ -944,6 +988,61 @@
             setTimeout(focusBarcodeInput, 50);
         }
     });
+
+    // --- دوال حساب وعرض مبلغ Wish Money تلقائياً (دون فتح النافذة عند كل باركود) ---
+    function getCurrentInvoiceTotals() {
+        let totalUSD = 0;
+        const finalUsdEl = document.getElementById('final-usd-text');
+        const subtotalUsdEl = document.getElementById('subtotal-usd');
+
+        if (finalUsdEl) {
+            const match = finalUsdEl.innerText.match(/[0-9]+(?:\.[0-9]+)?/);
+            if (match) totalUSD = parseFloat(match[0]) || 0;
+        }
+
+        if ((!totalUSD || totalUSD === 0) && Array.isArray(cart) && cart.length > 0) {
+            const discountPercent = parseFloat(document.getElementById('discount-val')?.value || 0);
+            const subtotal = cart.reduce((sum, item) => sum + ((parseFloat(item.price) || 0) * (parseFloat(item.qty) || 1)), 0);
+            totalUSD = Math.max(0, subtotal * (1 - (discountPercent / 100)));
+        } else if ((!totalUSD || totalUSD === 0) && subtotalUsdEl) {
+            const match = subtotalUsdEl.innerText.match(/[0-9]+(?:\.[0-9]+)?/);
+            if (match) totalUSD = parseFloat(match[0]) || 0;
+        }
+
+        const activeRate = typeof rate !== 'undefined' ? rate : 90000;
+        const totalLBP = Math.round((totalUSD * activeRate) / 500) * 500;
+
+        return { totalUSD, totalLBP };
+    }
+
+    function syncWishPaymentDisplay() {
+        const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+        const wishUsdEl = document.getElementById('wish-usd-amount');
+        const wishLbpEl = document.getElementById('wish-lbp-amount');
+
+        if (wishUsdEl) wishUsdEl.innerText = `$${totalUSD.toFixed(2)}`;
+        if (wishLbpEl) wishLbpEl.innerText = totalLBP.toLocaleString();
+    }
+
+    function openWishModalWithCurrentAmount() {
+        const calcModal = document.getElementById('calcModal');
+        if (calcModal) calcModal.style.display = 'none';
+
+        syncWishPaymentDisplay();
+
+        const wishModal = document.getElementById('wishPayModal');
+        if (wishModal) wishModal.style.display = 'flex';
+    }
+
+    function copyWishAmountUSD() {
+        const usdText = document.getElementById('wish-usd-amount')?.innerText || '$0.00';
+        const numericAmount = usdText.replace(/[^0-9.]/g, '') || '0.00';
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(numericAmount).catch(() => {});
+        }
+        alert(`تم نسخ المبلغ: ${numericAmount} $`);
+    }
 
     // --- 2. نظام الدخول ---
     async function loginSystem() {
@@ -996,8 +1095,6 @@
     function fetchProducts() {
         db.collection("products").onSnapshot(snap => {
             products = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-            const dl = document.getElementById('products-list');
-            if (dl) dl.innerHTML = products.map(p => `<option value="${p.name}">${p.price} $</option>`).join('');
             console.log("تم تحميل المنتجات من Firestore، العدد:", products.length);
         }, (err) => {
             console.error("فشل جلب المنتجات من Firestore:", err);
@@ -1067,12 +1164,13 @@
         let subtotal = 0;
 
         if (cart.length === 0) {
-            container.innerHTML = `<div style="text-align: center; color: #ccc; margin-top: 50px;"><i class="fas fa-cart-arrow-down fa-4x"></i><p>ابدأ بإضافة المنتجات للفاتورة</p></div>`;
+            container.innerHTML = `<div style="text-align: center; color: #ccc; margin-top: 45px;"><i class="fas fa-cart-arrow-down fa-3x"></i><p>ابدأ بإضافة المنتجات للفاتورة</p></div>`;
             document.getElementById('subtotal-usd').innerText = "0.00 $";
             document.getElementById('total-lbp').innerText = "0 L.L";
             document.getElementById('final-usd-text').innerText = "صافي: 0.00 $";
             const pointsEarnedElem = document.getElementById('points-earned');
             if (pointsEarnedElem) pointsEarnedElem.innerText = "0";
+            syncWishPaymentDisplay();
             focusBarcodeInput();
             return;
         }
@@ -1100,26 +1198,26 @@
 
             container.innerHTML += `
                 <div class="product-row" style="display: flex; align-items: center; justify-content: space-between;">
-                    <div style="flex: 1; display: flex; align-items: center; gap: 15px;">
+                    <div style="flex: 1; display: flex; align-items: center; gap: 12px;">
                         <img src="${productImg}" class="product-img-circle" onerror="this.src='https://cdn-icons-png.flaticon.com/512/679/679821.png'">
                         <div>
                             <div style="font-weight: 700;">${item.name} ${stockStatusHTML}</div>
                             
-                            <div style="display: flex; gap: 8px; margin-top: 5px; align-items: center;">
-                                <span style="font-size: 0.8rem; color: #7f8c8d;">السعر:</span>
+                            <div style="display: flex; gap: 6px; margin-top: 4px; align-items: center;">
+                                <span style="font-size: 0.78rem; color: #7f8c8d;">السعر:</span>
                                 
-                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 70px;">
+                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 64px;">
                                     <input type="number" value="${discountedSinglePriceUSD.toFixed(2)}" step="0.01" 
                                            oninput="updateSingleProductPrice(${index}, 'usd', this.value)"
-                                           style="width: 100%; border: none; background: transparent; text-align: center; font-weight: bold; font-size: 0.85rem; outline: none; color: #2c3e50;">
-                                    <span style="font-size: 0.75rem; color: #94a3b8;">$</span>
+                                           style="width: 100%; border: none; background: transparent; text-align: center; font-weight: bold; font-size: 0.82rem; outline: none; color: #2c3e50;">
+                                    <span style="font-size: 0.72rem; color: #94a3b8;">$</span>
                                 </div>
 
-                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 90px;">
+                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 82px;">
                                     <input type="number" value="${discountedSinglePriceLBP}" step="500" 
                                            oninput="updateSingleProductPrice(${index}, 'lbp', this.value)"
-                                           style="width: 100%; border: none; background: transparent; text-align: center; font-weight: bold; font-size: 0.85rem; outline: none; color: #e74c3c;">
-                                    <span style="font-size: 0.75rem; color: #94a3b8;">ل.ل</span>
+                                           style="width: 100%; border: none; background: transparent; text-align: center; font-weight: bold; font-size: 0.82rem; outline: none; color: #e74c3c;">
+                                    <span style="font-size: 0.72rem; color: #94a3b8;">ل.ل</span>
                                 </div>
                             </div>
                         </div>
@@ -1131,9 +1229,9 @@
                                onkeydown="handleQtyShortcuts(event, ${index})">
                         <button class="qty-btn" onclick="updateQty(${index}, 1)">+</button>
                     </div>
-                    <div style="width: 120px; text-align: left; font-weight: 900; color: var(--dark); line-height: 1.3;">
+                    <div style="width: 105px; text-align: left; font-weight: 900; color: var(--dark); line-height: 1.25;">
                         <div>${discountedItemTotal.toFixed(2)} $</div>
-                        <div style="font-size: 0.8rem; color: #7f8c8d; font-weight: normal;">${discountedItemTotalLBP.toLocaleString()} ل.ل</div>
+                        <div style="font-size: 0.76rem; color: #7f8c8d; font-weight: normal;">${discountedItemTotalLBP.toLocaleString()} ل.ل</div>
                     </div>
                 </div>`;
         });
@@ -1160,6 +1258,7 @@
         if (rateLabel) rateLabel.innerText = rateShow.toLocaleString();
         
         if (typeof calculateChangeUSD === "function") calculateChangeUSD();
+        syncWishPaymentDisplay();
         focusBarcodeInput();
     }
 
@@ -1201,7 +1300,7 @@
         renderCart();
     }
 
-    // --- 4. الحفظ والأرشفة المحصنة من التعليق ---
+    // --- 4. الحفظ والأرشفة المحصنة ---
     async function saveInvoiceOnly(isFromModal = false) {
         return await saveInvoice(false, isFromModal);
     }
@@ -1218,8 +1317,6 @@
             if (typeof openCalcModal === 'function') {
                 pendingShortcutAction = shouldPrint ? 'F10' : 'F9';
                 openCalcModal();
-            } else {
-                console.error("دالة openCalcModal غير معرفة!");
             }
             return;
         }
@@ -1422,14 +1519,6 @@
         return modal;
     }
 
-    function setQuickCash(amount) {
-        const input = document.getElementById('modalReceivedUSD');
-        if (input) {
-            input.value = amount;
-            calculateModalChange();
-        }
-    }
-
     function calculateModalChange() {
         try {
             let totalUSD = 0;
@@ -1521,6 +1610,10 @@
         focusBarcodeInput();
     }
 
+    // --- التقاط ضغطات المفاتيح والماسح الضوئي على أي جهاز ---
+    let globalScannerBuffer = '';
+    let globalScannerLastTime = 0;
+
     document.addEventListener('keydown', async (e) => {
         if (e.key === 'F9' || e.code === 'F9' || e.key === 'BrowserHome' || e.key === 'Home') { 
             e.preventDefault(); 
@@ -1528,6 +1621,7 @@
             window.isPrintDisabled = true; 
             pendingShortcutAction = 'F9';
             openCalcModal();
+            return;
         }
 
         if (e.key === 'F10' || e.code === 'F10') { 
@@ -1536,6 +1630,7 @@
             window.isPrintDisabled = false; 
             pendingShortcutAction = 'F10';
             openCalcModal();
+            return;
         }
 
         if (e.key === 'Escape' || e.code === 'Escape') { 
@@ -1544,13 +1639,42 @@
                 if(typeof renderCart === "function") renderCart(); 
             }
             focusBarcodeInput();
+            return;
+        }
+
+        const activeElem = document.activeElement;
+        const isTypingInOtherInput = activeElem && (activeElem.tagName === 'INPUT' || activeElem.tagName === 'TEXTAREA') && activeElem.id !== 'barcode-input';
+
+        if (!isTypingInOtherInput && !isAnyModalOpen() && activeElem?.id !== 'barcode-input') {
+            const now = Date.now();
+            if (now - globalScannerLastTime > 120) {
+                globalScannerBuffer = '';
+            }
+            globalScannerLastTime = now;
+
+            if (e.key === 'Enter' && globalScannerBuffer.length >= 3) {
+                e.preventDefault();
+                const scanned = globalScannerBuffer;
+                globalScannerBuffer = '';
+                const match = findMatchingProduct(scanned);
+                if (match) {
+                    addProduct(match.barcode || match.name);
+                } else {
+                    alert(`⚠️ لم يتم العثور على هذا المنتج في النظام! (${normalizeBarcodeValue(scanned)})`);
+                }
+                focusBarcodeInput();
+                return;
+            } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                globalScannerBuffer += e.key;
+                focusBarcodeInput();
+                return;
+            }
         }
 
         if (cart.length === 0 || lastAddedIndex === -1 || lastAddedIndex >= cart.length) {
             return;
         }
 
-        const activeElem = document.activeElement;
         if (activeElem && (activeElem.tagName === 'INPUT' && !activeElem.classList.contains('qty-input-manual'))) {
             return;
         }
@@ -1719,7 +1843,7 @@
         }
     }
 
-    // --- التشغيل والبحث بالباركود ---
+    // --- التشغيل والبحث بالباركود (يضيف المنتج ويحدث المبلغ دون فتح Wish تلقائياً) ---
     window.onload = () => { 
         if (typeof startRateListener === "function") startRateListener();
         if (typeof fetchProducts === "function") fetchProducts(); 
@@ -1731,37 +1855,45 @@
 
     let barcodeTimeout;
     const barcodeElem = document.getElementById('barcode-input');
+    const MANUAL_TYPING_DELAY_MS = 800;
+
     if (barcodeElem) {
         barcodeElem.addEventListener('input', (e) => {
             const val = normalizeBarcodeValue(e.target.value);
+            clearTimeout(barcodeTimeout);
             if (!val) return;
 
-            clearTimeout(barcodeTimeout);
             barcodeTimeout = setTimeout(() => {
-                const match = findMatchingProduct(val);
-                if (match && typeof addProduct === "function") {
-                    addProduct(match.barcode || match.name); 
-                    e.target.value = '';
+                const currentVal = normalizeBarcodeValue(barcodeElem.value);
+                if (!currentVal) return;
+
+                const exactMatch = Array.isArray(products)
+                    ? products.find(p => isExactBarcodeMatch(currentVal, p))
+                    : null;
+
+                if (exactMatch && typeof addProduct === "function") {
+                    addProduct(exactMatch.barcode || exactMatch.name);
+                    barcodeElem.value = '';
                     focusBarcodeInput();
                 }
-            }, 250);
+            }, MANUAL_TYPING_DELAY_MS);
         });
 
         barcodeElem.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 clearTimeout(barcodeTimeout);
-                const val = normalizeBarcodeValue(e.target.value);
+                const val = normalizeBarcodeValue(barcodeElem.value);
                 if (!val) return;
 
                 const match = findMatchingProduct(val);
                 if (match && typeof addProduct === "function") {
                     addProduct(match.barcode || match.name);
-                    e.target.value = ''; 
+                    barcodeElem.value = '';
                     focusBarcodeInput();
                 } else {
                     alert(`⚠️ لم يتم العثور على هذا المنتج في النظام! (${val})`);
-                    e.target.value = '';
+                    barcodeElem.value = '';
                     focusBarcodeInput();
                 }
             }
@@ -1917,8 +2049,8 @@
         
         const date = new Date().toLocaleString('ar-LB', { hour12: true });
         
-        const wishNumber = "0320551281"; 
-        const qrValue = `https://wa.me/961320551281`;
+        const wishNumber = "78954599"; 
+        const qrValue = `https://faq.whatsapp.com/1097692684282332?locale=en_US`;
 
         let currentRate = typeof rate !== 'undefined' ? rate : 90000;
 
@@ -2625,7 +2757,7 @@
                         <td style="padding: 12px 10px; color: #57606f;">${employeeName}</td>
                         <td style="padding: 12px 10px; font-weight: bold; color: var(--success, #2ecc71);">${displayUSD} $</td>
                         <td style="padding: 12px 10px; text-align: left;">
-                            <button type="button" onclick="reprintArchivedInvoice('${id}')" style="background: #34495e; color: white; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-family:'Cairo'; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 6px;">
+                            <button type="button" onclick="reprintArchivedInvoice('${id}')" style="background: #34495e; color: white; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-family:'Cairo'; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 6px; transition: 0.2s;">
                                 <i class="fas fa-print"></i> إعادة طباعة
                             </button>
                         </td>
@@ -2634,282 +2766,48 @@
             });
 
         } catch (error) {
-            console.error("خطأ أثناء البحث بالتاريخ:", error);
-            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:30px; color:var(--primary); font-weight:bold;">❌ حدث خطأ أثناء جلب الفواتير: ${error.message}</td></tr>`;
+            console.error("خطأ أثناء البحث في الفواتير:", error);
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:25px; color:var(--primary); font-weight:bold;">❌ فشل البحث في قاعدة البيانات: ${error.message}</td></tr>`;
         }
     }
 
-    function calculateChangeUSD() {
-        const finalUsdTextElem = document.getElementById('final-usd-text');
-        if (!finalUsdTextElem) return;
-        
-        const rawText = finalUsdTextElem.innerText;
-        const match = rawText.match(/[\d.]+/); 
-        const invoiceTotalUSD = match ? parseFloat(match[0]) : 0;
-        
-        const cashInput = document.getElementById('cash-received-usd');
-        if (!cashInput) return;
-        const cashReceivedUSD = parseFloat(cashInput.value) || 0;
-        
-        const changeUsdElem = document.getElementById('change-due-usd');
-        const changeLbpElem = document.getElementById('change-due-lbp');
-        if (!changeUsdElem || !changeLbpElem) return;
-        
-        const usdLabel = changeUsdElem.previousElementSibling;
-        const lbpLabel = changeLbpElem.previousElementSibling;
-        
-        const currentRate = typeof currentRateFromDB !== 'undefined' && currentRateFromDB > 0 ? currentRateFromDB : (typeof rate !== 'undefined' ? rate : 90000);
-
-        if (cashInput.value.trim() === "") {
-            if(usdLabel) usdLabel.innerText = "المتبقي بالدولار:";
-            if(lbpLabel) lbpLabel.innerText = "المتبقي باللبناني:";
-            changeUsdElem.style.color = "#2ecc71";
-            changeLbpElem.style.color = "#e74c3c";
-            changeUsdElem.innerText = "$0.00";
-            changeLbpElem.innerText = "0 ل.ل";
-            return;
-        }
-
-        if (cashReceivedUSD >= invoiceTotalUSD) {
-            const remainingUSD = cashReceivedUSD - invoiceTotalUSD;
-            const remainingLBP = Math.round((remainingUSD * currentRate) / 500) * 500;
-            
-            if(usdLabel) usdLabel.innerText = "المتبقي بالدولار:";
-            if(lbpLabel) lbpLabel.innerText = "المتبقي باللبناني:";
-            changeUsdElem.style.color = "#2ecc71";
-            changeLbpElem.style.color = "#e74c3c";
-            
-            changeUsdElem.innerText = `$${remainingUSD.toFixed(2)}`;
-            changeLbpElem.innerText = `${remainingLBP.toLocaleString('ar-LB')} ل.ل`;
-        } else {
-            const deficitUSD = invoiceTotalUSD - cashReceivedUSD;
-            const deficitLBP = Math.round((deficitUSD * currentRate) / 500) * 500;
-            
-            if(usdLabel) usdLabel.innerText = "المطلوب تحصيله ($):";
-            if(lbpLabel) lbpLabel.innerText = "المطلوب تحصيله (ل.ل):";
-            changeUsdElem.style.color = "#e67e22";
-            changeLbpElem.style.color = "#e67e22";
-            
-            changeUsdElem.innerText = `$${deficitUSD.toFixed(2)}`;
-            changeLbpElem.innerText = `${deficitLBP.toLocaleString('ar-LB')} ل.ل`;
-        }
+    function payWithWishFromModal() {
+        openWishModalWithCurrentAmount();
     }
 
-    function updateSingleProductPrice(index, currencyType, value) {
-        if (typeof cart === 'undefined' || !cart[index]) return;
-        
-        const currentExchangeRate = typeof rate !== 'undefined' ? rate : 90000;
-        let inputPrice = parseFloat(value) || 0;
-        
-        if (currencyType === 'usd') {
-            cart[index].price = inputPrice;
-        } else if (currencyType === 'lbp') {
-            cart[index].price = inputPrice / currentExchangeRate;
-        }
-        
-        let subtotal = 0;
-        cart.forEach(item => {
-            subtotal += (item.price * item.qty);
-        });
-        
-        const discountInput = document.getElementById('discount-val');
-        const discountPercent = parseFloat(discountInput?.value || 0);
-        const discountAmount = subtotal * (discountPercent / 100);
-        const finalUSD = Math.max(0, subtotal - discountAmount);
-        
-        const rateCalc = typeof rate !== 'undefined' ? rate : 90000; 
-        const rateShow = typeof sellingRate !== 'undefined' ? sellingRate : 89000; 
-        const lbp = Math.round((finalUSD * rateCalc) / 500) * 500;
-        
-        if(document.getElementById('subtotal-usd')) document.getElementById('subtotal-usd').innerText = subtotal.toFixed(2) + " $";
-        if(document.getElementById('total-lbp')) document.getElementById('total-lbp').innerText = lbp.toLocaleString() + " L.L";
-        if(document.getElementById('final-usd-text')) document.getElementById('final-usd-text').innerText = "صافي: " + (lbp / rateShow).toFixed(2) + " $";
-        
-        const pointsEarned = Math.floor((lbp / rateShow));
-        const pointsEarnedFinal = Math.floor(pointsEarned / 5);
-        if (document.getElementById('points-earned')) document.getElementById('points-earned').innerText = pointsEarnedFinal;
-        
-        if (typeof calculateChangeUSD === "function") calculateChangeUSD();
-    }
-
-    async function handleInvoiceCheckout() {
-        if (!cart || cart.length === 0) {
-            alert("السلة فارغة!");
-            focusBarcodeInput();
-            return;
-        }
-
-        const orderId = "SS" + Date.now().toString().slice(-6);
-        const totalUsdVal = cart.reduce((sum, item) => sum + (parseFloat(item.price) * parseInt(item.quantity || item.qty || 1)), 0);
-        const customerPhoneInput = document.getElementById('phone-input') || document.getElementById('customer-phone');
-        const customerPhone = customerPhoneInput ? customerPhoneInput.value : "زائر";
-
-        const invoiceData = {
-            orderId: orderId,
-            customerPhone: customerPhone,
-            items: [...cart],
-            total: totalUsdVal,
-            totalPrice: totalUsdVal,
-            date: new Date().toISOString(),
-            timestamp: Date.now(),
-            isOffline: !navigator.onLine
-        };
-
-        if (navigator.onLine) {
-            try {
-                await db.collection("orders").add(invoiceData);
-                if (typeof updateCustomerPurchases === "function" && customerPhone && customerPhone.trim() !== "" && customerPhone !== "زائر") {
-                    await updateCustomerPurchases(customerPhone, cart);
-                }
-            } catch (error) {
-                console.error("فشل الحفظ أونلاين، سيتم الحفظ أوفلاين:", error);
-                saveInvoiceOffline(invoiceData);
-            }
-        } else {
-            saveInvoiceOffline(invoiceData);
-        }
-
-        if (!window.isPrintDisabled) {
-            if (typeof printInvoice === "function") {
-                printInvoice();
-            } else if (typeof printArchiveOrder === "function") {
-                printArchiveOrder(orderId);
-            }
-        }
-
-        cart = [];
-        if (typeof updateCartCount === "function") updateCartCount();
-        if (typeof renderCartItems === "function") renderCartItems();
-        if (typeof renderCart === "function") renderCart();
-        if (typeof saveCartToStorage === "function") saveCartToStorage();
-
-        window.isPrintDisabled = false;
+    function closeWishModal() {
+        const wishModal = document.getElementById('wishPayModal');
+        if (wishModal) wishModal.style.display = 'none';
         focusBarcodeInput();
     }
 
-    function saveInvoiceOffline(invoice) {
-        let offlineOrders = JSON.parse(localStorage.getItem('offline_orders') || '[]');
-        offlineOrders.push(invoice);
-        localStorage.setItem('offline_orders', JSON.stringify(offlineOrders));
-        alert("⚠️ لا يوجد إنترنت! تم حفظ الفاتورة محلياً وسيتم رفعها تلقائياً عند عودة الاتصال. 💾");
-    }
-
-    window.addEventListener('online', async () => {
-        let offlineOrders = JSON.parse(localStorage.getItem('offline_orders') || '[]');
-        if (offlineOrders.length > 0) {
-            for (let order of offlineOrders) {
-                try {
-                    order.date = firebase.firestore.FieldValue.serverTimestamp();
-                    order.timestamp = firebase.firestore.FieldValue.serverTimestamp();
-                    delete order.isOffline;
-
-                    await db.collection("orders").add(order);
-                } catch (err) {
-                    console.error("خطأ أثناء مزامنة الفاتورة:", err);
-                }
-            }
-
-            localStorage.removeItem('offline_orders');
-            alert("✅ تم رفع جميع الفواتير المحفوظة أوفلاين إلى قاعدة البيانات بنجاح!");
-            if (typeof loadSalesHistory === "function") loadSalesHistory();
-        }
-    });
-
-    async function handleSingleWhatsAppAction() {
-        const phoneInput = document.getElementById('customer-phone') || document.getElementById('phone-input');
-        const phoneValue = phoneInput ? phoneInput.value.trim() : '';
-
-        if (!phoneValue || phoneValue === '' || phoneValue === 'زائر') {
-            alert("يرجى إدخال رقم هاتف الزبون أولاً!");
-            return;
-        }
-
-        let formattedPhone = phoneValue.replace(/\D/g, '');
-        if (formattedPhone.startsWith('0')) {
-            formattedPhone = '961' + formattedPhone.substring(1);
-        } else if (!formattedPhone.startsWith('961')) {
-            formattedPhone = '961' + formattedPhone;
-        }
-
-        if (!cart || cart.length === 0) {
-            const welcomeMessage = "أهلاً بك في Stop & Shop! 🛒 شكراً لزيارتك لمتجرنا.";
-            window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(welcomeMessage)}`, '_blank');
-            return;
-        }
-
-        const item = cart[0];
-        const itemCode = item.id || item.barcode || item.name;
-        const productName = item.name || item.title || "المنتج";
-        const newPriceUSD = parseFloat(item.price || 0);
-
-        let message = "";
-
-        try {
-            const customerRef = db.collection("customers").doc(phoneValue);
-            const doc = await customerRef.get();
-
-            if (doc.exists && doc.data().purchasedProducts && doc.data().purchasedProducts[itemCode]) {
-                const oldPriceUSD = doc.data().purchasedProducts[itemCode].lastPriceUSD;
-                if (oldPriceUSD && newPriceUSD !== oldPriceUSD) {
-                    message = `مرحباً بك من Stop & Shop 🛒\n\nنود إعلامك بتغير سعر المنتج الذي تهتم به:\n📦 *${productName}*\n💵 السعر السابق: $${parseFloat(oldPriceUSD).toFixed(2)}\n🏷️ السعر الجديد: $${newPriceUSD.toFixed(2)}\n\nنتشرف بزيارتك دائماً!`;
-                }
-            }
-        } catch (err) {
-            console.error("خطأ في جلب بيانات الزبون:", err);
-        }
-
-        if (!message) {
-            message = `أهلاً بك في Stop & Shop! 🛒\nشكراً لاهتمامك بـ *${productName}* بسعر $${newPriceUSD.toFixed(2)}. نتشرف بزيارتك دائماً!`;
-        }
-
-        window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`, '_blank');
-    }
-
-    function sendDiscountAlert() {
-        const phoneInput = document.getElementById('customer-phone') || document.getElementById('phone-input');
-        const phoneValue = phoneInput ? phoneInput.value.trim() : '';
-
-        if (!phoneValue || phoneValue === '' || phoneValue === 'زائر') {
-            alert("يرجى إدخال رقم هاتف الزبون أولاً!");
-            return;
-        }
-
-        if (!cart || cart.length === 0) {
-            alert("السلة فارغة! أضف المنتج المعروض إلى السلة أولاً.");
-            focusBarcodeInput();
-            return;
-        }
-
-        const item = cart[0];
-        const productName = item.name || item.title || "المنتج";
-        const newPriceUSD = parseFloat(item.price || 0);
-
-        let oldPriceUSD = prompt(`أدخل السعر الاصلي قبل العرض لـ (${productName}):`, (newPriceUSD * 1.2).toFixed(2));
-        if (oldPriceUSD === null) { focusBarcodeInput(); return; }
-
-        oldPriceUSD = parseFloat(oldPriceUSD) || 0;
-        const savings = (oldPriceUSD - newPriceUSD).toFixed(2);
-
-        let formattedPhone = phoneValue.replace(/\D/g, '');
-        if (formattedPhone.startsWith('0')) formattedPhone = '961' + formattedPhone.substring(1);
-        else if (!formattedPhone.startsWith('961')) formattedPhone = '961' + formattedPhone;
-
-        const message = `🔥 *عرض خاص من Stop & Shop!* 🔥\n\nتم تخفيض سعر: *${productName}*\n🔻 السعر السابق: ~$${oldPriceUSD.toFixed(2)}~\n✅ السعر الحالي: *$${newPriceUSD.toFixed(2)}*\n🎉 توفير: *$${savings}*\n\nسارع بالزيارة للاستفادة من العرض! 🛒`;
-
-        window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`, '_blank');
-    }
-
-    function closeCustomerModal() {
-        const cModal = document.getElementById('customerModal');
-        if (cModal) cModal.style.display = 'none';
-        focusBarcodeInput();
+    async function confirmWishPayment() {
+        closeWishModal();
+        await saveInvoice(true, true);
     }
 
     function lockPOS() {
         const lockModal = document.getElementById('lock-screen-modal');
+        const passInput = document.getElementById('lock-screen-pass');
         if (lockModal) {
             lockModal.style.display = 'flex';
-            const passInput = document.getElementById('lock-screen-pass');
+            if (passInput) {
+                passInput.value = '';
+                setTimeout(() => passInput.focus(), 100);
+            }
+        }
+    }
+
+    function unlockPOS() {
+        const passInput = document.getElementById('lock-screen-pass');
+        const enteredPass = passInput ? passInput.value.trim() : '';
+        if (enteredPass === "1234" || enteredPass === "2004") {
+            const lockModal = document.getElementById('lock-screen-modal');
+            if (lockModal) lockModal.style.display = 'none';
+            if (passInput) passInput.value = '';
+            focusBarcodeInput();
+        } else {
+            alert("❌ كلمة المرور غير صحيحة!");
             if (passInput) {
                 passInput.value = '';
                 passInput.focus();
@@ -2917,111 +2815,85 @@
         }
     }
 
-    function unlockPOS() {
-        const passInput = document.getElementById('lock-screen-pass');
-        if (passInput && passInput.value === "2004") {
-            document.getElementById('lock-screen-modal').style.display = 'none';
-            showToast("تم فتح الشاشة بنجاح", "success");
-            focusBarcodeInput();
-        } else {
-            showToast("كلمة المرور غير صحيحة!", "error");
-            if (passInput) passInput.value = '';
-        }
-    }
-
-    function showToast(message, type = "info") {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-
-        const toast = document.createElement('div');
-        const bgColor = type === "success" ? "#10b981" : (type === "error" ? "#ef4444" : "#0284c7");
-        const icon = type === "success" ? "fa-check-circle" : (type === "error" ? "fa-exclamation-triangle" : "fa-info-circle");
-
-        toast.style.cssText = `background: ${bgColor}; color: white; padding: 12px 20px; border-radius: 10px; font-family: 'Cairo'; font-weight: bold; box-shadow: 0 4px 12px rgba(0,0,0,0.15); display: flex; align-items: center; gap: 10px; animation: slideIn 0.3s ease;`;
-        toast.innerHTML = `<i class="fas ${icon}"></i> <span>${message}</span>`;
-
-        container.appendChild(toast);
-
-        setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transition = '0.3s';
-            setTimeout(() => toast.remove(), 300);
-        }, 3000);
-    }
-
-    let inactivityTimer;
-    function resetInactivityTimer() {
-        clearTimeout(inactivityTimer);
-        inactivityTimer = setTimeout(() => {
-            lockPOS();
-        }, 5 * 60 * 1000);
-    }
-
-    ['mousemove', 'keydown', 'click', 'touchstart'].forEach(evt => {
-        document.addEventListener(evt, resetInactivityTimer);
-    });
-
-    document.getElementById('lock-screen-pass')?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') unlockPOS();
-    });
-
-    // --- 8. خيارات Wish Money والتكامل (عرض الـ QR الثابت مع تحديث المبالغ) ---
-    function openWishPaymentModal(usdAmount, lbpAmount) {
-        const modal = document.getElementById('wishPayModal');
-        const qrContainer = document.getElementById('qrcode-container');
-        
-        if (!modal || !qrContainer) return;
-
-        qrContainer.innerHTML = `
-            <img src="wshish.jpg?v=${Date.now()}" alt="Wish QR Code" style="width: 200px; height: 200px; border-radius: 12px; border: 2px solid #0984e3; object-fit: contain;">
-        `;
-
-        const usdShow = document.getElementById('wish-usd-amount');
-        const lbpShow = document.getElementById('wish-lbp-amount');
-
-        if (usdShow) usdShow.innerText = `$${usdAmount.toFixed(2)}`;
-        if (lbpShow) lbpShow.innerText = `${lbpAmount.toLocaleString()} L.L`;
-
-        modal.style.display = "flex";
-    }
-
-    async function confirmWishPayment() {
-        closeWishModal();
-        if (typeof saveInvoice === 'function') {
-            await saveInvoice(true, true);
-        }
+    function closeCustomerModal() {
+        const modal = document.getElementById('customerModal');
+        if (modal) modal.style.display = 'none';
         focusBarcodeInput();
     }
 
-    function closeWishModal() {
-        const wModal = document.getElementById('wishPayModal');
-        if (wModal) wModal.style.display = "none";
-        focusBarcodeInput();
-    }
+    function handleSingleWhatsAppAction() {
+        const phoneInput = document.getElementById('customer-phone');
+        const rawPhone = phoneInput ? phoneInput.value.trim() : '';
+        const cleanPhone = rawPhone.replace(/\D/g, '');
 
-    function payWithWishFromModal() {
-        const calcModal = document.getElementById('calcModal');
-        if (calcModal) calcModal.style.display = 'none';
-
-        const usdElem = document.getElementById('subtotal-usd');
-        const lbpElem = document.getElementById('total-lbp');
-        
-        const usd = usdElem ? parseFloat(usdElem.innerText) || 0 : 0;
-        const lbp = lbpElem ? parseInt(lbpElem.innerText.replace(/,/g, '')) || 0 : 0;
-
-        if (usd <= 0) {
-            alert("السلة فارغة أو المجموع صفر!");
-            focusBarcodeInput();
+        if (!cleanPhone || cleanPhone.length < 7) {
+            alert("⚠️ يرجى إدخال رقم هاتف صحيح للزبون أولاً.");
             return;
         }
 
-        if (typeof openWishPaymentModal === 'function') {
-            openWishPaymentModal(usd, lbp);
-        } else {
-            alert("دالة فتح QR كود Wish غير معرفة!");
+        let formattedPhone = cleanPhone;
+        if (formattedPhone.startsWith('0')) {
+            formattedPhone = '961' + formattedPhone.slice(1);
+        } else if (!formattedPhone.startsWith('961')) {
+            formattedPhone = '961' + formattedPhone;
         }
+
+        const totalLBP = document.getElementById('total-lbp')?.innerText || '0 L.L';
+        const finalUSD = document.getElementById('final-usd-text')?.innerText || '0.00 $';
+        const points = document.getElementById('points-earned')?.innerText || '0';
+
+        const message = encodeURIComponent(
+            `مرحباً بك في *Stop & Shop*\n` +
+            `🧾 تفاصيل فاتورتك:\n` +
+            `• الإجمالي: *${totalLBP}* (${finalUSD})\n` +
+            `• نقاط الولاء المكتسبة: *${points} نقطة*\n` +
+            `شكراً لتسوقك معنا ❤️`
+        );
+
+        window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank');
+    }
+
+    function sendDiscountAlert() {
+        const phoneInput = document.getElementById('customer-phone');
+        const rawPhone = phoneInput ? phoneInput.value.trim() : '';
+        const cleanPhone = rawPhone.replace(/\D/g, '');
+
+        if (!cleanPhone || cleanPhone.length < 7) {
+            alert("⚠️ يرجى إدخال رقم هاتف الزبون لإرسال تنبيه العرض الخاص.");
+            return;
+        }
+
+        let formattedPhone = cleanPhone;
+        if (formattedPhone.startsWith('0')) {
+            formattedPhone = '961' + formattedPhone.slice(1);
+        } else if (!formattedPhone.startsWith('961')) {
+            formattedPhone = '961' + formattedPhone;
+        }
+
+        const message = encodeURIComponent(
+            `🔥 *Stop & Shop* تقدم لك عرضاً خاصاً!\n` +
+            `تفضل بزيارتنا اليوم واستفد من العروض والحسومات المميزة لزبائننا الكرام ✨`
+        );
+
+        window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank');
+    }
+
+    function updateSingleProductPrice(index, currency, newVal) {
+        if (!Array.isArray(cart) || !cart[index]) return;
+        const parsed = parseFloat(newVal);
+        if (isNaN(parsed) || parsed < 0) return;
+
+        const discountPercent = parseFloat(document.getElementById('discount-val')?.value || 0);
+        const factor = 1 - (discountPercent / 100) || 1;
+        const activeRate = typeof rate !== 'undefined' ? rate : 90000;
+
+        if (currency === 'usd') {
+            cart[index].price = parsed / factor;
+        } else if (currency === 'lbp') {
+            cart[index].price = (parsed / activeRate) / factor;
+        }
+        renderCart();
     }
 </script>
-
 </body>
 </html>

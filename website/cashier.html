@@ -2037,7 +2037,7 @@
         }
     }
 
-    function buildReceiptHTML() {
+   function buildReceiptHTML() {
         const empElem = document.getElementById('employee-display');
         const employee = empElem ? empElem.innerText : (typeof currentEmployee !== 'undefined' ? currentEmployee : 'الكاشير');
         
@@ -2050,7 +2050,7 @@
         const date = new Date().toLocaleString('ar-LB', { hour12: true });
         
         const wishNumber = "78954599"; 
-        const qrValue = `https://faq.whatsapp.com/1097692684282332?locale=en_US`;
+        const qrValue = `https://wa.me/96178954599`;
 
         let currentRate = typeof rate !== 'undefined' ? rate : 90000;
 
@@ -2060,12 +2060,12 @@
             const itemTotalLBP = Math.round((itemTotalUSD * currentRate) / 500) * 500;
 
             itemsHtml += `
-                <div style="display: flex; justify-content: space-between; margin-bottom: 8px; border-bottom: 1px dotted #000; padding-bottom: 5px; font-size: 14px; color: #000;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; border-bottom: 1px dotted #000; padding-bottom: 4px; font-size: 13px; color: #000;">
                     <span style="flex: 2; text-align: right; font-weight: bold;">${item.name}</span>
                     <span style="flex: 1; text-align: center; font-weight: bold;">x ${item.qty}</span>
                     <span style="flex: 1.5; text-align: left;">
                         <b style="display: block;">$${itemTotalUSD.toFixed(2)}</b>
-                        <span style="font-size: 12px;">(${itemTotalLBP.toLocaleString()} ل.ل)</span>
+                        <span style="font-size: 11px;">(${itemTotalLBP.toLocaleString()} ل.ل)</span>
                     </span>
                 </div>`;
         });
@@ -2077,23 +2077,59 @@
                 <meta charset="UTF-8">
                 <title>Stop & Shop Receipt</title>
                 <style>
-                    body { margin: 0; padding: 10px; direction: rtl; font-family: sans-serif; font-size: 13px; color: #000; background: #fff; }
-                    .receipt-wrapper { width: 100%; max-width: 300px; margin: 0 auto; }
-                    .logo-area { text-align: center; margin-bottom: 10px; }
-                    .line { border-top: 1px dashed #000; margin: 10px 0; }
-                    .info-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
-                    .total-section { margin-top: 10px; padding: 10px; border: 1px solid #000; text-align: center; }
-                    .big-price { font-size: 20px; font-weight: bold; margin: 5px 0; }
-                    @media print { body { padding: 0; } }
+                    @page {
+                        margin: 0 !important;
+                        size: 80mm auto;
+                    }
+                    * {
+                        box-sizing: border-box;
+                    }
+                    html, body {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        height: auto !important;
+                        min-height: 0 !important;
+                        direction: rtl;
+                        font-family: sans-serif;
+                        font-size: 13px;
+                        color: #000;
+                        background: #fff;
+                    }
+                    .receipt-wrapper {
+                        width: 72mm;
+                        max-width: 100%;
+                        margin: 0 auto;
+                        padding: 4mm 2mm 2mm 2mm;
+                    }
+                    .logo-area { text-align: center; margin-bottom: 8px; }
+                    .line { border-top: 1px dashed #000; margin: 7px 0; }
+                    .info-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
+                    .total-section { margin-top: 8px; padding: 8px; border: 1px solid #000; text-align: center; }
+                    .big-price { font-size: 19px; font-weight: bold; margin: 4px 0; }
+                    .bottom-logo {
+                        display: block;
+                        width: 95px;
+                        max-width: 60%;
+                        height: auto;
+                        margin: 8px auto 0 auto;
+                        filter: grayscale(100%) contrast(145%);
+                    }
+                    @media print {
+                        html, body {
+                            margin: 0 !important;
+                            padding: 0 !important;
+                            height: fit-content !important;
+                        }
+                    }
                 </style>
                 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
             </head>
             <body>
                 <div class="receipt-wrapper">
                     <div class="logo-area">
-                        <h2 style="margin:0;">🛒 STOP & SHOP</h2>
+                        <h2 style="margin:0; font-size: 18px;">🛒 STOP & SHOP</h2>
                         <div style="font-size: 12px; font-weight: bold;">مؤسسة نصور التجارية</div>
-                        <div style="direction: ltr; font-weight: bold;">📲 Wish / Whatsapp: +961 ${wishNumber}</div>
+                        <div style="direction: ltr; font-weight: bold; font-size: 12px;">📲 Wish / Whatsapp: +961 ${wishNumber}</div>
                     </div>
                     <div class="info-row"><span>📅 التاريخ:</span> <span>${date}</span></div>
                     <div class="info-row"><span>👤 الموظف:</span> <span>${employee}</span></div>
@@ -2101,28 +2137,37 @@
                     ${itemsHtml}
                     <div class="line"></div>
                     <div class="total-section">
-                        <div>المبلغ المطلوب بالليرة اللبنانية</div>
+                        <div style="font-size: 12px;">المبلغ المطلوب بالليرة اللبنانية</div>
                         <div class="big-price">${totalLBP}</div>
-                        <div style="border-top: 1px solid #000; padding-top: 5px;">صافي بالدولار: <b>${finalUSD}</b></div>
+                        <div style="border-top: 1px solid #000; padding-top: 4px; font-size: 12px;">صافي بالدولار: <b>${finalUSD}</b></div>
                     </div>
-                    <div style="text-align: center; margin-top: 15px;">
-                        <div id="qrcode" style="display: flex; justify-content: center; margin: 10px 0;"></div>
-                        <p style="margin: 5px 0; font-weight: bold;">شكراً لزيارتكم ❤️</p>
+                    <div style="text-align: center; margin-top: 10px;">
+                        <div id="qrcode" style="display: flex; justify-content: center; margin: 6px 0;"></div>
+                        <p style="margin: 4px 0; font-weight: bold; font-size: 12px;">شكراً لزيارتكم ❤️</p>
+                        <img id="receipt-bottom-logo" class="bottom-logo" src="logo.jpg" alt="STOP & SHOP Mini Market" onerror="this.style.display='none'">
                     </div>
                 </div>
                 <script>
-                    new QRCode(document.getElementById("qrcode"), { text: "${qrValue}", width: 90, height: 90 });
-                    window.onload = function() {
+                    new QRCode(document.getElementById("qrcode"), { text: "${qrValue}", width: 82, height: 82 });
+                    function triggerPrint() {
                         setTimeout(() => {
                             window.print();
                             window.close();
-                        }, 500);
+                        }, 300);
+                    }
+                    window.onload = function() {
+                        const logoImg = document.getElementById('receipt-bottom-logo');
+                        if (logoImg && !logoImg.complete) {
+                            logoImg.onload = triggerPrint;
+                            logoImg.onerror = triggerPrint;
+                        } else {
+                            triggerPrint();
+                        }
                     };
                 <\/script>
             </body>
             </html>`;
     }
-
     function printInvoice(existingWindow = null) {
         let printWindow = existingWindow;
 

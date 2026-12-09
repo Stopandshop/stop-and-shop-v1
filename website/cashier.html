@@ -1264,6 +1264,114 @@
     let currentRateFromDB = rate;
     let currentEmployee = localStorage.getItem('emp_name') || "مدير الصالة";
 
+    // --- مزامنة السلة الحالية لنفس الموظف بين الأجهزة ---
+    let isApplyingRemoteCart = false;
+    let activeCartUnsubscribe = null;
+    let lastCartSyncSentAt = 0;
+
+    function getEmployeeCartDocId(empName = currentEmployee) {
+        const clean = String(empName || 'default_staff')
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9\u0600-\u06FF]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+        return 'emp_' + (clean || 'default_staff');
+    }
+
+    function getLocalEmployeeCartKey(empName = currentEmployee) {
+        return 'stopshop_live_cart_' + getEmployeeCartDocId(empName);
+    }
+
+    function saveLocalEmployeeCart(empName = currentEmployee) {
+        try {
+            localStorage.setItem(getLocalEmployeeCartKey(empName), JSON.stringify({
+                items: cart,
+                updatedAt: Date.now(),
+                employee: empName
+            }));
+        } catch (e) {}
+    }
+
+    function loadLocalEmployeeCart(empName = currentEmployee) {
+        try {
+            const raw = JSON.parse(localStorage.getItem(getLocalEmployeeCartKey(empName)) || 'null');
+            return Array.isArray(raw?.items) ? raw.items : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    async function syncCartToCloudForEmployee() {
+        if (isApplyingRemoteCart) return;
+        saveLocalEmployeeCart(currentEmployee);
+
+        if (!navigator.onLine || typeof db === 'undefined') return;
+        const docId = getEmployeeCartDocId(currentEmployee);
+        const now = Date.now();
+        lastCartSyncSentAt = now;
+
+        try {
+            await db.collection('active_carts').doc(docId).set({
+                employee: currentEmployee,
+                items: cart.map(item => ({
+                    id: item.id || '',
+                    barcode: item.barcode || '',
+                    name: item.name || '',
+                    price: Number(item.price) || 0,
+                    retailPrice: Number(item.retailPrice ?? item.price) || 0,
+                    wholesalePrice: item.wholesalePrice ?? null,
+                    qty: Number(item.qty) || 1,
+                    stock: item.stock !== undefined ? Number(item.stock) : undefined,
+                    image: item.image || '',
+                    isManual: Boolean(item.isManual)
+                })),
+                updatedAt: now,
+                serverTime: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true });
+        } catch (err) {
+            console.warn('تعذر مزامنة السلة إلى السحابة:', err);
+        }
+    }
+
+    function startEmployeeCartSyncListener() {
+        if (activeCartUnsubscribe) {
+            activeCartUnsubscribe();
+            activeCartUnsubscribe = null;
+        }
+
+        const localItems = loadLocalEmployeeCart(currentEmployee);
+        if (localItems.length > 0 && cart.length === 0) {
+            isApplyingRemoteCart = true;
+            cart = localItems;
+            renderCart(false);
+            isApplyingRemoteCart = false;
+        }
+
+        if (!navigator.onLine || typeof db === 'undefined') return;
+        const docId = getEmployeeCartDocId(currentEmployee);
+
+        activeCartUnsubscribe = db.collection('active_carts').doc(docId).onSnapshot(doc => {
+            if (!doc.exists) return;
+            const data = doc.data() || {};
+            if (Date.now() - lastCartSyncSentAt < 400) return;
+
+            const remoteItems = Array.isArray(data.items) ? data.items : [];
+            const currentSerialized = JSON.stringify(cart.map(i => ({ n: i.name, q: i.qty, p: i.price, b: i.barcode })));
+            const remoteSerialized = JSON.stringify(remoteItems.map(i => ({ n: i.name, q: i.qty, p: i.price, b: i.barcode })));
+
+            if (currentSerialized !== remoteSerialized) {
+                isApplyingRemoteCart = true;
+                cart = remoteItems.map(i => ({ ...i }));
+                saveLocalEmployeeCart(currentEmployee);
+                renderCart(false);
+                isApplyingRemoteCart = false;
+                showToast(`🔄 تم تحديث السلة من جهاز آخر (${currentEmployee})`, 'info');
+            }
+        }, err => {
+            console.warn('خطأ في الاستماع لتحديثات السلة:', err);
+        });
+    }
+
     if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1713,6 +1821,7 @@
         const prevPaymentMeta = lastPaymentMeta;
         const prevWholesale = wholesaleCustomer;
 
+        isApplyingRemoteCart = true;
         cart = (d.items || []).map(i => ({
             name: i.name || '',
             qty: Number(i.qty) || 1,
@@ -1722,13 +1831,14 @@
         lastPaymentMeta = null;
         wholesaleCustomer = d.wholesaleName ? { name: d.wholesaleName } : null;
 
-        renderCart();
+        renderCart(false);
         printInvoiceFallback(d.invoice_number || docId.slice(-6).toUpperCase(), null);
 
         cart = prevCart;
         lastPaymentMeta = prevPaymentMeta;
         wholesaleCustomer = prevWholesale;
-        renderCart();
+        renderCart(false);
+        isApplyingRemoteCart = false;
     }
 
     function closeReviewInvoicesModal() {
@@ -2558,6 +2668,7 @@
         updateConnectionAndQueueUI();
         showToast('🌐 عاد الاتصال بالإنترنت — جاري مزامنة الفواتير وتنزيل الأصناف...', 'info');
         syncOfflineQueueAndProducts(false);
+        startEmployeeCartSyncListener();
     });
 
     window.addEventListener('offline', () => {
@@ -3174,15 +3285,18 @@
             } else {
                 currentEmployee = snap.docs[0].data().name;
                 localStorage.setItem('emp_name', currentEmployee);
+                cart = [];
                 updateUI();
-                renderCart();
+                renderCart(false);
+                startEmployeeCartSyncListener();
                 showToast("أهلاً بك يا " + currentEmployee, 'success');
                 focusBarcodeInput();
             }
         } catch (e) {
             if (localStorage.getItem('emp_name')) {
                 updateUI();
-                renderCart();
+                renderCart(false);
+                startEmployeeCartSyncListener();
             } else {
                 alert("خطأ: " + e.message);
             }
@@ -3201,7 +3315,11 @@
         focusBarcodeInput();
     }
 
-    function logout() { localStorage.removeItem('emp_name'); location.reload(); }
+    function logout() {
+        if (activeCartUnsubscribe) activeCartUnsubscribe();
+        localStorage.removeItem('emp_name');
+        location.reload();
+    }
 
     // --- 3. إدارة المنتجات والسلة ---
     function fetchProducts() {
@@ -3312,6 +3430,7 @@
             if (pointsEarnedElem) pointsEarnedElem.innerText = "0";
             updateLoyaltySummaryUI(0);
             syncWishPaymentDisplay();
+            if (!isApplyingRemoteCart) syncCartToCloudForEmployee();
             if (shouldFocusBarcode) focusBarcodeInput();
             return;
         }
@@ -3405,6 +3524,7 @@
         if (rateLabel) rateLabel.innerText = rateShow.toLocaleString();
         
         syncWishPaymentDisplay();
+        if (!isApplyingRemoteCart) syncCartToCloudForEmployee();
         if (shouldFocusBarcode) focusBarcodeInput();
     }
 
@@ -4254,6 +4374,7 @@
         updateUI(); 
         renderRecentPhones();
         renderSavedWholesaleCustomersUI();
+        startEmployeeCartSyncListener();
         if (navigator.onLine) {
             syncWholesaleCustomersFromCloud().then(() => renderSavedWholesaleCustomersUI());
             syncOfflineQueueAndProducts(false);

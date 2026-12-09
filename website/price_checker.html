@@ -18,6 +18,7 @@
             --secondary: #f8fafc;
             --success: #2ecc71;
             --danger: #e74c3c;
+            --warning: #f39c12;
             --text-dark: #0f172a;
             --card-shadow: 0 15px 30px rgba(15, 23, 42, 0.05);
         }
@@ -37,10 +38,9 @@
             align-items: center;
             justify-content: center;
             padding: 10px;
-            overflow: hidden; /* يمنع السكرول ويجبر العناصر على البقاء داخل الشاشة */
+            overflow: hidden;
         }
 
-        /* الحاوية الرئيسية المدمجة لضمان ظهور السعر */
         .checker-container {
             width: 100%;
             max-width: 580px;
@@ -53,13 +53,43 @@
             position: relative;
         }
 
-        /* شريط علوي مدمج يحتوي على زر البحث اليدوي */
         .top-bar {
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 8px;
             width: 100%;
-            margin-bottom: 5px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #f1f5f9;
+            color: #334155;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success);
+        }
+
+        .status-dot.offline {
+            background: var(--warning);
+        }
+
+        .top-actions {
+            display: flex;
+            gap: 6px;
+            align-items: center;
         }
 
         .manual-search-btn {
@@ -77,7 +107,10 @@
             gap: 6px;
         }
 
-        /* صندوق البحث اليدوي المنسدل */
+        .manual-search-btn:hover {
+            background: #e2e8f0;
+        }
+
         .search-box-container {
             display: none;
             margin-bottom: 10px;
@@ -115,7 +148,6 @@
             cursor: pointer;
         }
 
-        /* قسم اللوغو المصغر والمصلح لحل مشكلة المساحة */
         .logo-section {
             display: flex;
             flex-direction: column;
@@ -125,8 +157,8 @@
         }
 
         .brand-logo-container {
-            width: 70px;  /* تم تصغيره من 110px ليوفر مساحة للسعر */
-            height: 70px; /* تم تصغيره من 110px ليوفر مساحة للسعر */
+            width: 70px;
+            height: 70px;
             border-radius: 50%;
             border: 3px solid #f1f5f9;
             box-shadow: 0 3px 8px rgba(0,0,0,0.05);
@@ -144,10 +176,9 @@
             object-fit: contain;
         }
 
-        /* تصغير حجم خط عنوان المتجر لرفع كروت السعر */
         .logo-section h1 {
             color: var(--primary);
-            font-size: 1.4rem; /* تم تصغيره ليتناسب مع الشاشة */
+            font-size: 1.4rem;
             font-weight: 900;
             letter-spacing: 1px;
             line-height: 1.1;
@@ -160,7 +191,6 @@
             margin-top: 2px;
         }
 
-        /* حقل الاستقبال المخفي الخاص بالاسكانر */
         #barcode-input {
             position: fixed;
             top: -100px;
@@ -170,7 +200,6 @@
             opacity: 0;
         }
 
-        /* واجهة الانتظار الافتراضية للزبون */
         .scan-instruction {
             margin: 20px 0;
         }
@@ -197,16 +226,14 @@
             font-weight: 700;
         }
 
-        /* واجهة عرض النتيجة المدمجة للأسعار */
         .result-box {
             display: none;
             margin-top: 10px;
             animation: slideUp 0.3s ease-out;
         }
 
-        /* عرض صورة المنتج بحجم مدمج */
         .product-image-container {
-            width: 110px; /* تم تصغيره لرفع الأسعار للأعلى */
+            width: 110px;
             height: 110px;
             margin: 0 auto 8px auto;
             border-radius: 14px;
@@ -224,9 +251,8 @@
             object-fit: contain;
         }
 
-        /* تصغير حجم اسم المنتج لمنع النزول لأسفل */
         .product-name {
-            font-size: 1.2rem; /* تم تصغيره ليظهر كاملاً في سطر واحد أو اثنين */
+            font-size: 1.2rem;
             font-weight: 700;
             color: var(--text-dark);
             margin-bottom: 12px;
@@ -234,7 +260,6 @@
             padding: 0 5px;
         }
 
-        /* حاويات عرض الأسعار المزدوجة والمرفوعة */
         .price-row {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -260,9 +285,8 @@
             margin-bottom: 4px;
         }
 
-        /* حجم خط الأسعار ليكون واضحاً جداً للزبائن */
         .price-value {
-            font-size: 1.5rem; /* حجم مناسب جداً وواضح ومحمي من الاختفاء */
+            font-size: 1.5rem;
             font-weight: 900;
             color: var(--success);
         }
@@ -282,15 +306,25 @@
     <div class="checker-container">
         
         <div class="top-bar">
-            <div></div> 
-            <button class="manual-search-btn" onclick="toggleManualSearch()">
-                <i class="fas fa-keyboard"></i> إدخال يدوي
-            </button>
+            <div class="status-pill">
+                <span id="status-dot" class="status-dot"></span>
+                <span id="status-text">جاري التحقق...</span>
+                <span id="cached-count-badge"></span>
+            </div>
+
+            <div class="top-actions">
+                <button class="manual-search-btn" onclick="refreshOfflineCatalog(true)" title="تحديث قائمة المنتجات محلياً">
+                    <i class="fas fa-sync-alt"></i> تحديث
+                </button>
+                <button class="manual-search-btn" onclick="toggleManualSearch()">
+                    <i class="fas fa-keyboard"></i> إدخال يدوي
+                </button>
+            </div>
         </div>
 
         <div id="search-box-container" class="search-box-container">
             <div class="search-input-wrapper">
-                <input type="text" id="manual-barcode-input" placeholder="اكتب رقم الباركود هنا..." onkeypress="handleManualKey(event)">
+                <input type="text" id="manual-barcode-input" placeholder="اكتب رقم الباركود أو اسم المنتج..." onkeypress="handleManualKey(event)">
                 <button onclick="submitManualSearch()">بحث</button>
             </div>
         </div>
@@ -335,7 +369,6 @@
     </div>
 
     <script>
-        // ⚠️ يرجى إعادة وضع الـ firebaseConfig الخاصة بمشروعك هنا ليعود الاتصال فوراً:
         const firebaseConfig = {
             apiKey: "AIzaSyCLBuU3lpqpNKiQvH5hDoQAYtdzePUsxp8",
             authDomain: "stopandshop-157ff.firebaseapp.com",
@@ -344,15 +377,169 @@
             messagingSenderId: "622958508953",
             appId: "1:622958508953:web:8f2b8f60f1d4e323353108"
         };
-        
-        firebase.initializeApp(firebaseConfig);
-        const db = firebase.firestore();
 
-        const exchangeRate = 90000; // سعر صرف دولار الماركت في لبنان
-        const defaultImg = "https://via.placeholder.com/110?text=Stop+%26+Shop"; 
+        if (!firebase.apps.length) {
+            firebase.initializeApp(firebaseConfig);
+        }
+        const db = firebase.firestore();
+        db.enablePersistence().catch(() => {});
+
+        const PRODUCTS_CACHE_KEY = 'stopshop_cached_products_v1';
+        const CHECKER_PRODUCTS_KEY = 'stopshop_price_checker_products_v1';
+        const CHECKER_RATE_KEY = 'stopshop_price_checker_rate_v1';
+
+        function loadLocalProducts() {
+            try {
+                const primary = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY) || '[]');
+                if (Array.isArray(primary) && primary.length > 0) return primary;
+                const secondary = JSON.parse(localStorage.getItem(CHECKER_PRODUCTS_KEY) || '[]');
+                return Array.isArray(secondary) ? secondary : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveLocalProducts(list) {
+            if (!Array.isArray(list)) return;
+            try {
+                localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(list));
+                localStorage.setItem(CHECKER_PRODUCTS_KEY, JSON.stringify(list));
+            } catch (e) {}
+            updateStatusBadge();
+        }
+
+        function loadLocalRate() {
+            const fromChecker = parseFloat(localStorage.getItem(CHECKER_RATE_KEY));
+            if (!isNaN(fromChecker) && fromChecker > 0) return fromChecker;
+
+            const fromSelling = parseFloat(localStorage.getItem('sellingRate'));
+            if (!isNaN(fromSelling) && fromSelling > 0) return fromSelling;
+
+            const fromExchange = parseFloat(localStorage.getItem('exchangeRate'));
+            if (!isNaN(fromExchange) && fromExchange > 0) return fromExchange;
+
+            return 90000;
+        }
+
+        function saveLocalRate(val) {
+            const parsed = parseFloat(val);
+            if (isNaN(parsed) || parsed <= 0) return;
+            exchangeRate = parsed;
+            try {
+                localStorage.setItem(CHECKER_RATE_KEY, String(parsed));
+            } catch (e) {}
+        }
+
+        let cachedProducts = loadLocalProducts();
+        let exchangeRate = loadLocalRate();
+        const defaultImg = "https://via.placeholder.com/110?text=Stop+%26+Shop";
         let resetTimer;
 
+        function updateStatusBadge() {
+            const dot = document.getElementById('status-dot');
+            const text = document.getElementById('status-text');
+            const badge = document.getElementById('cached-count-badge');
+            const isOnline = navigator.onLine;
+
+            if (dot) {
+                dot.classList.toggle('offline', !isOnline);
+            }
+            if (text) {
+                text.innerText = isOnline ? 'متصل (تحديث تلقائي)' : 'أوفلاين (ذاكرة محلية)';
+            }
+            if (badge) {
+                badge.innerText = `(${cachedProducts.length} صنف)`;
+            }
+        }
+
+        function startOfflineCatalogSync() {
+            updateStatusBadge();
+
+            if (navigator.onLine) {
+                db.collection("settings").doc("exchange").get().then((doc) => {
+                    if (doc.exists) {
+                        const d = doc.data();
+                        const rateVal = parseFloat(d.sellingRate || d.rate);
+                        if (!isNaN(rateVal) && rateVal > 0) {
+                            saveLocalRate(rateVal);
+                        }
+                    }
+                }).catch(() => {});
+
+                db.collection("products").onSnapshot((snap) => {
+                    const freshList = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    cachedProducts = freshList;
+                    saveLocalProducts(freshList);
+                }, () => {
+                    cachedProducts = loadLocalProducts();
+                    updateStatusBadge();
+                });
+            }
+        }
+
+        async function refreshOfflineCatalog(showToastMsg = false) {
+            updateStatusBadge();
+            if (!navigator.onLine) {
+                cachedProducts = loadLocalProducts();
+                updateStatusBadge();
+                if (showToastMsg) {
+                    showTemporaryNotice(`وضع أوفلاين: متوفر ${cachedProducts.length} صنف محفوظ محلياً`);
+                }
+                return;
+            }
+
+            try {
+                const snap = await db.collection("products").get();
+                cachedProducts = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                saveLocalProducts(cachedProducts);
+
+                const rateDoc = await db.collection("settings").doc("exchange").get();
+                if (rateDoc.exists) {
+                    const d = rateDoc.data();
+                    const rateVal = parseFloat(d.sellingRate || d.rate);
+                    if (!isNaN(rateVal) && rateVal > 0) {
+                        saveLocalRate(rateVal);
+                    }
+                }
+
+                if (showToastMsg) {
+                    showTemporaryNotice(`تم تحديث ${cachedProducts.length} صنف للعمل أوفلاين`);
+                }
+            } catch (e) {
+                cachedProducts = loadLocalProducts();
+                updateStatusBadge();
+            }
+        }
+
+        function showTemporaryNotice(message) {
+            document.getElementById('instruction-view').style.display = 'none';
+            const resultView = document.getElementById('result-view');
+            resultView.style.display = 'block';
+            document.getElementById('prod-name').innerText = message;
+            document.getElementById('prod-img').src = defaultImg;
+            document.getElementById('prod-price-usd').innerText = "$0.00";
+            document.getElementById('prod-price-lbp').innerText = "0 ل.ل";
+
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => {
+                resultView.style.display = 'none';
+                document.getElementById('instruction-view').style.display = 'block';
+                keepFocusOnScanner();
+            }, 2500);
+        }
+
+        window.addEventListener('online', () => {
+            updateStatusBadge();
+            refreshOfflineCatalog(false);
+        });
+
+        window.addEventListener('offline', () => {
+            cachedProducts = loadLocalProducts();
+            updateStatusBadge();
+        });
+
         window.onload = function() {
+            startOfflineCatalogSync();
             keepFocusOnScanner();
         };
 
@@ -360,8 +547,7 @@
             const manualContainer = document.getElementById('search-box-container');
             const isManualOpen = manualContainer && manualContainer.style.display === 'block';
             
-            // إلغاء تحويل التركيز إذا كان مربع البحث اليدوي مفتوحاً أو يتم الضغط داخله
-            if (isManualOpen || e.target.id === 'manual-barcode-input' || e.target.closest('#search-box-container')) {
+            if (isManualOpen || e.target.id === 'manual-barcode-input' || e.target.closest('#search-box-container') || e.target.closest('.top-actions')) {
                 return;
             }
             keepFocusOnScanner();
@@ -371,7 +557,6 @@
             const barcodeInput = document.getElementById('barcode-input');
             const manualContainer = document.getElementById('search-box-container');
             
-            // التركيز على القارئ فقط إذا لم يفتح المستخدم البحث اليدوي
             if (barcodeInput && (!manualContainer || manualContainer.style.display !== 'block')) {
                 barcodeInput.focus();
             }
@@ -399,7 +584,7 @@
         function submitManualSearch() {
             const inputVal = document.getElementById('manual-barcode-input').value.trim();
             if(inputVal) {
-                fetchProductFromFirebase(inputVal);
+                lookupProduct(inputVal);
                 document.getElementById('manual-barcode-input').value = '';
                 document.getElementById('search-box-container').style.display = 'none';
             }
@@ -409,53 +594,104 @@
             if (event.key === 'Enter') {
                 const barcode = event.target.value.trim();
                 if (barcode) {
-                    fetchProductFromFirebase(barcode);
+                    lookupProduct(barcode);
                 }
                 event.target.value = ''; 
             }
         }
 
-        function fetchProductFromFirebase(barcode) {
+        function normalizeCode(val) {
+            if (!val) return '';
+            const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
+            const easternArabic = '۰۱۲۳۴۵۶۷۸۹';
+            let out = String(val).trim();
+            for (let i = 0; i < 10; i++) {
+                out = out.replace(new RegExp(arabicIndic[i], 'g'), String(i));
+                out = out.replace(new RegExp(easternArabic[i], 'g'), String(i));
+            }
+            return out.trim();
+        }
+
+        function findProductInLocalCache(query) {
+            const clean = normalizeCode(query);
+            if (!clean) return null;
+            const noZeros = clean.replace(/^0+/, '');
+            const lower = clean.toLowerCase();
+
+            return (
+                cachedProducts.find(p => String(p.id || '').trim() === clean) ||
+                cachedProducts.find(p => {
+                    const b = normalizeCode(p.barcode);
+                    return b === clean || (noZeros && b.replace(/^0+/, '') === noZeros);
+                }) ||
+                cachedProducts.find(p => String(p.name || '').trim().toLowerCase() === lower) ||
+                cachedProducts.find(p => String(p.name || '').toLowerCase().includes(lower)) ||
+                null
+            );
+        }
+
+        function showNotFoundState() {
+            document.getElementById('prod-name').innerText = "❌ المنتج غير مسجل حالياً";
+            document.getElementById('prod-price-usd').innerText = "$0.00";
+            document.getElementById('prod-price-lbp').innerText = "0 ل.ل";
+            document.getElementById('prod-img').src = defaultImg;
+        }
+
+        function lookupProduct(rawQuery) {
+            const query = normalizeCode(rawQuery);
+            if (!query) return;
+
             document.getElementById('instruction-view').style.display = 'none';
             const resultView = document.getElementById('result-view');
             resultView.style.display = 'block';
-            
-            document.getElementById('prod-name').innerText = "جاري قراءة بيانات الصنف...";
-            document.getElementById('prod-img').src = defaultImg;
 
-            db.collection("products").doc(barcode).get().then((doc) => {
+            const localMatch = findProductInLocalCache(query);
+
+            if (!navigator.onLine) {
+                if (localMatch) {
+                    displayProduct(localMatch);
+                } else {
+                    showNotFoundState();
+                }
+                scheduleAutoReset(resultView);
+                return;
+            }
+
+            if (localMatch) {
+                displayProduct(localMatch);
+            } else {
+                document.getElementById('prod-name').innerText = "جاري قراءة بيانات الصنف...";
+                document.getElementById('prod-img').src = defaultImg;
+            }
+
+            db.collection("products").doc(query).get().then((doc) => {
                 if (doc.exists) {
                     displayProduct(doc.data());
                 } else {
-                    searchByBarcodeField(barcode);
+                    return db.collection("products").where("barcode", "==", query).get().then((querySnapshot) => {
+                        if (!querySnapshot.empty) {
+                            querySnapshot.forEach((d) => displayProduct(d.data()));
+                        } else if (!localMatch) {
+                            showNotFoundState();
+                        }
+                    });
                 }
-            }).catch((error) => {
-                document.getElementById('prod-name').innerText = "⚠️ حدث خطأ في الاتصال";
+            }).catch(() => {
+                if (!localMatch) {
+                    showNotFoundState();
+                }
             });
 
+            scheduleAutoReset(resultView);
+        }
+
+        function scheduleAutoReset(resultView) {
             clearTimeout(resetTimer);
             resetTimer = setTimeout(() => {
                 resultView.style.display = 'none';
                 document.getElementById('instruction-view').style.display = 'block';
                 keepFocusOnScanner();
-            }, 6000); 
-        }
-
-        function searchByBarcodeField(barcode) {
-            db.collection("products").where("barcode", "==", barcode).get().then((querySnapshot) => {
-                if (!querySnapshot.empty) {
-                    querySnapshot.forEach((doc) => {
-                        displayProduct(doc.data());
-                    });
-                } else {
-                    document.getElementById('prod-name').innerText = "❌ المنتج غير مسجل حالياً";
-                    document.getElementById('prod-price-usd').innerText = "$0.00";
-                    document.getElementById('prod-price-lbp').innerText = "0 ل.ل";
-                    document.getElementById('prod-img').src = defaultImg;
-                }
-            }).catch((error) => {
-                document.getElementById('prod-name').innerText = "⚠️ حدث خطأ في الاتصال";
-            });
+            }, 6000);
         }
 
         function displayProduct(data) {

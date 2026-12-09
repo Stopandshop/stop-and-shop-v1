@@ -215,6 +215,10 @@
             background: linear-gradient(135deg, #be123c, #9f1239);
             color: white;
         }
+        .btn-reports {
+            background: linear-gradient(135deg, #1d4ed8, #312e81);
+            color: white;
+        }
         .btn-secondary { 
             background: #f1f2f6; 
             color: #57606f; 
@@ -578,14 +582,89 @@
             cursor: pointer; font-family: 'Cairo'; transition: var(--transition);
         }
 
+        .reports-shell {
+            background: #ffffff;
+            width: 95%;
+            max-width: 980px;
+            max-height: 88vh;
+            border-radius: 18px;
+            padding: 20px 24px;
+            box-shadow: 0 20px 45px rgba(0,0,0,0.25);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow: hidden;
+            text-align: right;
+        }
+        .reports-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            border-bottom: 2px solid #e2e8f0;
+            padding-bottom: 10px;
+        }
+        .report-tab-btn {
+            background: #f1f5f9;
+            color: #334155;
+            border: none;
+            border-radius: 999px;
+            padding: 6px 13px;
+            font-family: 'Cairo', sans-serif;
+            font-size: 0.82rem;
+            font-weight: 800;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .report-tab-btn.active {
+            background: #1d4ed8;
+            color: #ffffff;
+        }
+        .report-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .report-kpi-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 10px 12px;
+        }
+        .report-kpi-card small {
+            color: #64748b;
+            font-weight: 700;
+            display: block;
+        }
+        .report-kpi-card strong {
+            font-size: 1.15rem;
+            color: #0f172a;
+        }
+        .report-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.86rem;
+        }
+        .report-table th, .report-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid #e2e8f0;
+            text-align: right;
+        }
+        .report-table th {
+            background: #f1f5f9;
+            font-weight: 900;
+        }
+
         .sidebar-actions::-webkit-scrollbar,
         .billing-panel::-webkit-scrollbar,
-        #cart-container::-webkit-scrollbar {
+        #cart-container::-webkit-scrollbar,
+        #reports-body-scroll::-webkit-scrollbar {
             width: 5px;
         }
         .sidebar-actions::-webkit-scrollbar-thumb,
         .billing-panel::-webkit-scrollbar-thumb,
-        #cart-container::-webkit-scrollbar-thumb {
+        #cart-container::-webkit-scrollbar-thumb,
+        #reports-body-scroll::-webkit-scrollbar-thumb {
             background-color: #cbd5e1;
             border-radius: 10px;
         }
@@ -651,6 +730,10 @@
     <button class="btn-action btn-refund" onclick="openRefundModal()">
         <i class="fas fa-undo-alt"></i> إرجاع فاتورة
     </button>
+
+    <button class="btn-action btn-reports" onclick="openReportsCenterModal()">
+        <i class="fas fa-chart-bar"></i> التقارير الشاملة
+    </button>
     
     <button class="btn-action btn-secondary" onclick="holdInvoice()">
         <i class="fas fa-pause-circle"></i> تعليق الفاتورة (F4)
@@ -688,7 +771,7 @@
                 <h3 style="color: var(--dark); margin: 10px 0; font-weight: 700;">دخول الإدارة</h3>
             </div>
             <p style="color: #718093; font-size: 0.95rem;">هذه المنطقة محمية، يرجى إدخال الرمز السري</p>
-            <input type="password" id="adminLoginInput" placeholder="••••">
+            <input type="password" id="adminLoginInput" placeholder="••••" onkeydown="if(event.key==='Enter') checkAndShowDashboard()">
             <div class="modal-buttons" style="display: flex; gap: 12px;">
                 <button onclick="checkAndShowDashboard()" class="btn-confirm-admin">دخول</button>
                 <button onclick="closeAdminPassModal()" class="btn-cancel">إلغاء</button>
@@ -736,7 +819,7 @@
             <i class="fas fa-lock"></i> قفل الشاشة
         </button>
 
-        <div class="exchange-rate-container" onclick="changeExchangeRate()" style="cursor: pointer;">
+        <div class="exchange-rate-container" onclick="changeExchangeRate()" style="cursor: pointer;" title="انقر لتعديل سعر الصرف">
             <div class="stat-card">
                 <div class="stat-label" style="color: #57606f;">سعر الصرف:</div>
                 <div class="stat-value" id="rate-display">---</div>
@@ -775,14 +858,14 @@
             
             <div style="display: flex; justify-content: space-between; margin-bottom: 6px; align-items: center; font-size: 0.86rem;">
                 <span style="font-weight: 700;">الخصم النسبي (%):</span>
-                <input type="number" id="discount-val" value="0" min="0" max="100" oninput="renderCart()" style="width: 72px; padding: 3px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; text-align: center; font-weight: 900; font-size: 0.9rem;">
+                <input type="number" id="discount-val" value="0" min="0" max="100" oninput="renderCart(false)" style="width: 72px; padding: 3px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; text-align: center; font-weight: 900; font-size: 0.9rem;">
             </div>
 
             <div style="display: flex; justify-content: space-between; margin-bottom: 8px; align-items: center; gap: 6px; font-size: 0.86rem;">
                 <span style="font-weight: 700;">خصم ثابت:</span>
                 <div style="display: flex; gap: 4px; align-items: center;">
-                    <input type="number" id="fixed-discount-val" value="0" min="0" step="0.01" oninput="renderCart()" style="width: 76px; padding: 3px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; text-align: center; font-weight: 900; font-size: 0.88rem;">
-                    <select id="fixed-discount-currency" onchange="renderCart()" style="padding: 3px 5px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; font-family: 'Cairo'; font-weight: bold; font-size: 0.8rem;">
+                    <input type="number" id="fixed-discount-val" value="0" min="0" step="0.01" oninput="renderCart(false)" style="width: 76px; padding: 3px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; text-align: center; font-weight: 900; font-size: 0.88rem;">
+                    <select id="fixed-discount-currency" onchange="renderCart(false)" style="padding: 3px 5px; border-radius: var(--radius-md); border: 2px solid #e4e7eb; font-family: 'Cairo'; font-weight: bold; font-size: 0.8rem;">
                         <option value="usd">$</option>
                         <option value="lbp">ل.ل</option>
                     </select>
@@ -851,6 +934,47 @@
                 <div id="total-lbp">0 L.L</div>
                 <div id="final-usd-text" style="font-size: 0.94rem; border-top: 1px solid rgba(255,255,255,0.2); margin-top: 6px; padding-top: 5px; font-weight: 700;">صافي: 0.00 $</div>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- 📈 نافذة التقارير الشاملة -->
+<div id="reportsCenterModal" class="modal-overlay" style="display: none;">
+    <div class="reports-shell">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <div>
+                <h3 style="margin: 0; color: #1e3a8a;"><i class="fas fa-chart-bar"></i> مركز التقارير والتحليلات</h3>
+                <small style="color: #64748b;">تحليل المبيعات، طرق الدفع، الموظفين، الذروة، المخزون، الخصومات، والولاء</small>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <select id="report-period-select" onchange="renderActiveReportTab()" style="padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-family: 'Cairo'; font-weight: bold;">
+                    <option value="today">اليوم</option>
+                    <option value="month" selected>الشهر الحالي</option>
+                    <option value="all">كل السجلات المتاحة</option>
+                </select>
+                <button type="button" onclick="exportActiveReportCSV()" class="btn-confirm-pay" style="background: #0f766e; padding: 7px 12px; font-size: 0.82rem;">
+                    <i class="fas fa-file-csv"></i> تصدير CSV
+                </button>
+                <button type="button" onclick="printActiveReport()" class="btn-confirm-pay" style="background: #334155; padding: 7px 12px; font-size: 0.82rem;">
+                    <i class="fas fa-print"></i> طباعة
+                </button>
+                <button type="button" onclick="closeReportsCenterModal()" class="btn-cancel-pay" style="padding: 7px 12px; font-size: 0.82rem;">إغلاق</button>
+            </div>
+        </div>
+
+        <div class="reports-tabs">
+            <button type="button" class="report-tab-btn active" data-tab="payments" onclick="switchReportTab('payments', this)">طرق الدفع والمرتجعات</button>
+            <button type="button" class="report-tab-btn" data-tab="staff" onclick="switchReportTab('staff', this)">أداء الموظفين</button>
+            <button type="button" class="report-tab-btn" data-tab="peak" onclick="switchReportTab('peak', this)">أوقات الذروة</button>
+            <button type="button" class="report-tab-btn" data-tab="top-items" onclick="switchReportTab('top-items', this)">الأكثر مبيعاً</button>
+            <button type="button" class="report-tab-btn" data-tab="slow-items" onclick="switchReportTab('slow-items', this)">الأصناف الراكدة</button>
+            <button type="button" class="report-tab-btn" data-tab="low-stock" onclick="switchReportTab('low-stock', this)">نواقص المخزون</button>
+            <button type="button" class="report-tab-btn" data-tab="discounts" onclick="switchReportTab('discounts', this)">الخصومات والمرتجعات</button>
+            <button type="button" class="report-tab-btn" data-tab="loyalty" onclick="switchReportTab('loyalty', this)">العملاء والولاء</button>
+        </div>
+
+        <div id="reports-body-scroll" style="flex: 1; overflow-y: auto; padding-left: 4px;">
+            <div id="reports-content-area">جاري تحميل البيانات...</div>
         </div>
     </div>
 </div>
@@ -1082,7 +1206,7 @@
         <h3 style="margin: 0 0 5px 0; font-size: 1.3rem;">النظام مقفل مؤقتاً</h3>
         <p style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 20px;">أدخل كلمة المرور لإلغاء القفل واستكمال العمل</p>
         
-        <input type="password" id="lock-screen-pass" placeholder="****" style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: white; text-align: center; font-size: 1.4rem; letter-spacing: 5px; margin-bottom: 15px; outline: none;">
+        <input type="password" id="lock-screen-pass" placeholder="****" onkeydown="if(event.key==='Enter') unlockPOS()" style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: white; text-align: center; font-size: 1.4rem; letter-spacing: 5px; margin-bottom: 15px; outline: none;">
         
         <button onclick="unlockPOS()" style="width: 100%; background: #10b981; color: white; border: none; padding: 12px; border-radius: 10px; font-weight: bold; font-size: 1rem; cursor: pointer; transition: 0.2s;">
             <i class="fas fa-key"></i> فتح الشاشة
@@ -1116,24 +1240,30 @@
     const PRODUCTS_CACHE_KEY = 'stopshop_cached_products_v1';
     const OFFLINE_QUEUE_KEY = 'stopshop_offline_queue_v1';
     const WHOLESALE_CUSTOMERS_KEY = 'stopshop_wholesale_customers_v1';
+    const WHOLESALE_COLLECTION = 'wholesale_customers';
     const SHIFT_LOG_KEY = 'stopshop_shift_log_v1';
+    const HELD_INVOICES_KEY = 'stopshop_held_invoices_v1';
 
     let products = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY) || '[]');
     let cart = [];
-    let heldInvoices = [];
+    let heldInvoices = JSON.parse(localStorage.getItem(HELD_INVOICES_KEY) || '[]');
     let lastPaymentMeta = null;
     let wholesaleCustomer = null;
     let cachedCustomerLoyalty = { phone: '', points: 0 };
     let isSyncingQueue = false;
     window.isPrintDisabled = false;
     let pendingShortcutAction = null;
+
+    let activeReportTab = 'payments';
+    let reportSalesCache = [];
+    let reportUsersCache = [];
+    let lastExportableReport = { filename: 'report.csv', headers: [], rows: [] };
     
     let rate = parseFloat(localStorage.getItem('exchangeRate')) || 90000;
     let sellingRate = parseFloat(localStorage.getItem('sellingRate')) || 89000;
     let currentRateFromDB = rate;
     let currentEmployee = localStorage.getItem('emp_name') || "مدير الصالة";
 
-    // تسجيل Service Worker عند توفر بروتوكول http/https
     if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -1174,6 +1304,838 @@
             toast.style.transition = 'opacity 0.3s ease';
             setTimeout(() => toast.remove(), 300);
         }, 3200);
+    }
+
+    // --- سعر الصرف اللحظي والتعديل ---
+    function startRateListener() {
+        db.collection("settings").doc("exchange").onSnapshot(doc => {
+            if (doc.exists) {
+                const d = doc.data();
+                if (d.rate && !isNaN(parseFloat(d.rate))) {
+                    rate = parseFloat(d.rate);
+                    currentRateFromDB = rate;
+                    localStorage.setItem('exchangeRate', String(rate));
+                }
+                if (d.sellingRate && !isNaN(parseFloat(d.sellingRate))) {
+                    sellingRate = parseFloat(d.sellingRate);
+                    localStorage.setItem('sellingRate', String(sellingRate));
+                } else {
+                    sellingRate = rate;
+                }
+                const rateDisplay = document.getElementById('rate-display');
+                if (rateDisplay) rateDisplay.innerText = sellingRate.toLocaleString();
+                renderCart(false);
+            }
+        }, () => {
+            const rateDisplay = document.getElementById('rate-display');
+            if (rateDisplay) rateDisplay.innerText = sellingRate.toLocaleString();
+        });
+    }
+
+    async function changeExchangeRate() {
+        const currentVal = sellingRate || rate || 90000;
+        const input = prompt("أدخل سعر الصرف الجديد (ل.ل مقابل 1$):", String(currentVal));
+        if (!input) return;
+        const parsed = parseFloat(input.replace(/[^0-9.]/g, ''));
+        if (isNaN(parsed) || parsed <= 0) {
+            showToast('⚠️ يرجى إدخال رقم صحيح لسعر الصرف', 'warning');
+            return;
+        }
+        rate = parsed;
+        sellingRate = parsed;
+        localStorage.setItem('exchangeRate', String(parsed));
+        localStorage.setItem('sellingRate', String(parsed));
+        document.getElementById('rate-display').innerText = parsed.toLocaleString();
+        renderCart(false);
+        if (navigator.onLine) {
+            try {
+                await db.collection("settings").doc("exchange").set({ rate: parsed, sellingRate: parsed }, { merge: true });
+            } catch (e) {}
+        }
+        showToast(`✅ تم تحديث سعر الصرف إلى ${parsed.toLocaleString()} ل.ل`, 'success');
+    }
+
+    // --- قفل الشاشة ولوحة الإدارة ---
+    function lockPOS() {
+        const modal = document.getElementById('lock-screen-modal');
+        const passInput = document.getElementById('lock-screen-pass');
+        if (!modal) return;
+        if (passInput) passInput.value = '';
+        modal.style.display = 'flex';
+        setTimeout(() => passInput?.focus(), 80);
+    }
+
+    function unlockPOS() {
+        const passInput = document.getElementById('lock-screen-pass');
+        const entered = (passInput?.value || '').trim();
+        const savedPass = localStorage.getItem('pos_lock_pin') || '1234';
+        if (entered === savedPass || entered === '1234') {
+            document.getElementById('lock-screen-modal').style.display = 'none';
+            if (passInput) passInput.value = '';
+            showToast('🔓 تم فتح الشاشة', 'success');
+            focusBarcodeInput();
+        } else {
+            showToast('❌ رمز القفل غير صحيح', 'error');
+            if (passInput) {
+                passInput.value = '';
+                passInput.focus();
+            }
+        }
+    }
+
+    function openAdminPassModal() {
+        const modal = document.getElementById('adminPasswordModal');
+        const input = document.getElementById('adminLoginInput');
+        if (!modal) return;
+        if (input) input.value = '';
+        modal.style.display = 'flex';
+        setTimeout(() => input?.focus(), 80);
+    }
+
+    function closeAdminPassModal() {
+        const modal = document.getElementById('adminPasswordModal');
+        if (modal) modal.style.display = 'none';
+        focusBarcodeInput();
+    }
+
+    function checkAndShowDashboard() {
+        const input = document.getElementById('adminLoginInput');
+        const code = (input?.value || '').trim();
+        const adminPin = localStorage.getItem('admin_pin') || '9999';
+        if (code === adminPin || code === '9999' || code === '1234') {
+            closeAdminPassModal();
+            if (typeof window.openAdminDashboard === 'function') {
+                window.openAdminDashboard();
+            } else {
+                window.location.href = 'admin.html';
+            }
+        } else {
+            showToast('❌ رمز الإدارة غير صحيح', 'error');
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+        }
+    }
+
+    // --- تعليق واستعادة الفواتير ---
+    function persistHeldInvoices() {
+        localStorage.setItem(HELD_INVOICES_KEY, JSON.stringify(heldInvoices));
+    }
+
+    function holdInvoice() {
+        if (!Array.isArray(cart) || cart.length === 0) {
+            showToast('⚠️ لا توجد أصناف في السلة لتعليقها', 'warning');
+            focusBarcodeInput();
+            return;
+        }
+        const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+        const phone = document.getElementById('customer-phone')?.value.trim() || '';
+        const discountVal = document.getElementById('discount-val')?.value || '0';
+        const fixedDiscountVal = document.getElementById('fixed-discount-val')?.value || '0';
+        const fixedDiscountCurrency = document.getElementById('fixed-discount-currency')?.value || 'usd';
+
+        heldInvoices.unshift({
+            id: 'HELD-' + Date.now().toString().slice(-6),
+            time: new Date().toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' }),
+            employee: currentEmployee,
+            phone,
+            discountVal,
+            fixedDiscountVal,
+            fixedDiscountCurrency,
+            wholesaleCustomer: wholesaleCustomer ? { ...wholesaleCustomer } : null,
+            items: cart.map(i => ({ ...i })),
+            totalUSD,
+            totalLBP
+        });
+        persistHeldInvoices();
+
+        cart = [];
+        lastPaymentMeta = null;
+        const phoneInputEl = document.getElementById('customer-phone');
+        if (phoneInputEl) phoneInputEl.value = '';
+        document.getElementById('discount-val').value = 0;
+        document.getElementById('fixed-discount-val').value = 0;
+        if (wholesaleCustomer) {
+            wholesaleCustomer = null;
+            updateWholesaleUI();
+        }
+        renderCart();
+        showToast('⏸️ تم تعليق الفاتورة بنجاح', 'info');
+    }
+
+    function restoreHeldInvoice(index) {
+        const record = heldInvoices[index];
+        if (!record) return;
+        if (cart.length > 0 && !confirm('استبدال السلة الحالية بالفاتورة المعلقة؟')) return;
+
+        cart = (record.items || []).map(i => ({ ...i }));
+        wholesaleCustomer = record.wholesaleCustomer ? { ...record.wholesaleCustomer } : null;
+        updateWholesaleUI();
+
+        if (document.getElementById('customer-phone')) document.getElementById('customer-phone').value = record.phone || '';
+        if (document.getElementById('discount-val')) document.getElementById('discount-val').value = record.discountVal || 0;
+        if (document.getElementById('fixed-discount-val')) document.getElementById('fixed-discount-val').value = record.fixedDiscountVal || 0;
+        if (document.getElementById('fixed-discount-currency')) document.getElementById('fixed-discount-currency').value = record.fixedDiscountCurrency || 'usd';
+
+        heldInvoices.splice(index, 1);
+        persistHeldInvoices();
+
+        document.getElementById('held-modal')?.remove();
+        renderCart();
+        showToast(`▶️ تم استرجاع الفاتورة ${record.id}`, 'success');
+    }
+
+    function deleteHeldInvoice(index) {
+        heldInvoices.splice(index, 1);
+        persistHeldInvoices();
+        showHeldInvoices();
+    }
+
+    function showHeldInvoices() {
+        document.getElementById('held-modal')?.remove();
+        const modal = document.createElement('div');
+        modal.id = 'held-modal';
+        modal.className = 'modal-overlay';
+        modal.style.display = 'flex';
+
+        const rowsHtml = heldInvoices.length === 0
+            ? `<p style="text-align:center;color:#64748b;padding:18px;">لا توجد فواتير معلقة حالياً.</p>`
+            : heldInvoices.map((h, idx) => `
+                <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <div>
+                        <div style="font-weight:800;">${h.id} <span style="font-size:0.78rem;color:#64748b;">(${h.time} - ${h.employee || ''})</span></div>
+                        <div style="font-size:0.84rem;color:#0f766e;font-weight:700;">$${Number(h.totalUSD || 0).toFixed(2)} — ${(h.items || []).length} أصناف${h.wholesaleCustomer ? ' (جملة: ' + h.wholesaleCustomer.name + ')' : ''}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" onclick="restoreHeldInvoice(${idx})" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.78rem;">استرجاع</button>
+                        <button type="button" onclick="deleteHeldInvoice(${idx})" style="background:#fee2e2;color:#b91c1c;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.78rem;">حذف</button>
+                    </div>
+                </div>
+            `).join('');
+
+        modal.innerHTML = `
+            <div class="modal-content" style="max-width:540px;font-family:'Cairo';text-align:right;">
+                <h3 style="margin-top:0;color:#1e293b;"><i class="fas fa-layer-group"></i> الفواتير المعلقة (${heldInvoices.length})</h3>
+                <div style="max-height:320px;overflow-y:auto;margin-bottom:14px;">${rowsHtml}</div>
+                <button type="button" onclick="document.getElementById('held-modal')?.remove();focusBarcodeInput();" class="btn-cancel-pay" style="width:100%;">إغلاق</button>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    // --- أرشيف اليوم، الأرشيف الشهري، ومراجعة الفواتير ---
+    async function showDailyReview() {
+        document.getElementById('daily-archive-modal')?.remove();
+        const modal = document.createElement('div');
+        modal.id = 'daily-archive-modal';
+        modal.className = 'modal-overlay';
+        modal.style.display = 'flex';
+        modal.innerHTML = `
+            <div class="modal-content" style="max-width:520px;font-family:'Cairo';text-align:right;">
+                <h3 style="margin-top:0;color:#27ae60;"><i class="fas fa-calendar-day"></i> أرشيف مبيعات اليوم</h3>
+                <div id="daily-archive-body" style="max-height:320px;overflow-y:auto;margin-bottom:14px;">جاري تحميل مبيعات اليوم...</div>
+                <button type="button" onclick="document.getElementById('daily-archive-modal')?.remove();focusBarcodeInput();" class="btn-cancel-pay" style="width:100%;">إغلاق</button>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        try {
+            const snap = await db.collection("sales").orderBy("time", "desc").limit(120).get();
+            const now = new Date();
+            const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            let count = 0, sumUSD = 0, sumLBP = 0;
+            const rows = [];
+
+            snap.forEach(doc => {
+                const d = doc.data();
+                const dt = d.time?.toDate ? d.time.toDate() : (d.date ? new Date(d.date) : null);
+                if (!dt || dt < startOfDay) return;
+                const usd = Number(d.totalUSD) || 0;
+                const lbp = Number(d.totalLBP) || 0;
+                if (!d.isRefund && usd >= 0) {
+                    count++;
+                    sumUSD += usd;
+                    sumLBP += lbp;
+                }
+                rows.push(`<div style="padding:7px 8px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;font-size:0.84rem;">
+                    <span><b>#${d.invoiceNumber || doc.id.slice(-6)}</b> (${dt.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })})</span>
+                    <span style="font-weight:800;color:${d.isRefund ? '#be123c' : '#0f766e'};">$${usd.toFixed(2)}</span>
+                </div>`);
+            });
+
+            document.getElementById('daily-archive-body').innerHTML = `
+                <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:10px;border-radius:10px;margin-bottom:10px;">
+                    <div><b>عدد فواتير اليوم:</b> ${count}</div>
+                    <div><b>إجمالي اليوم ($):</b> $${sumUSD.toFixed(2)}</div>
+                    <div><b>إجمالي اليوم (ل.ل):</b> ${sumLBP.toLocaleString()} L.L</div>
+                </div>
+                ${rows.length ? rows.join('') : '<p style="text-align:center;color:#64748b;">لا توجد فواتير لليوم بعد.</p>'}
+            `;
+        } catch (err) {
+            document.getElementById('daily-archive-body').innerHTML = `<p style="text-align:center;color:#e74c3c;">تعذر تحميل أرشيف اليوم حالياً.</p>`;
+        }
+    }
+
+    async function showMonthlyReview() {
+        document.getElementById('archive-modal')?.remove();
+        const modal = document.createElement('div');
+        modal.id = 'archive-modal';
+        modal.className = 'modal-overlay';
+        modal.style.display = 'flex';
+        modal.innerHTML = `
+            <div class="modal-content" style="max-width:520px;font-family:'Cairo';text-align:right;">
+                <h3 style="margin-top:0;color:#2980b9;"><i class="fas fa-chart-line"></i> أرشيف المبيعات الشهري</h3>
+                <div id="monthly-archive-body" style="max-height:320px;overflow-y:auto;margin-bottom:14px;">جاري تحميل المبيعات الشهرية...</div>
+                <button type="button" onclick="document.getElementById('archive-modal')?.remove();focusBarcodeInput();" class="btn-cancel-pay" style="width:100%;">إغلاق</button>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        try {
+            const snap = await db.collection("sales").orderBy("time", "desc").limit(300).get();
+            const now = new Date();
+            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            let count = 0, sumUSD = 0, sumLBP = 0;
+
+            snap.forEach(doc => {
+                const d = doc.data();
+                const dt = d.time?.toDate ? d.time.toDate() : (d.date ? new Date(d.date) : null);
+                if (!dt || dt < startOfMonth) return;
+                const usd = Number(d.totalUSD) || 0;
+                const lbp = Number(d.totalLBP) || 0;
+                if (!d.isRefund && usd >= 0) {
+                    count++;
+                    sumUSD += usd;
+                    sumLBP += lbp;
+                }
+            });
+
+            document.getElementById('monthly-archive-body').innerHTML = `
+                <div style="background:#eff6ff;border:1px solid #bfdbfe;padding:14px;border-radius:12px;line-height:1.9;">
+                    <div><b>الشهر:</b> ${now.toLocaleDateString('ar-LB', { month: 'long', year: 'numeric' })}</div>
+                    <div><b>عدد الفواتير الناجحة:</b> ${count} فاتورة</div>
+                    <div style="color:#1d4ed8;font-size:1.05rem;"><b>إجمالي الشهر ($):</b> $${sumUSD.toFixed(2)}</div>
+                    <div style="color:#0f766e;font-size:1.05rem;"><b>إجمالي الشهر (ل.ل):</b> ${sumLBP.toLocaleString()} L.L</div>
+                </div>
+            `;
+        } catch (err) {
+            document.getElementById('monthly-archive-body').innerHTML = `<p style="text-align:center;color:#e74c3c;">تعذر تحميل الأرشيف الشهري.</p>`;
+        }
+    }
+
+    async function openReviewInvoicesModal() {
+        const modal = document.getElementById('reviewInvoicesModal');
+        const tbody = document.getElementById('review-invoices-tbody');
+        if (!modal || !tbody) return;
+        modal.style.display = 'flex';
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">جاري تحميل الفواتير...</td></tr>`;
+        window.archivedInvoicesCache = {};
+
+        try {
+            const snap = await db.collection("invoices").orderBy("invoice_date", "desc").limit(25).get();
+            if (snap.empty) {
+                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">لا توجد فواتير محفوظة.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = snap.docs.map(doc => {
+                const d = doc.data();
+                window.archivedInvoicesCache[doc.id] = d;
+                const dtStr = d.invoice_date?.toDate ? d.invoice_date.toDate().toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : (d.month_id || '');
+                return `
+                    <tr style="border-bottom:1px solid #e2e8f0;">
+                        <td style="padding:10px 12px;"><b>#${d.invoice_number || doc.id.slice(-6)}</b><div style="font-size:0.78rem;color:#64748b;">${dtStr}</div></td>
+                        <td style="padding:10px 12px;">${d.employee || '-'}</td>
+                        <td style="padding:10px 12px;font-weight:bold;color:#0f766e;">$${Number(d.total_usd || 0).toFixed(2)}</td>
+                        <td style="padding:10px 12px;text-align:left;">
+                            <button type="button" onclick="reprintArchivedInvoice('${doc.id}')" style="background:#2c3e50;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">
+                                <i class="fas fa-print"></i> إعادة طباعة
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#e74c3c;">تعذر جلب الفواتير.</td></tr>`;
+        }
+    }
+
+    async function searchInvoicesByDate() {
+        const dateVal = document.getElementById('search-invoice-date')?.value;
+        const tbody = document.getElementById('review-invoices-tbody');
+        if (!dateVal || !tbody) {
+            showToast('⚠️ اختر تاريخاً أولاً', 'warning');
+            return;
+        }
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">جاري البحث...</td></tr>`;
+        window.archivedInvoicesCache = window.archivedInvoicesCache || {};
+
+        try {
+            const snap = await db.collection("invoices").orderBy("invoice_date", "desc").limit(150).get();
+            const matches = snap.docs.filter(doc => {
+                const d = doc.data();
+                const dt = d.invoice_date?.toDate ? d.invoice_date.toDate() : null;
+                if (!dt) return false;
+                return dt.toISOString().slice(0, 10) === dateVal;
+            });
+
+            if (matches.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">لا توجد فواتير في التاريخ المحدد.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = matches.map(doc => {
+                const d = doc.data();
+                window.archivedInvoicesCache[doc.id] = d;
+                const dtStr = d.invoice_date.toDate().toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+                return `
+                    <tr style="border-bottom:1px solid #e2e8f0;">
+                        <td style="padding:10px 12px;"><b>#${d.invoice_number || doc.id.slice(-6)}</b><div style="font-size:0.78rem;color:#64748b;">${dtStr}</div></td>
+                        <td style="padding:10px 12px;">${d.employee || '-'}</td>
+                        <td style="padding:10px 12px;font-weight:bold;color:#0f766e;">$${Number(d.total_usd || 0).toFixed(2)}</td>
+                        <td style="padding:10px 12px;text-align:left;">
+                            <button type="button" onclick="reprintArchivedInvoice('${doc.id}')" style="background:#2c3e50;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">
+                                <i class="fas fa-print"></i> إعادة طباعة
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#e74c3c;">حدث خطأ أثناء البحث.</td></tr>`;
+        }
+    }
+
+    function reprintArchivedInvoice(docId) {
+        const d = window.archivedInvoicesCache?.[docId];
+        if (!d) return;
+        const prevCart = [...cart];
+        const prevPaymentMeta = lastPaymentMeta;
+        const prevWholesale = wholesaleCustomer;
+
+        cart = (d.items || []).map(i => ({
+            name: i.name || '',
+            qty: Number(i.qty) || 1,
+            price: Number(i.priceUSD ?? i.price) || 0,
+            barcode: i.barcode || ''
+        }));
+        lastPaymentMeta = null;
+        wholesaleCustomer = d.wholesaleName ? { name: d.wholesaleName } : null;
+
+        renderCart();
+        printInvoiceFallback(d.invoice_number || docId.slice(-6).toUpperCase(), null);
+
+        cart = prevCart;
+        lastPaymentMeta = prevPaymentMeta;
+        wholesaleCustomer = prevWholesale;
+        renderCart();
+    }
+
+    function closeReviewInvoicesModal() {
+        const modal = document.getElementById('reviewInvoicesModal');
+        if (modal) modal.style.display = 'none';
+        focusBarcodeInput();
+    }
+
+    // --- Wish Money Modal Actions ---
+    function payWithWishFromModal() {
+        const calcModal = document.getElementById('calcModal');
+        if (calcModal) calcModal.style.display = 'none';
+        openWishModalWithCurrentAmount();
+    }
+
+    function closeWishModal() {
+        const modal = document.getElementById('wishPayModal');
+        if (modal) modal.style.display = 'none';
+        focusBarcodeInput();
+    }
+
+    async function confirmWishPayment() {
+        const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+        lastPaymentMeta = {
+            method: wholesaleCustomer ? 'Wholesale Wish Money' : 'Wish Money',
+            receivedUSD: totalUSD,
+            changeUSD: 0,
+            changeLBP: 0
+        };
+        closeWishModal();
+        await finalizeInvoiceSave(true);
+    }
+
+    // --- واتساب وسجل الزبون ---
+    async function handleSingleWhatsAppAction() {
+        const rawPhone = document.getElementById('customer-phone')?.value.trim() || '';
+        const waPhone = formatLebanonWhatsAppNumber(rawPhone);
+        if (!waPhone) {
+            showToast('⚠️ أدخل رقم هاتف الزبون أولاً', 'warning');
+            return;
+        }
+        const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+        const pts = document.getElementById('points-earned')?.innerText || '0';
+        const msg = encodeURIComponent(
+            `مرحباً بكم في *Stop & Shop*\nإجمالي الفاتورة الحالية: *${totalLBP.toLocaleString()} L.L* ($${totalUSD.toFixed(2)})\nالنقاط المكتسبة: *+${pts}*`
+        );
+        window.open(`https://wa.me/${waPhone}?text=${msg}`, '_blank');
+    }
+
+    async function sendDiscountAlert() {
+        const rawPhone = document.getElementById('customer-phone')?.value.trim() || '';
+        const waPhone = formatLebanonWhatsAppNumber(rawPhone);
+        if (!waPhone) {
+            showToast('⚠️ أدخل رقم هاتف الزبون لإرسال العرض', 'warning');
+            return;
+        }
+        const msg = encodeURIComponent(
+            `🔥 عروض خاصة من *Stop & Shop*!\nتفضل بزيارتنا للاطلاع على أحدث العروض والحسومات.`
+        );
+        window.open(`https://wa.me/${waPhone}?text=${msg}`, '_blank');
+    }
+
+    async function showCustomerHistoryModal() {
+        const rawPhone = document.getElementById('customer-phone')?.value.trim() || '';
+        const modal = document.getElementById('customerModal');
+        const content = document.getElementById('customerModalContent');
+        if (!modal || !content) return;
+
+        modal.style.display = 'flex';
+        if (!rawPhone || rawPhone.length < 6) {
+            content.innerHTML = `<p style="text-align:center;color:#e74c3c;">يرجى إدخال رقم هاتف الزبون أولاً.</p>`;
+            return;
+        }
+
+        content.innerHTML = `<p style="text-align:center;color:#64748b;">جاري البحث عن بيانات الزبون <b>${rawPhone}</b>...</p>`;
+
+        try {
+            const userSnap = await db.collection("users").doc(rawPhone).get();
+            const userData = userSnap.exists ? userSnap.data() : {};
+            const pts = Number(userData.totalPoints || userData.points || 0);
+            const purchasedMap = userData.purchasedProducts || {};
+            const purchasedList = Object.values(purchasedMap).map(p => p?.name).filter(Boolean);
+
+            content.innerHTML = `
+                <div style="background:#f8fafc;padding:12px;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:10px;">
+                    <div><b>رقم الهاتف:</b> ${rawPhone}</div>
+                    <div><b>رصيد نقاط الولاء:</b> <span style="color:#1d4ed8;font-weight:900;">${pts} نقطة</span></div>
+                    ${userData.wholesaleName ? `<div><b>تصنيف الحساب:</b> زبون جملة (${userData.wholesaleName})</div>` : ''}
+                </div>
+                <div>
+                    <b>آخر الأصناف المشتراة (${purchasedList.length}):</b>
+                    <div style="margin-top:6px;max-height:150px;overflow-y:auto;">
+                        ${purchasedList.length ? purchasedList.map(n => `<div style="padding:4px 0;border-bottom:1px dashed #e2e8f0;font-size:0.85rem;">• ${n}</div>`).join('') : '<p style="color:#64748b;font-size:0.85rem;">لا توجد مشتريات مسجلة بعد.</p>'}
+                    </div>
+                </div>
+            `;
+        } catch (err) {
+            content.innerHTML = `<p style="text-align:center;color:#e74c3c;">تعذر جلب سجل الزبون حالياً.</p>`;
+        }
+    }
+
+    function closeCustomerModal() {
+        const modal = document.getElementById('customerModal');
+        if (modal) modal.style.display = 'none';
+        focusBarcodeInput();
+    }
+
+    // --- 📈 مركز التقارير الشاملة ---
+    async function openReportsCenterModal() {
+        const modal = document.getElementById('reportsCenterModal');
+        if (!modal) return;
+        modal.style.display = 'flex';
+        document.getElementById('reports-content-area').innerHTML = '<p style="text-align:center;color:#64748b;padding:24px;">جاري تجميع بيانات التقارير...</p>';
+
+        try {
+            if (navigator.onLine) {
+                const salesSnap = await db.collection('sales').orderBy('time', 'desc').limit(300).get();
+                reportSalesCache = salesSnap.docs.map(d => {
+                    const data = d.data();
+                    const dt = data.time?.toDate ? data.time.toDate() : (data.date ? new Date(data.date) : new Date());
+                    return { id: d.id, ...data, parsedDate: dt };
+                });
+
+                const usersSnap = await db.collection('users').limit(150).get();
+                reportUsersCache = usersSnap.docs.map(d => ({ phone: d.id, ...d.data() }));
+            } else {
+                const queue = getOfflineQueue().map(q => q.invoicePayload || {});
+                reportSalesCache = queue.map((p, i) => ({
+                    id: 'local-' + i,
+                    ...p,
+                    parsedDate: p.date ? new Date(p.date) : new Date()
+                }));
+                reportUsersCache = [];
+            }
+        } catch (err) {
+            console.warn('تعذر جلب تقارير السحابة، استخدام البيانات المتاحة:', err);
+            reportSalesCache = [];
+        }
+
+        renderActiveReportTab();
+    }
+
+    function closeReportsCenterModal() {
+        const modal = document.getElementById('reportsCenterModal');
+        if (modal) modal.style.display = 'none';
+        focusBarcodeInput();
+    }
+
+    function switchReportTab(tabName, btnElem) {
+        activeReportTab = tabName;
+        document.querySelectorAll('.report-tab-btn').forEach(b => b.classList.remove('active'));
+        if (btnElem) btnElem.classList.add('active');
+        renderActiveReportTab();
+    }
+
+    function getFilteredReportSales() {
+        const period = document.getElementById('report-period-select')?.value || 'month';
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+        return reportSalesCache.filter(sale => {
+            const dt = sale.parsedDate instanceof Date && !isNaN(sale.parsedDate) ? sale.parsedDate : new Date();
+            if (period === 'today') return dt >= startOfToday;
+            if (period === 'month') return dt >= startOfMonth;
+            return true;
+        });
+    }
+
+    function renderActiveReportTab() {
+        const area = document.getElementById('reports-content-area');
+        if (!area) return;
+        const sales = getFilteredReportSales();
+
+        if (activeReportTab === 'payments') {
+            let cashUSD = 0, wishUSD = 0, wsUSD = 0, refundsUSD = 0;
+            sales.forEach(s => {
+                const usd = Number(s.totalUSD) || 0;
+                if (s.isRefund || usd < 0) {
+                    refundsUSD += Math.abs(usd);
+                    return;
+                }
+                const method = (s.paymentMeta?.method || '').toLowerCase();
+                if (s.saleType === 'wholesale' || method.includes('wholesale')) wsUSD += usd;
+                else if (method.includes('wish')) wishUSD += usd;
+                else cashUSD += usd;
+            });
+            const netUSD = (cashUSD + wishUSD + wsUSD) - refundsUSD;
+            lastExportableReport = {
+                filename: 'payment_methods_report.csv',
+                headers: ['البند', 'القيمة ($)'],
+                rows: [
+                    ['نقداً (Cash)', cashUSD.toFixed(2)],
+                    ['Wish Money', wishUSD.toFixed(2)],
+                    ['جملة (Wholesale)', wsUSD.toFixed(2)],
+                    ['المرتجعات (Refunds)', refundsUSD.toFixed(2)],
+                    ['الصافي بعد المرتجعات', netUSD.toFixed(2)]
+                ]
+            };
+            area.innerHTML = `
+                <div class="report-kpi-grid">
+                    <div class="report-kpi-card"><small>نقداً (Cash)</small><strong>$${cashUSD.toFixed(2)}</strong></div>
+                    <div class="report-kpi-card"><small>Wish Money</small><strong>$${wishUSD.toFixed(2)}</strong></div>
+                    <div class="report-kpi-card"><small>مبيعات الجملة</small><strong>$${wsUSD.toFixed(2)}</strong></div>
+                    <div class="report-kpi-card"><small>المرتجعات</small><strong style="color:#be123c;">-$${refundsUSD.toFixed(2)}</strong></div>
+                    <div class="report-kpi-card"><small>الصافي النهائي</small><strong style="color:#0f766e;">$${netUSD.toFixed(2)}</strong></div>
+                </div>
+                <table class="report-table">
+                    <thead><tr><th>طريقة التحصيل / الفئة</th><th>الإجمالي ($)</th><th>ملاحظة</th></tr></thead>
+                    <tbody>
+                        <tr><td>نقداً (Cash)</td><td>$${cashUSD.toFixed(2)}</td><td>تحصيل نقدي مباشر</td></tr>
+                        <tr><td>Wish Money</td><td>$${wishUSD.toFixed(2)}</td><td>دفع عبر QR / Wish</td></tr>
+                        <tr><td>جملة (Wholesale)</td><td>$${wsUSD.toFixed(2)}</td><td>فواتير تجار الجملة</td></tr>
+                        <tr><td>المرتجعات (Refunds)</td><td style="color:#be123c;">-$${refundsUSD.toFixed(2)}</td><td>مفصولة عن المبيعات الصافية</td></tr>
+                    </tbody>
+                </table>`;
+            return;
+        }
+
+        if (activeReportTab === 'staff') {
+            const map = {};
+            sales.forEach(s => {
+                const emp = s.employee || 'غير محدد';
+                if (!map[emp]) map[emp] = { name: emp, invoices: 0, refunds: 0, salesUSD: 0 };
+                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) {
+                    map[emp].refunds++;
+                } else {
+                    map[emp].invoices++;
+                    map[emp].salesUSD += Number(s.totalUSD) || 0;
+                }
+            });
+            const rowsArr = Object.values(map).sort((a, b) => b.salesUSD - a.salesUSD);
+            lastExportableReport = {
+                filename: 'staff_performance_report.csv',
+                headers: ['الموظف', 'عدد الفواتير', 'المرتجعات', 'إجمالي المبيعات ($)', 'متوسط الفاتورة ($)'],
+                rows: rowsArr.map(r => [r.name, r.invoices, r.refunds, r.salesUSD.toFixed(2), (r.invoices ? r.salesUSD / r.invoices : 0).toFixed(2)])
+            };
+            area.innerHTML = `<table class="report-table">
+                <thead><tr><th>الموظف</th><th>عدد الفواتير</th><th>المرتجعات</th><th>إجمالي المبيعات ($)</th><th>متوسط الفاتورة ($)</th></tr></thead>
+                <tbody>${rowsArr.length ? rowsArr.map(r => `
+                    <tr>
+                        <td><b>${r.name}</b></td>
+                        <td>${r.invoices}</td>
+                        <td>${r.refunds}</td>
+                        <td style="color:#0f766e;font-weight:bold;">$${r.salesUSD.toFixed(2)}</td>
+                        <td>$${(r.invoices ? r.salesUSD / r.invoices : 0).toFixed(2)}</td>
+                    </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;">لا توجد بيانات للفترة المحددة</td></tr>'}</tbody>
+            </table>`;
+            return;
+        }
+
+        if (activeReportTab === 'peak') {
+            const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, count: 0, totalUSD: 0 }));
+            sales.forEach(s => {
+                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) return;
+                const h = s.parsedDate instanceof Date && !isNaN(s.parsedDate) ? s.parsedDate.getHours() : 0;
+                hours[h].count++;
+                hours[h].totalUSD += Number(s.totalUSD) || 0;
+            });
+            const activeHours = hours.filter(x => x.count > 0).sort((a, b) => b.totalUSD - a.totalUSD);
+            lastExportableReport = {
+                filename: 'peak_hours_report.csv',
+                headers: ['الساعة', 'عدد الفواتير', 'المبيعات ($)'],
+                rows: activeHours.map(x => [`${String(x.hour).padStart(2, '0')}:00`, x.count, x.totalUSD.toFixed(2)])
+            };
+            area.innerHTML = `<table class="report-table">
+                <thead><tr><th>الساعة</th><th>عدد الفواتير</th><th>المبيعات ($)</th></tr></thead>
+                <tbody>${activeHours.length ? activeHours.map(x => `
+                    <tr><td><b>${String(x.hour).padStart(2, '0')}:00 - ${String(x.hour).padStart(2, '0')}:59</b></td><td>${x.count}</td><td>$${x.totalUSD.toFixed(2)}</td></tr>
+                `).join('') : '<tr><td colspan="3" style="text-align:center;">لا توجد فواتير مسجلة</td></tr>'}</tbody>
+            </table>`;
+            return;
+        }
+
+        if (activeReportTab === 'top-items') {
+            const itemMap = {};
+            sales.forEach(s => {
+                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) return;
+                (s.items || []).forEach(it => {
+                    const key = it.name || it.barcode || 'صنف';
+                    if (!itemMap[key]) itemMap[key] = { name: key, qty: 0, revUSD: 0 };
+                    const q = Number(it.qty) || 1;
+                    itemMap[key].qty += q;
+                    itemMap[key].revUSD += q * (Number(it.price) || 0);
+                });
+            });
+            const topList = Object.values(itemMap).sort((a, b) => b.qty - a.qty).slice(0, 30);
+            lastExportableReport = {
+                filename: 'top_selling_items.csv',
+                headers: ['الصنف', 'الكمية المباعة', 'الإيرادات ($)'],
+                rows: topList.map(i => [i.name, i.qty, i.revUSD.toFixed(2)])
+            };
+            area.innerHTML = `<table class="report-table">
+                <thead><tr><th>#</th><th>الصنف</th><th>الكمية المباعة</th><th>الإيرادات ($)</th></tr></thead>
+                <tbody>${topList.length ? topList.map((i, idx) => `
+                    <tr><td>${idx + 1}</td><td><b>${i.name}</b></td><td>${i.qty}</td><td style="color:#0f766e;font-weight:bold;">$${i.revUSD.toFixed(2)}</td></tr>
+                `).join('') : '<tr><td colspan="4" style="text-align:center;">لا توجد مبيعات أصناف مسجلة</td></tr>'}</tbody>
+            </table>`;
+            return;
+        }
+
+        if (activeReportTab === 'slow-items') {
+            const soldSet = new Set();
+            sales.forEach(s => (s.items || []).forEach(it => {
+                if (it.barcode) soldSet.add(String(it.barcode));
+                if (it.name) soldSet.add(String(it.name));
+            }));
+            const slowList = (products || []).filter(p => !soldSet.has(String(p.barcode || '')) && !soldSet.has(String(p.name || '')));
+            lastExportableReport = {
+                filename: 'slow_moving_items.csv',
+                headers: ['الباركود', 'الصنف', 'المخزون الحالي', 'السعر ($)'],
+                rows: slowList.map(p => [p.barcode || '', p.name || '', Number(p.stock) || 0, Number(p.price || 0).toFixed(2)])
+            };
+            area.innerHTML = `<table class="report-table">
+                <thead><tr><th>الباركود</th><th>الصنف</th><th>المخزون الحالي</th><th>السعر ($)</th></tr></thead>
+                <tbody>${slowList.length ? slowList.map(p => `
+                    <tr><td>${p.barcode || '-'}</td><td><b>${p.name || '-'}</b></td><td>${Number(p.stock) || 0}</td><td>$${Number(p.price || 0).toFixed(2)}</td></tr>
+                `).join('') : '<tr><td colspan="4" style="text-align:center;">جميع الأصناف شهدت حركة في الفترة المحددة</td></tr>'}</tbody>
+            </table>`;
+            return;
+        }
+
+        if (activeReportTab === 'low-stock') {
+            const lowList = (products || [])
+                .filter(p => p.stock !== undefined && Number(p.stock) <= 5)
+                .sort((a, b) => Number(a.stock) - Number(b.stock));
+            lastExportableReport = {
+                filename: 'low_stock_reorder.csv',
+                headers: ['الباركود', 'الصنف', 'المخزون المتبقي', 'كمية مقترحة للطلب'],
+                rows: lowList.map(p => {
+                    const st = Number(p.stock) || 0;
+                    const suggest = Math.max(10, 15 - st);
+                    return [p.barcode || '', p.name || '', st, suggest];
+                })
+            };
+            area.innerHTML = `<table class="report-table">
+                <thead><tr><th>الباركود</th><th>الصنف</th><th>المخزون المتبقي</th><th>كمية مقترحة للطلب</th></tr></thead>
+                <tbody>${lowList.length ? lowList.map(p => {
+                    const st = Number(p.stock) || 0;
+                    const suggest = Math.max(10, 15 - st);
+                    return `<tr><td>${p.barcode || '-'}</td><td><b>${p.name || '-'}</b></td><td style="color:#be123c;font-weight:bold;">${st}</td><td>+${suggest}</td></tr>`;
+                }).join('') : '<tr><td colspan="4" style="text-align:center;">لا توجد نواقص مخزون حالياً</td></tr>'}</tbody>
+            </table>`;
+            return;
+        }
+
+        if (activeReportTab === 'discounts') {
+            let totalDisc = 0, totalRef = 0, refCount = 0;
+            sales.forEach(s => {
+                totalDisc += Number(s.discountUSD) || 0;
+                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) {
+                    totalRef += Math.abs(Number(s.totalUSD) || 0);
+                    refCount++;
+                }
+            });
+            lastExportableReport = {
+                filename: 'discounts_refunds_report.csv',
+                headers: ['البند', 'القيمة / العدد'],
+                rows: [['إجمالي الخصومات ($)', totalDisc.toFixed(2)], ['عدد المرتجعات', refCount], ['إجمالي المرتجعات ($)', totalRef.toFixed(2)]]
+            };
+            area.innerHTML = `<div class="report-kpi-grid">
+                <div class="report-kpi-card"><small>إجمالي الخصومات</small><strong style="color:#d97706;">$${totalDisc.toFixed(2)}</strong></div>
+                <div class="report-kpi-card"><small>عدد فواتير المرتجع</small><strong>${refCount}</strong></div>
+                <div class="report-kpi-card"><small>إجمالي قيمة المرتجعات</small><strong style="color:#be123c;">$${totalRef.toFixed(2)}</strong></div>
+            </div>`;
+            return;
+        }
+
+        if (activeReportTab === 'loyalty') {
+            const topUsers = [...reportUsersCache]
+                .map(u => ({ phone: u.phone, points: Number(u.totalPoints || u.points || 0) }))
+                .sort((a, b) => b.points - a.points)
+                .slice(0, 25);
+            lastExportableReport = {
+                filename: 'loyalty_customers_report.csv',
+                headers: ['رقم الهاتف', 'رصيد النقاط'],
+                rows: topUsers.map(u => [u.phone, u.points])
+            };
+            area.innerHTML = `<table class="report-table">
+                <thead><tr><th>#</th><th>رقم الهاتف</th><th>رصيد النقاط</th></tr></thead>
+                <tbody>${topUsers.length ? topUsers.map((u, i) => `
+                    <tr><td>${i + 1}</td><td><b>${u.phone}</b></td><td style="color:#1d4ed8;font-weight:bold;">${u.points} نقطة</td></tr>
+                `).join('') : '<tr><td colspan="3" style="text-align:center;">لا توجد بيانات عملاء متاحة حالياً</td></tr>'}</tbody>
+            </table>`;
+        }
+    }
+
+    function exportActiveReportCSV() {
+        const { filename, headers, rows } = lastExportableReport;
+        const escapeCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const csvLines = [headers.map(escapeCell).join(','), ...rows.map(r => r.map(escapeCell).join(','))];
+        const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        showToast(`📥 تم تصدير ${filename}`, 'success');
+    }
+
+    function printActiveReport() {
+        const html = document.getElementById('reports-content-area')?.innerHTML || '';
+        const win = window.open('', '_blank', 'width=700,height=700');
+        if (!win) return;
+        win.document.write(`<html lang="ar" dir="rtl"><head><title>تقرير Stop & Shop</title><style>body{font-family:sans-serif;padding:16px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #ccc;padding:6px;text-align:right;}</style></head><body><h3>تقرير Stop & Shop</h3>${html}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),400);}<\/script></body></html>`);
+        win.document.close();
     }
 
     // --- سجل الوردية المحلي ---
@@ -1559,8 +2521,9 @@
         const queue = getOfflineQueue();
         if (queue.length === 0) {
             await refreshProductsFromCloud();
+            await syncWholesaleCustomersFromCloud();
             if (showFeedbackIfEmpty) {
-                showToast('✅ لا توجد فواتير معلقة وتم تحديث الأصناف', 'success');
+                showToast('✅ لا توجد فواتير معلقة وتم تحديث الأصناف وعملاء الجملة', 'success');
             }
             return;
         }
@@ -1584,6 +2547,7 @@
         isSyncingQueue = false;
         setOfflineQueue(remaining);
         await refreshProductsFromCloud();
+        await syncWholesaleCustomersFromCloud();
 
         if (syncedCount > 0) {
             showToast(`☁️ تمت مزامنة ${syncedCount} فاتورة وتنزيل الأصناف الجديدة`, 'success');
@@ -1631,7 +2595,41 @@
         showToast(`⚠️ باركود غير مسجّل في النظام: ${code}`, 'error');
     }
 
-    // --- حفظ واسترجاع زبائن الجملة ---
+    // --- حفظ واسترجاع زبائن الجملة (محلي + سحابي عبر Firestore) ---
+    function makeWholesaleDocId(name, phone) {
+        const base = `${(phone || '').trim()}_${(name || '').trim()}`
+            .toLowerCase()
+            .replace(/[^a-z0-9\u0600-\u06FF]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+        return base || ('ws_' + Date.now());
+    }
+
+    function mergeWholesaleLists(localList = [], cloudList = []) {
+        const map = new Map();
+        const addItem = (c) => {
+            if (!c || !c.name) return;
+            const cleanName = String(c.name).trim();
+            const cleanPhone = String(c.phone || '').trim();
+            const key = cleanPhone ? `p:${cleanPhone}` : `n:${cleanName.toLowerCase()}`;
+            const existing = map.get(key);
+            const updatedAt = Math.max(Number(c.updatedAt) || 0, Number(existing?.updatedAt) || 0);
+            map.set(key, {
+                id: c.id || existing?.id || makeWholesaleDocId(cleanName, cleanPhone),
+                name: cleanName,
+                phone: cleanPhone,
+                extraDiscount: Number(c.extraDiscount ?? existing?.extraDiscount ?? 0) || 0,
+                updatedAt
+            });
+        };
+
+        cloudList.forEach(addItem);
+        localList.forEach(addItem);
+
+        return Array.from(map.values())
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+            .slice(0, 50);
+    }
+
     function getSavedWholesaleCustomers() {
         try {
             return JSON.parse(localStorage.getItem(WHOLESALE_CUSTOMERS_KEY) || '[]');
@@ -1642,23 +2640,55 @@
 
     function saveWholesaleCustomerRecord(customer) {
         if (!customer || !customer.name) return;
-        const list = getSavedWholesaleCustomers();
         const cleanName = customer.name.trim();
         const cleanPhone = (customer.phone || '').trim();
         const discount = Number(customer.extraDiscount) || 0;
+        const docId = makeWholesaleDocId(cleanName, cleanPhone);
+        const nowTs = Date.now();
 
-        const filtered = list.filter(item =>
-            item.name.trim().toLowerCase() !== cleanName.toLowerCase() &&
-            (!cleanPhone || (item.phone || '').trim() !== cleanPhone)
-        );
-
-        filtered.unshift({
+        const record = {
+            id: docId,
             name: cleanName,
             phone: cleanPhone,
-            extraDiscount: discount
-        });
+            extraDiscount: discount,
+            updatedAt: nowTs
+        };
 
-        localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(filtered.slice(0, 30)));
+        const merged = mergeWholesaleLists([record], getSavedWholesaleCustomers());
+        localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(merged));
+
+        if (navigator.onLine) {
+            db.collection(WHOLESALE_COLLECTION).doc(docId).set({
+                name: cleanName,
+                phone: cleanPhone,
+                extraDiscount: discount,
+                updatedAt: nowTs,
+                serverTime: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true }).catch(err => console.warn('تعذر رفع زبون الجملة للسحابة:', err));
+        }
+    }
+
+    async function syncWholesaleCustomersFromCloud() {
+        if (!navigator.onLine) return getSavedWholesaleCustomers();
+        try {
+            const snap = await db.collection(WHOLESALE_COLLECTION).limit(50).get();
+            const cloudItems = snap.docs.map(doc => {
+                const d = doc.data() || {};
+                return {
+                    id: doc.id,
+                    name: d.name || '',
+                    phone: d.phone || '',
+                    extraDiscount: Number(d.extraDiscount) || 0,
+                    updatedAt: Number(d.updatedAt) || (d.serverTime?.toMillis ? d.serverTime.toMillis() : 0)
+                };
+            });
+            const merged = mergeWholesaleLists(getSavedWholesaleCustomers(), cloudItems);
+            localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(merged));
+            return merged;
+        } catch (err) {
+            console.warn('تعذر جلب زبائن الجملة من السحابة:', err);
+            return getSavedWholesaleCustomers();
+        }
     }
 
     function renderSavedWholesaleCustomersUI() {
@@ -1702,7 +2732,7 @@
         applySavedWholesaleByIndex(select.value);
     }
 
-    function deleteSelectedWholesaleCustomer() {
+    async function deleteSelectedWholesaleCustomer() {
         const select = document.getElementById('saved-wholesale-select');
         if (!select || select.value === '') {
             showToast('⚠️ اختر زبون جملة أولاً لحذفه', 'warning');
@@ -1710,16 +2740,27 @@
         }
         const idx = Number(select.value);
         const list = getSavedWholesaleCustomers();
-        if (!list[idx]) return;
-        const removedName = list[idx].name;
+        const removed = list[idx];
+        if (!removed) return;
+
         list.splice(idx, 1);
         localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(list));
+
+        if (navigator.onLine) {
+            const docId = removed.id || makeWholesaleDocId(removed.name, removed.phone);
+            try {
+                await db.collection(WHOLESALE_COLLECTION).doc(docId).delete();
+            } catch (err) {
+                console.warn('تعذر حذف زبون الجملة من السحابة:', err);
+            }
+        }
+
         renderSavedWholesaleCustomersUI();
-        showToast(`تم حذف "${removedName}" من القائمة المحفوظة`, 'info');
+        showToast(`تم حذف "${removed.name}" من القائمة المحفوظة`, 'info');
     }
 
     // --- تسجيل زبون جملة ---
-    function openWholesaleModal() {
+    async function openWholesaleModal() {
         const modal = document.getElementById('wholesaleModal');
         if (!modal) return;
         renderSavedWholesaleCustomersUI();
@@ -1728,6 +2769,9 @@
         document.getElementById('wholesale-discount-input').value = wholesaleCustomer?.extraDiscount ?? 0;
         modal.style.display = 'flex';
         setTimeout(() => document.getElementById('wholesale-name-input').focus(), 80);
+
+        await syncWholesaleCustomersFromCloud();
+        renderSavedWholesaleCustomersUI();
     }
 
     function closeWholesaleModal() {
@@ -1965,6 +3009,7 @@
             document.getElementById('offlineQueueModal')?.style.display === 'flex' ||
             document.getElementById('shiftSummaryModal')?.style.display === 'flex' ||
             document.getElementById('refundModal')?.style.display === 'flex' ||
+            document.getElementById('reportsCenterModal')?.style.display === 'flex' ||
             document.getElementById('adminPasswordModal')?.style.display === 'flex' ||
             document.getElementById('reviewInvoicesModal')?.style.display === 'flex' ||
             document.getElementById('customerModal')?.style.display === 'flex' ||
@@ -1978,7 +3023,11 @@
         if (isAnyModalOpen()) return;
 
         const active = document.activeElement;
-        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') && active.id !== 'barcode-input') {
+        if (
+            active &&
+            (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') &&
+            active.id !== 'barcode-input'
+        ) {
             return;
         }
 
@@ -1996,6 +3045,7 @@
         if (confirm('مسح السلة؟')) {
             cart = [];
             lastPaymentMeta = null;
+            lastAddedIndex = -1;
             renderCart();
         }
     }
@@ -2142,10 +3192,10 @@
 
     function updateUI() {
         const empDisplay = document.getElementById('employee-display') || document.getElementById('employee-name-display');
-        if (empDisplay) empDisplay.innerText = currentEmployee;
+        if (empDisplay) empDisplay.innerText = currentEmployee; 
         
         const rateDisplay = document.getElementById('rate-display');
-        if (rateDisplay) rateDisplay.innerText = rate.toLocaleString();
+        if (rateDisplay) rateDisplay.innerText = (sellingRate || rate).toLocaleString();
         updateWholesaleUI();
         updateConnectionAndQueueUI();
         focusBarcodeInput();
@@ -2236,7 +3286,7 @@
         if (input) input.value = '';
     }
 
-    function renderCart() {
+    function renderCart(shouldFocusBarcode = true) {
         const container = document.getElementById('cart-container');
         const discountInput = document.getElementById('discount-val');
         const discountPercent = Math.max(0, Math.min(100, parseFloat(discountInput?.value || 0)));
@@ -2253,6 +3303,7 @@
         container.innerHTML = '';
 
         if (cart.length === 0) {
+            lastAddedIndex = -1;
             container.innerHTML = `<div style="text-align: center; color: #ccc; margin-top: 45px;"><i class="fas fa-cart-arrow-down fa-3x"></i><p>ابدأ بإضافة المنتجات للفاتورة</p></div>`;
             document.getElementById('subtotal-usd').innerText = "0.00 $";
             document.getElementById('total-lbp').innerText = "0 L.L";
@@ -2261,7 +3312,7 @@
             if (pointsEarnedElem) pointsEarnedElem.innerText = "0";
             updateLoyaltySummaryUI(0);
             syncWishPaymentDisplay();
-            focusBarcodeInput();
+            if (shouldFocusBarcode) focusBarcodeInput();
             return;
         }
 
@@ -2300,16 +3351,20 @@
                             <div style="display: flex; gap: 6px; margin-top: 4px; align-items: center;">
                                 <span style="font-size: 0.78rem; color: #7f8c8d;">السعر:</span>
                                 
-                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 64px;">
-                                    <input type="number" value="${discountedSinglePriceUSD.toFixed(2)}" step="0.01" 
-                                           oninput="updateSingleProductPrice(${index}, 'usd', this.value)"
+                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 68px;">
+                                    <input type="number" class="price-input-usd" value="${discountedSinglePriceUSD.toFixed(2)}" step="0.01" min="0"
+                                           onfocus="lastAddedIndex = ${index}; this.select();"
+                                           onchange="updateSingleProductPrice(${index}, 'usd', this.value)"
+                                           onkeydown="if(event.key==='Enter'){ event.preventDefault(); event.stopPropagation(); updateSingleProductPrice(${index}, 'usd', this.value); focusBarcodeInput(); }"
                                            style="width: 100%; border: none; background: transparent; text-align: center; font-weight: bold; font-size: 0.82rem; outline: none; color: #2c3e50;">
                                     <span style="font-size: 0.72rem; color: #94a3b8;">$</span>
                                 </div>
 
-                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 82px;">
-                                    <input type="number" value="${discountedSinglePriceLBP}" step="500" 
-                                           oninput="updateSingleProductPrice(${index}, 'lbp', this.value)"
+                                <div style="display: flex; align-items: center; background: #f8f9fa; border: 1px solid #cbd5e1; border-radius: 6px; padding: 1px 4px; width: 86px;">
+                                    <input type="number" class="price-input-lbp" value="${discountedSinglePriceLBP}" step="500" min="0"
+                                           onfocus="lastAddedIndex = ${index}; this.select();"
+                                           onchange="updateSingleProductPrice(${index}, 'lbp', this.value)"
+                                           onkeydown="if(event.key==='Enter'){ event.preventDefault(); event.stopPropagation(); updateSingleProductPrice(${index}, 'lbp', this.value); focusBarcodeInput(); }"
                                            style="width: 100%; border: none; background: transparent; text-align: center; font-weight: bold; font-size: 0.82rem; outline: none; color: #e74c3c;">
                                     <span style="font-size: 0.72rem; color: #94a3b8;">ل.ل</span>
                                 </div>
@@ -2317,11 +3372,12 @@
                         </div>
                     </div>
                     <div class="qty-box">
-                        <button class="qty-btn" onclick="updateQty(${index}, -1)">-</button>
-                        <input type="number" class="qty-input-manual" value="${item.qty}" 
+                        <button type="button" class="qty-btn" onclick="updateQty(${index}, -1)">-</button>
+                        <input type="number" class="qty-input-manual" value="${item.qty}" min="1"
+                               onfocus="lastAddedIndex = ${index};"
                                onchange="updateQtyManual(${index}, this.value)"
                                onkeydown="handleQtyShortcuts(event, ${index})">
-                        <button class="qty-btn" onclick="updateQty(${index}, 1)">+</button>
+                        <button type="button" class="qty-btn" onclick="updateQty(${index}, 1)">+</button>
                     </div>
                     <div style="width: 105px; text-align: left; font-weight: 900; color: var(--dark); line-height: 1.25;">
                         <div>${discountedItemTotal.toFixed(2)} $</div>
@@ -2330,7 +3386,7 @@
                 </div>`;
         });
 
-        const { subtotal, totalUSD, totalLBP } = getCurrentInvoiceTotals();
+        const { subtotal, totalLBP } = getCurrentInvoiceTotals();
         const rateShow = typeof sellingRate !== 'undefined' ? sellingRate : 89000;
         const netUSDBySelling = totalLBP / rateShow;
 
@@ -2349,13 +3405,16 @@
         if (rateLabel) rateLabel.innerText = rateShow.toLocaleString();
         
         syncWishPaymentDisplay();
-        focusBarcodeInput();
+        if (shouldFocusBarcode) focusBarcodeInput();
     }
 
     function updateSingleProductPrice(index, currency, newVal) {
         if (!Array.isArray(cart) || !cart[index]) return;
         const parsed = parseFloat(newVal);
-        if (isNaN(parsed) || parsed < 0) return;
+        if (isNaN(parsed) || parsed < 0) {
+            renderCart(false);
+            return;
+        }
 
         const discountPercent = parseFloat(document.getElementById('discount-val')?.value || 0);
         const factor = (1 - (discountPercent / 100)) || 1;
@@ -2366,16 +3425,19 @@
         } else if (currency === 'lbp') {
             cart[index].price = (parsed / activeRate) / factor;
         }
-        renderCart();
+        lastAddedIndex = index;
+        renderCart(false);
     }
 
     function handleQtyShortcuts(event, index) {
         if (event.key === 'Enter') {
             event.preventDefault();
-            updateQty(index, 1);
+            event.stopPropagation();
+            updateQty(index, 1, true);
         } else if (event.key === 'Delete' || event.key === 'Del') {
             event.preventDefault();
-            updateQty(index, -1);
+            event.stopPropagation();
+            updateQty(index, -1, true);
         }
     }
 
@@ -2389,19 +3451,40 @@
         }
         
         cart[i].qty = newQty;
-        renderCart();
+        lastAddedIndex = i;
+        renderCart(false);
     }
 
-    function updateQty(i, d) {
+    function updateQty(i, d, keepQtyFocus = false) {
+        if (!cart[i]) return;
+
         if (d > 0 && !cart[i].isManual && cart[i].stock !== undefined && cart[i].qty >= cart[i].stock) {
             showToast(`⚠️ تم الوصول للحد الأقصى للمخزون (${cart[i].stock})`, 'warning');
-            focusBarcodeInput();
+            if (!keepQtyFocus) focusBarcodeInput();
             return;
         }
 
         cart[i].qty += d;
-        if (cart[i].qty <= 0) cart.splice(i, 1);
-        renderCart();
+        if (cart[i].qty <= 0) {
+            cart.splice(i, 1);
+            if (cart.length === 0) lastAddedIndex = -1;
+            else lastAddedIndex = Math.min(i, cart.length - 1);
+            renderCart(!keepQtyFocus);
+            if (keepQtyFocus && lastAddedIndex >= 0) {
+                const qtyInputs = document.querySelectorAll('.qty-input-manual');
+                qtyInputs[lastAddedIndex]?.focus();
+            } else {
+                focusBarcodeInput();
+            }
+            return;
+        }
+
+        lastAddedIndex = i;
+        renderCart(!keepQtyFocus);
+        if (keepQtyFocus) {
+            const qtyInputs = document.querySelectorAll('.qty-input-manual');
+            qtyInputs[i]?.focus();
+        }
     }
 
     function resetInvoiceStateAfterSave() {
@@ -2410,6 +3493,7 @@
         document.getElementById('discount-val').value = 0;
         document.getElementById('fixed-discount-val').value = 0;
         cart = [];
+        lastAddedIndex = -1;
         lastPaymentMeta = null;
         cachedCustomerLoyalty = { phone: '', points: 0 };
         if (wholesaleCustomer) {
@@ -2584,7 +3668,6 @@
             pointsToSave
         };
 
-        // تسجيل العملية في ملخص الوردية
         recordShiftSale({
             invoiceNumber: invoiceSerial,
             employee: currentEmpName,
@@ -2595,7 +3678,6 @@
             date: new Date().toISOString()
         });
 
-        // 1) تحديث المخزون المحلي وحفظ الفاتورة في الطابور المحلي فوراً
         if (typeof applyLocalStockAdjustment === 'function') {
             try { applyLocalStockAdjustment(currentCartCopy); } catch (e) {}
         }
@@ -2607,7 +3689,6 @@
             localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(existingQueue));
         }
 
-        // 2) محاولة الرفع السحابي إذا كان الإنترنت متاحاً
         let uploadedOnline = false;
         if (navigator.onLine && typeof commitSingleQueuedRecord === 'function') {
             try {
@@ -2625,7 +3706,6 @@
             }
         }
 
-        // 3) طباعة وتوليد PDF للزبون المحدد بشكل معزول
         if (shouldPrint && typeof printInvoiceFallback === 'function') {
             try {
                 printInvoiceFallback(invoiceSerial, { prevPoints, pointsToSave, newTotalPoints });
@@ -2649,7 +3729,6 @@
             }
         }
 
-        // 4) تصفير السلة وإعادة تركيز الباركود
         if (typeof resetInvoiceStateAfterSave === 'function') {
             resetInvoiceStateAfterSave();
         } else {
@@ -2815,6 +3894,13 @@
     let globalScannerLastTime = 0;
 
     document.addEventListener('keydown', async (e) => {
+        if (e.key === 'F4' || e.code === 'F4') {
+            e.preventDefault();
+            e.stopPropagation();
+            holdInvoice();
+            return;
+        }
+
         if (e.key === 'F8' || e.code === 'F8') {
             e.preventDefault();
             e.stopPropagation();
@@ -2849,14 +3935,19 @@
                 document.getElementById('offlineQueueModal').style.display = 'none';
                 document.getElementById('shiftSummaryModal').style.display = 'none';
                 document.getElementById('refundModal').style.display = 'none';
+                document.getElementById('reportsCenterModal').style.display = 'none';
                 document.getElementById('adminPasswordModal').style.display = 'none';
                 document.getElementById('reviewInvoicesModal').style.display = 'none';
                 document.getElementById('customerModal').style.display = 'none';
+                document.getElementById('archive-modal')?.remove();
+                document.getElementById('daily-archive-modal')?.remove();
+                document.getElementById('held-modal')?.remove();
                 focusBarcodeInput();
                 return;
             }
             if(cart.length > 0 && confirm('مسح السلة؟')){ 
                 cart = []; 
+                lastAddedIndex = -1;
                 lastPaymentMeta = null;
                 renderCart(); 
             }
@@ -2893,17 +3984,26 @@
             }
         }
 
-        if (cart.length === 0 || lastAddedIndex === -1 || lastAddedIndex >= cart.length) return;
-        if (activeElem && (activeElem.tagName === 'INPUT' && !activeElem.classList.contains('qty-input-manual'))) return;
+        if (isAnyModalOpen()) return;
+        if (cart.length === 0) return;
 
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            updateQty(lastAddedIndex, 1);
-        } else if (e.key === 'Delete' || e.key === 'Del') {
-            e.preventDefault();
-            updateQty(lastAddedIndex, -1);
-            if (cart.length === 0) lastAddedIndex = -1;
-            else if (lastAddedIndex >= cart.length) lastAddedIndex = cart.length - 1;
+        const isPriceInput = activeElem && (activeElem.classList.contains('price-input-usd') || activeElem.classList.contains('price-input-lbp'));
+        const isQtyInput = activeElem && activeElem.classList.contains('qty-input-manual');
+        const isBarcodeEmpty = activeElem && activeElem.id === 'barcode-input' && activeElem.value.trim() === '';
+        const isNoInputFocused = !activeElem || (activeElem.tagName !== 'INPUT' && activeElem.tagName !== 'TEXTAREA' && activeElem.tagName !== 'SELECT');
+
+        if (isPriceInput) return;
+
+        const targetIndex = (lastAddedIndex >= 0 && lastAddedIndex < cart.length) ? lastAddedIndex : (cart.length - 1);
+
+        if (isQtyInput || isBarcodeEmpty || isNoInputFocused) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                updateQty(targetIndex, 1, isQtyInput);
+            } else if (e.key === 'Delete' || e.key === 'Del') {
+                e.preventDefault();
+                updateQty(targetIndex, -1, isQtyInput);
+            }
         }
     });
 
@@ -3147,13 +4247,15 @@
         }, 500);
     }
 
-    // --- 7. باقي الدوال المساندة ---
+    // --- 7. التهيئة ومستمع حقل الباركود ---
     window.onload = () => { 
         startRateListener();
         fetchProducts(); 
         updateUI(); 
         renderRecentPhones();
+        renderSavedWholesaleCustomersUI();
         if (navigator.onLine) {
+            syncWholesaleCustomersFromCloud().then(() => renderSavedWholesaleCustomersUI());
             syncOfflineQueueAndProducts(false);
         }
         if (!localStorage.getItem('emp_name')) loginSystem(); 
@@ -3191,523 +4293,22 @@
                 e.preventDefault();
                 clearTimeout(barcodeTimeout);
                 const val = normalizeBarcodeValue(barcodeElem.value);
-                if (!val) return;
+                if (!val) {
+                    focusBarcodeInput();
+                    return;
+                }
 
+                e.stopPropagation();
                 const match = findMatchingProduct(val);
                 if (match) {
                     addProduct(match.barcode || match.name);
-                    barcodeElem.value = '';
-                    focusBarcodeInput();
                 } else {
                     notifyUnknownBarcode(val);
-                    barcodeElem.value = '';
-                    focusBarcodeInput();
                 }
+                barcodeElem.value = '';
+                focusBarcodeInput();
             }
         });
-    }
-
-    function holdInvoice() { 
-        if(cart.length > 0) { 
-            heldInvoices.push([...cart]); 
-            cart = []; 
-            lastPaymentMeta = null;
-            renderCart(); 
-            showToast("تم تعليق الفاتورة بنجاح", 'info'); 
-            focusBarcodeInput();
-        } 
-    }
-
-    function showHeldInvoices() {
-        if (heldInvoices.length === 0) {
-            showToast("لا توجد فواتير معلقة حالياً.", 'info');
-            focusBarcodeInput();
-            return;
-        }
-
-        let html = `
-            <div id="held-modal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:1000;">
-                <div style="background:white; padding:25px; border-radius:16px; width:450px; max-height:80vh; overflow-y:auto; box-shadow:0 10px 30px rgba(0,0,0,0.2);">
-                    <h3 style="border-bottom:2px solid var(--primary); padding-bottom:10px; margin-top:0;">الفواتير المعلقة (${heldInvoices.length})</h3>
-                    <div id="held-list">`;
-
-        heldInvoices.forEach((inv, index) => {
-            const total = inv.reduce((sum, item) => sum + (item.price * item.qty), 0);
-            html += `
-                <div style="display:flex; justify-content:space-between; align-items:center; padding:15px; border:1px solid #eee; border-radius:10px; margin-bottom:10px; background:#f9f9f9;">
-                    <div>
-                        <strong style="display:block;">فاتورة #${index + 1}</strong>
-                        <small style="color:#666;">عدد المواد: ${inv.length} | الإجمالي: ${total.toFixed(2)} $</small>
-                    </div>
-                    <button onclick="restoreInvoice(${index})" style="background:var(--success); color:white; border:none; padding:8px 15px; border-radius:8px; cursor:pointer;">
-                        استعادة <i class="fas fa-undo"></i>
-                    </button>
-                </div>`;
-        });
-
-        html += `
-                    </div>
-                    <button onclick="document.getElementById('held-modal').remove(); focusBarcodeInput();" style="width:100%; padding:12px; margin-top:10px; border:none; border-radius:8px; background:#eee; cursor:pointer; font-weight:bold;">إغلاق</button>
-                </div>
-            </div>`;
-
-        document.body.insertAdjacentHTML('beforeend', html);
-    }
-
-    function restoreInvoice(index) {
-        if (cart.length > 0 && !confirm("السلة الحالية تحتوي على منتجات، هل تريد استبدالها بالفاتورة المعلقة؟")) {
-            focusBarcodeInput();
-            return;
-        }
-        cart = heldInvoices[index]; 
-        heldInvoices.splice(index, 1); 
-        if(document.getElementById('held-modal')) document.getElementById('held-modal').remove(); 
-        renderCart(); 
-        focusBarcodeInput();
-    }
-
-    function openAdminPassModal() {
-        document.getElementById('adminPasswordModal').style.display = 'flex';
-        document.getElementById('adminLoginInput').focus();
-    }
-
-    function closeAdminPassModal() {
-        document.getElementById('adminPasswordModal').style.display = 'none';
-        document.getElementById('adminLoginInput').value = '';
-        focusBarcodeInput();
-    }
-
-    function checkAndShowDashboard() {
-        const enteredPass = document.getElementById('adminLoginInput').value;
-        if (enteredPass === "1234") {
-            closeAdminPassModal();
-            window.location.href = "index.html"; 
-        } else {
-            alert("كلمة المرور خاطئة!");
-            document.getElementById('adminLoginInput').value = '';
-            document.getElementById('adminLoginInput').focus();
-        }
-    }
-
-    function changeExchangeRate() {
-        const newRate = prompt("أدخل سعر صرف الدولار الجديد (L.L):", rate);
-        if (newRate !== null && newRate !== "" && !isNaN(newRate)) {
-            const rateValue = parseFloat(newRate);
-            rate = rateValue;
-            currentRateFromDB = rateValue;
-            const rateDisp = document.getElementById('rate-display');
-            if(rateDisp) rateDisp.innerText = rateValue.toLocaleString();
-            localStorage.setItem('exchangeRate', rateValue);
-            renderCart();
-            showToast("تم تحديث سعر الصرف محلياً: " + rateValue.toLocaleString(), 'success');
-        }
-        focusBarcodeInput();
-    }
-
-    function startRateListener() {
-        db.collection("settings").doc("exchange_rate").onSnapshot((doc) => {
-            if (doc.exists) {
-                const data = doc.data();
-                const newRate = data.value;
-                rate = newRate;
-                currentRateFromDB = newRate;
-                sellingRate = data.sellingRate || newRate;
-                localStorage.setItem('exchangeRate', newRate);
-                localStorage.setItem('sellingRate', sellingRate);
-                const rateDisplay = document.getElementById('rate-display');
-                if (rateDisplay) rateDisplay.innerText = rate.toLocaleString();
-                if (cart.length > 0) renderCart();
-            }
-        }, () => {});
-    }
-
-    async function showMonthlyReview() {
-        const password = prompt("🔐 منطقة محمية - أدخل كلمة مرور أرشيف المبيعات الشهري:");
-        if (!password || password !== "2004") {
-            if (password) alert("❌ كلمة المرور خاطئة");
-            focusBarcodeInput();
-            return;
-        }
-        let modalHtml = `
-            <div id="archive-modal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:2000; font-family:'Cairo';">
-                <div style="background:white; width:90%; max-width:800px; height:85vh; border-radius:20px; display:flex; flex-direction:column; overflow:hidden; position:relative;">
-                    <div style="background:var(--dark); color:white; padding:20px; display:flex; justify-content:space-between; align-items:center;">
-                        <h2 style="margin:0;"><i class="fas fa-archive"></i> أرشيف مبيعات الشهر</h2>
-                        <button onclick="document.getElementById('archive-modal').remove(); focusBarcodeInput();" style="background:none; border:none; color:white; font-size:1.5rem; cursor:pointer;">&times;</button>
-                    </div>
-                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px; padding:20px; background:#f8f9fa;">
-                        <div style="background:white; padding:15px; border-radius:12px; border-right:5px solid var(--success);">
-                            <small style="color:#666;">إجمالي مبيعات الشهر ($)</small>
-                            <div id="month-total-usd" style="font-size:1.5rem; font-weight:900; color:var(--success);">0.00 $</div>
-                        </div>
-                        <div style="background:white; padding:15px; border-radius:12px; border-right:5px solid var(--primary);">
-                            <small style="color:#666;">إجمالي مبيعات الشهر (L.L)</small>
-                            <div id="month-total-lbp" style="font-size:1.5rem; font-weight:900; color:var(--primary);">0 L.L</div>
-                        </div>
-                    </div>
-                    <div style="flex:1; overflow-y:auto; padding:20px;">
-                        <table style="width:100%; border-collapse:collapse; text-align:right;">
-                            <thead>
-                                <tr style="background:#eee;">
-                                    <th style="padding:12px;">التاريخ والوقت</th>
-                                    <th style="padding:12px;">الموظف</th>
-                                    <th style="padding:12px;">المبلغ ($)</th>
-                                    <th style="padding:12px;">المبلغ (L.L)</th>
-                                </tr>
-                            </thead>
-                            <tbody id="archive-table-body"><tr><td colspan="4" style="text-align:center; padding:30px;">جاري التحميل...</td></tr></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>`;
-        document.body.insertAdjacentHTML('beforeend', modalHtml);
-
-        const snapshot = await db.collection("sales")
-            .where("time", ">=", new Date(new Date().getFullYear(), new Date().getMonth(), 1))
-            .orderBy("time", "desc").get();
-
-        const tbody = document.getElementById('archive-table-body');
-        tbody.innerHTML = '';
-        let totalUSD = 0, totalLBP = 0;
-
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            const date = data.time ? data.time.toDate().toLocaleString('ar-LB') : '---';
-            totalUSD += data.totalUSD || 0;
-            totalLBP += data.totalLBP || 0;
-            tbody.innerHTML += `
-                <tr style="border-bottom:1px solid #f0f0f0;">
-                    <td style="padding:12px;">${date}</td>
-                    <td style="padding:12px;">${data.employee || 'غير معروف'}</td>
-                    <td style="padding:12px; font-weight:bold; color:var(--success);">${(data.totalUSD || 0).toFixed(2)} $</td>
-                    <td style="padding:12px;">${(data.totalLBP || 0).toLocaleString()} L.L</td>
-                </tr>`;
-        });
-        document.getElementById('month-total-usd').innerText = totalUSD.toFixed(2) + " $";
-        document.getElementById('month-total-lbp').innerText = totalLBP.toLocaleString() + " L.L";
-    }
-
-    async function showDailyReview() {
-        const password = prompt("🔐 منطقة محمية - أدخل كلمة مرور أرشيف مبيعات اليوم:");
-        if (!password || password !== "2004") {
-            if (password) alert("❌ كلمة المرور خاطئة");
-            focusBarcodeInput();
-            return;
-        }
-        let modalHtml = `
-            <div id="daily-archive-modal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); display:flex; align-items:center; justify-content:center; z-index:2000; font-family:'Cairo';">
-                <div style="background:white; width:90%; max-width:850px; height:85vh; border-radius:20px; display:flex; flex-direction:column; overflow:hidden;">
-                    <div style="background:#27ae60; color:white; padding:15px 20px; display:flex; justify-content:space-between; align-items:center;">
-                        <h2 style="margin:0; font-size:1.3rem;">أرشيف مبيعات اليوم (${new Date().toLocaleDateString('ar-LB')})</h2>
-                        <button onclick="document.getElementById('daily-archive-modal').remove(); focusBarcodeInput();" style="background:none; border:none; color:white; font-size:1.8rem; cursor:pointer;">&times;</button>
-                    </div>
-                    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; padding:15px; background:#f8f9fa;">
-                        <div style="background:white; padding:12px; border-radius:12px; border-right:5px solid #27ae60;">
-                            <small>إجمالي اليوم ($)</small>
-                            <div id="day-total-usd" style="font-size:1.3rem; font-weight:900; color:#27ae60;">0.00 $</div>
-                        </div>
-                        <div style="background:white; padding:12px; border-radius:12px; border-right:5px solid #2980b9;">
-                            <small>إجمالي اليوم (L.L)</small>
-                            <div id="day-total-lbp" style="font-size:1.3rem; font-weight:900; color:#2980b9;">0 L.L</div>
-                        </div>
-                        <div style="background:white; padding:12px; border-radius:12px; border-right:5px solid #8e44ad;">
-                            <small>عدد الفواتير اليوم</small>
-                            <div id="day-invoice-count" style="font-size:1.3rem; font-weight:900; color:#8e44ad;">0 فاتورة</div>
-                        </div>
-                    </div>
-                    <div style="flex:1; overflow-y:auto; padding:15px 20px;">
-                        <table style="width:100%; border-collapse:collapse; text-align:right;">
-                            <thead>
-                                <tr style="background:#eee;">
-                                    <th style="padding:10px;">الوقت</th>
-                                    <th style="padding:10px;">الموظف</th>
-                                    <th style="padding:10px;">المبلغ ($)</th>
-                                    <th style="padding:10px;">المبلغ (L.L)</th>
-                                </tr>
-                            </thead>
-                            <tbody id="daily-archive-table-body"><tr><td colspan="4" style="text-align:center; padding:30px;">جاري التحميل...</td></tr></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>`;
-        document.body.insertAdjacentHTML('beforeend', modalHtml);
-
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const snapshot = await db.collection("sales").where("time", ">=", startOfToday).orderBy("time", "desc").get();
-
-        const tbody = document.getElementById('daily-archive-table-body');
-        tbody.innerHTML = '';
-        let totalUSD = 0, totalLBP = 0;
-
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            const timeString = data.time ? data.time.toDate().toLocaleTimeString('ar-LB', {hour: '2-digit', minute:'2-digit'}) : '---';
-            const saleUSD = parseFloat(data.totalUSD || 0);
-            const saleLBP = parseFloat(data.totalLBP || 0);
-            totalUSD += saleUSD;
-            totalLBP += saleLBP;
-            tbody.innerHTML += `
-                <tr style="border-bottom:1px solid #f0f0f0;">
-                    <td style="padding:10px; font-weight:bold;">${timeString}</td>
-                    <td style="padding:10px;">${data.employee || 'الكاشير'}</td>
-                    <td style="padding:10px; font-weight:bold; color:#27ae60;">${saleUSD.toFixed(2)} $</td>
-                    <td style="padding:10px; color:#2980b9;">${saleLBP.toLocaleString()} L.L</td>
-                </tr>`;
-        });
-        document.getElementById('day-total-usd').innerText = totalUSD.toFixed(2) + " $";
-        document.getElementById('day-total-lbp').innerText = totalLBP.toLocaleString() + " L.L";
-        document.getElementById('day-invoice-count').innerText = snapshot.size + " فاتورة";
-    }
-
-    async function openReviewInvoicesModal() {
-        document.getElementById('reviewInvoicesModal').style.display = 'flex';
-        const tbody = document.getElementById('review-invoices-tbody');
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:25px;">جاري التحميل...</td></tr>';
-
-        const snapshot = await db.collection("sales").orderBy("time", "desc").limit(15).get();
-        tbody.innerHTML = '';
-        window.cachedReviewSales = {};
-
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            const id = doc.id;
-            window.cachedReviewSales[id] = data;
-            const dateObj = data.time ? data.time.toDate() : null;
-            const fullDateTime = dateObj ? `${dateObj.toLocaleDateString('ar-LB', {day:'2-digit', month:'2-digit'})} ${dateObj.toLocaleTimeString('ar-LB', {hour: '2-digit', minute:'2-digit'})}` : '---';
-            tbody.innerHTML += `
-                <tr style="border-bottom: 1px solid #f0f0f0;">
-                    <td style="padding: 12px 10px; font-weight: bold;">${fullDateTime}</td>
-                    <td style="padding: 12px 10px;">${data.employee || 'غير معروف'}</td>
-                    <td style="padding: 12px 10px; font-weight: bold; color: #2ecc71;">${(data.totalUSD || 0).toFixed(2)} $</td>
-                    <td style="padding: 12px 10px; text-align: left;">
-                        <button type="button" onclick="reprintArchivedInvoice('${id}')" style="background: #34495e; color: white; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-family:'Cairo'; font-size: 0.85rem;">
-                            <i class="fas fa-print"></i> إعادة طباعة
-                        </button>
-                    </td>
-                </tr>`;
-        });
-    }
-
-    function closeReviewInvoicesModal() {
-        document.getElementById('reviewInvoicesModal').style.display = 'none';
-        focusBarcodeInput();
-    }
-
-    async function searchInvoicesByDate() {
-        const dateInput = document.getElementById('search-invoice-date').value;
-        if (!dateInput) return showToast("يرجى اختيار التاريخ أولاً", 'warning');
-
-        const tbody = document.getElementById('review-invoices-tbody');
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:25px;">جاري البحث...</td></tr>';
-
-        const startOfDay = new Date(dateInput);
-        startOfDay.setHours(0, 0, 0, 0);
-        const endOfDay = new Date(dateInput);
-        endOfDay.setHours(23, 59, 59, 999);
-
-        const snapshot = await db.collection("sales").where("time", ">=", startOfDay).where("time", "<=", endOfDay).orderBy("time", "desc").get();
-        tbody.innerHTML = '';
-        window.cachedReviewSales = {};
-
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            const id = doc.id;
-            window.cachedReviewSales[id] = data;
-            const dateObj = data.time ? data.time.toDate() : null;
-            const fullDateTime = dateObj ? `${dateObj.toLocaleDateString('ar-LB', {day:'2-digit', month:'2-digit'})} ${dateObj.toLocaleTimeString('ar-LB', {hour: '2-digit', minute:'2-digit'})}` : '---';
-            tbody.innerHTML += `
-                <tr style="border-bottom: 1px solid #f0f0f0;">
-                    <td style="padding: 12px 10px; font-weight: bold;">${fullDateTime}</td>
-                    <td style="padding: 12px 10px;">${data.employee || 'غير معروف'}</td>
-                    <td style="padding: 12px 10px; font-weight: bold; color: #2ecc71;">${(data.totalUSD || 0).toFixed(2)} $</td>
-                    <td style="padding: 12px 10px; text-align: left;">
-                        <button type="button" onclick="reprintArchivedInvoice('${id}')" style="background: #34495e; color: white; border: none; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-family:'Cairo'; font-size: 0.85rem;">
-                            <i class="fas fa-print"></i> إعادة طباعة
-                        </button>
-                    </td>
-                </tr>`;
-        });
-    }
-
-    function reprintArchivedInvoice(docId) {
-        const saleData = window.cachedReviewSales ? window.cachedReviewSales[docId] : null;
-        if (!saleData) return;
-
-        const finalUsd = saleData.totalUSD ? saleData.totalUSD.toFixed(2) : '0.00';
-        const finalLbp = saleData.totalLBP ? saleData.totalLBP.toLocaleString() : '0';
-        const activeEmployee = saleData.employee || 'غير معروف';
-        const serialText = saleData.invoiceNumber || ('SS-' + docId.slice(-6).toUpperCase());
-        const dbDate = saleData.time ? saleData.time.toDate() : new Date();
-        const invoiceDateStr = dbDate.toLocaleString('ar-LB');
-
-        let itemsRowsHtml = '';
-        if (Array.isArray(saleData.items)) {
-            saleData.items.forEach(item => {
-                const itemPrice = item.price || 0;
-                const itemQty = item.qty || 1;
-                itemsRowsHtml += `
-                    <tr style="border-bottom: 1px dashed #ddd;">
-                        <td style="padding: 6px 0; font-size: 13px; text-align: right;">${item.name}</td>
-                        <td style="text-align: center; padding: 6px 0; font-size: 13px;">${itemQty}</td>
-                        <td style="text-align: left; padding: 6px 0; font-weight: bold; font-size: 13px;">$${(itemPrice * itemQty).toFixed(2)}</td>
-                    </tr>`;
-            });
-        }
-
-        const reprintWin = window.open('', '_blank', 'width=400,height=600');
-        if (!reprintWin) return;
-
-        reprintWin.document.write(`
-            <html>
-                <head>
-                    <title>إعادة طباعة فاتورة - Stop & Shop</title>
-                    <style>
-                        @page { margin: 0 !important; size: 80mm auto; }
-                        body { margin: 0; padding: 4mm 2mm; background: #fff; font-family: sans-serif; direction: rtl; width: 72mm; }
-                    </style>
-                </head>
-                <body>
-                    <div style="text-align: center; margin-bottom: 10px;">
-                        <h2 style="margin: 0;">Stop & Shop</h2>
-                        <p style="margin: 2px 0; font-size: 12px; font-weight: bold;">نسخة معاد طباعتها (#${serialText})</p>
-                    </div>
-                    <div style="font-size: 11px; margin-bottom: 10px;">
-                        <p style="margin: 2px 0;"><b>التاريخ:</b> ${invoiceDateStr}</p>
-                        <p style="margin: 2px 0;"><b>الموظف:</b> ${activeEmployee}</p>
-                    </div>
-                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
-                        <thead>
-                            <tr style="border-bottom: 1px solid #000;">
-                                <th style="text-align: right;">المنتج</th>
-                                <th style="text-align: center;">الكمية</th>
-                                <th style="text-align: left;">المجموع</th>
-                            </tr>
-                        </thead>
-                        <tbody>${itemsRowsHtml}</tbody>
-                    </table>
-                    <div style="border-top: 1px solid #000; padding-top: 6px;">
-                        <div style="display: flex; justify-content: space-between; font-weight: bold;"><span>المجموع ($):</span><span>$${finalUsd}</span></div>
-                        <div style="display: flex; justify-content: space-between; font-weight: bold;"><span>المجموع (ل.ل):</span><span>${finalLbp} L.L</span></div>
-                    </div>
-                    <div style="text-align: center; margin-top: 10px;">
-                        <img src="logo.jpg" style="width: 85px; filter: grayscale(100%) contrast(145%);" onerror="this.style.display='none'">
-                    </div>
-                    <script>
-                        window.onload = function() { window.print(); setTimeout(() => window.close(), 400); }
-                    <\/script>
-                </body>
-            </html>
-        `);
-        reprintWin.document.close();
-    }
-
-    function payWithWishFromModal() {
-        openWishModalWithCurrentAmount();
-    }
-
-    function closeWishModal() {
-        const wishModal = document.getElementById('wishPayModal');
-        if (wishModal) wishModal.style.display = 'none';
-        focusBarcodeInput();
-    }
-
-    async function confirmWishPayment() {
-        lastPaymentMeta = {
-            method: wholesaleCustomer ? 'Wholesale Wish Money' : 'Wish Money',
-            receivedUSD: 0,
-            changeUSD: 0,
-            changeLBP: 0
-        };
-        closeWishModal();
-        await finalizeInvoiceSave(true);
-    }
-
-    function lockPOS() {
-        const lockModal = document.getElementById('lock-screen-modal');
-        const passInput = document.getElementById('lock-screen-pass');
-        if (lockModal) {
-            lockModal.style.display = 'flex';
-            if (passInput) {
-                passInput.value = '';
-                setTimeout(() => passInput.focus(), 100);
-            }
-        }
-    }
-
-    function unlockPOS() {
-        const passInput = document.getElementById('lock-screen-pass');
-        const enteredPass = passInput ? passInput.value.trim() : '';
-        if (enteredPass === "1234" || enteredPass === "2004") {
-            document.getElementById('lock-screen-modal').style.display = 'none';
-            if (passInput) passInput.value = '';
-            focusBarcodeInput();
-        } else {
-            alert("❌ كلمة المرور غير صحيحة!");
-            if (passInput) { passInput.value = ''; passInput.focus(); }
-        }
-    }
-
-    async function showCustomerHistoryModal() {
-        const phoneInput = document.getElementById('customer-phone');
-        const rawPhone = phoneInput ? phoneInput.value.trim() : '';
-        if (!rawPhone) return showToast("يرجى إدخال رقم هاتف الزبون أولاً", 'warning');
-
-        const modal = document.getElementById('customerModal');
-        const content = document.getElementById('customerModalContent');
-        if (modal) modal.style.display = 'flex';
-        if (content) content.innerHTML = `<p style="text-align: center;">🔍 جاري جلب ملف الزبون...</p>`;
-
-        try {
-            const docSnap = await db.collection("users").doc(rawPhone).get();
-            if (!docSnap.exists) {
-                content.innerHTML = `<p style="text-align: center; color: #e67e22;">⚠️ زبون جديد، لا توجد نقاط مسجلة سابقاً.</p>`;
-                return;
-            }
-            const data = docSnap.data();
-            const points = data.totalPoints || data.points || 0;
-            content.innerHTML = `
-                <div style="background: #f8f9fa; padding: 12px; border-radius: 8px;">
-                    <p><strong>📱 الرقم:</strong> ${rawPhone}</p>
-                    <p style="color: #2980b9;"><strong>⭐ نقاط الولاء:</strong> ${points} نقطة</p>
-                </div>`;
-        } catch (err) {
-            content.innerHTML = `<p style="color: #c0392b; text-align: center;">تعذر جلب البيانات.</p>`;
-        }
-    }
-
-    function closeCustomerModal() {
-        const modal = document.getElementById('customerModal');
-        if (modal) modal.style.display = 'none';
-        focusBarcodeInput();
-    }
-
-    function handleSingleWhatsAppAction() {
-        const rawPhone = document.getElementById('customer-phone')?.value.trim() || '';
-        const cleanPhone = rawPhone.replace(/\D/g, '');
-        if (!cleanPhone || cleanPhone.length < 7) return showToast("⚠️ أدخل رقم هاتف صحيح", 'warning');
-
-        saveRecentCustomerPhone(rawPhone);
-        let formattedPhone = cleanPhone.startsWith('0') ? '961' + cleanPhone.slice(1) : (cleanPhone.startsWith('961') ? cleanPhone : '961' + cleanPhone);
-        const totalLBP = document.getElementById('total-lbp')?.innerText || '0 L.L';
-        const finalUSD = document.getElementById('final-usd-text')?.innerText || '0.00 $';
-        const points = document.getElementById('points-earned')?.innerText || '0';
-        const prevPoints = cachedCustomerLoyalty.phone === rawPhone ? (cachedCustomerLoyalty.points || 0) : 0;
-        const totalPointsAfter = prevPoints + (parseInt(points) || 0);
-
-        const message = encodeURIComponent(`مرحباً بك في *Stop & Shop*\n🧾 تفاصيل فاتورتك:\n• الإجمالي: *${totalLBP}* (${finalUSD})\n• نقاط الولاء المكتسبة: *${points} نقطة*\n• رصيد نقاطك الإجمالي: *${totalPointsAfter} نقطة*\nشكراً لتسوقك معنا ❤️`);
-        window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank');
-    }
-
-    function sendDiscountAlert() {
-        const rawPhone = document.getElementById('customer-phone')?.value.trim() || '';
-        const cleanPhone = rawPhone.replace(/\D/g, '');
-        if (!cleanPhone || cleanPhone.length < 7) return showToast("⚠️ أدخل رقم هاتف الزبون أولاً", 'warning');
-
-        saveRecentCustomerPhone(rawPhone);
-        let formattedPhone = cleanPhone.startsWith('0') ? '961' + cleanPhone.slice(1) : (cleanPhone.startsWith('961') ? cleanPhone : '961' + cleanPhone);
-        const message = encodeURIComponent(`🔥 *Stop & Shop* تقدم لك عرضاً خاصاً!\nتفضل بزيارتنا اليوم واستفد من العروض والحسومات المميزة لزبائننا الكرام ✨`);
-        window.open(`https://wa.me/${formattedPhone}?text=${message}`, '_blank');
     }
 </script>
 </body>

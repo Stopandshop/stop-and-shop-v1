@@ -1322,6 +1322,9 @@
                     wholesalePrice: item.wholesalePrice ?? null,
                     qty: Number(item.qty) || 1,
                     stock: item.stock !== undefined ? Number(item.stock) : undefined,
+                    unitType: item.unitType || 'piece',
+                    linkedPieceId: item.linkedPieceId || '',
+                    piecesPerBox: item.piecesPerBox ? Number(item.piecesPerBox) : 0,
                     image: item.image || '',
                     isManual: Boolean(item.isManual)
                 })),
@@ -1634,6 +1637,7 @@
 
     // --- أرشيف اليوم، الأرشيف الشهري، ومراجعة الفواتير ---
     async function showDailyReview() {
+        if (!verifyReportsArchivePin()) return;
         document.getElementById('daily-archive-modal')?.remove();
         const modal = document.createElement('div');
         modal.id = 'daily-archive-modal';
@@ -1686,6 +1690,7 @@
     }
 
     async function showMonthlyReview() {
+        if (!verifyReportsArchivePin()) return;
         document.getElementById('archive-modal')?.remove();
         const modal = document.createElement('div');
         modal.id = 'archive-modal';
@@ -1883,7 +1888,9 @@
         const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
         const pts = document.getElementById('points-earned')?.innerText || '0';
         const msg = encodeURIComponent(
-            `مرحباً بكم في *Stop & Shop*\nإجمالي الفاتورة الحالية: *${totalLBP.toLocaleString()} L.L* ($${totalUSD.toFixed(2)})\nالنقاط المكتسبة: *+${pts}*`
+            `مرحباً بكم في *Stop & Shop*
+إجمالي الفاتورة الحالية: *${totalLBP.toLocaleString()} L.L* ($${totalUSD.toFixed(2)})
+النقاط المكتسبة: *+${pts}*`
         );
         window.open(`https://wa.me/${waPhone}?text=${msg}`, '_blank');
     }
@@ -1896,7 +1903,8 @@
             return;
         }
         const msg = encodeURIComponent(
-            `🔥 عروض خاصة من *Stop & Shop*!\nتفضل بزيارتنا للاطلاع على أحدث العروض والحسومات.`
+            `🔥 عروض خاصة من *Stop & Shop*!
+تفضل بزيارتنا للاطلاع على أحدث العروض والحسومات.`
         );
         window.open(`https://wa.me/${waPhone}?text=${msg}`, '_blank');
     }
@@ -1948,6 +1956,7 @@
 
     // --- 📈 مركز التقارير الشاملة ---
     async function openReportsCenterModal() {
+        if (!verifyReportsArchivePin()) return;
         const modal = document.getElementById('reportsCenterModal');
         if (!modal) return;
         modal.style.display = 'flex';
@@ -2264,6 +2273,7 @@
     }
 
     function openShiftSummaryModal() {
+        if (!verifyReportsArchivePin()) return;
         const modal = document.getElementById('shiftSummaryModal');
         const body = document.getElementById('shift-summary-body');
         if (!modal || !body) return;
@@ -2463,8 +2473,10 @@
                 const prodRef = db.collection("products").doc(targetId);
                 const snap = await prodRef.get();
                 if (snap.exists) {
+                    const nextStock = (Number(snap.data()?.stock) || 0) + (Number(item.qty) || 1);
                     await prodRef.update({
-                        stock: firebase.firestore.FieldValue.increment(Number(item.qty) || 1),
+                        stock: nextStock,
+                        isOutOfStock: nextStock <= 0,
                         soldCount: firebase.firestore.FieldValue.increment(-(Number(item.qty) || 1))
                     });
                 }
@@ -2495,17 +2507,37 @@
     function applyLocalStockAdjustment(items) {
         if (!Array.isArray(products)) return;
         let changed = false;
+
         items.forEach(item => {
             if (item.isManual) return;
-            const targetId = item.barcode || item.id;
+            const targetId = normalizeBarcodeValue(item.barcode || item.id || '');
+            const qty = Number(item.qty) || 1;
             if (!targetId) return;
-            const prod = products.find(p => p.id === targetId || p.barcode === targetId);
+
+            const prod = products.find(p =>
+                normalizeBarcodeValue(p.id) === targetId ||
+                normalizeBarcodeValue(p.barcode) === targetId
+            );
             if (prod && prod.stock !== undefined) {
-                prod.stock = Math.max(0, (parseFloat(prod.stock) || 0) - (parseFloat(item.qty) || 1));
-                prod.soldCount = (parseFloat(prod.soldCount) || 0) + (parseFloat(item.qty) || 1);
+                let currentStock = Number(prod.stock) || 0;
+                if (currentStock < qty && prod.unitType !== 'box') {
+                    const linkedBox = findLinkedBoxForPiece(prod);
+                    const perBox = Number(linkedBox?.piecesPerBox) || 0;
+                    const boxStock = Number(linkedBox?.stock) || 0;
+                    if (linkedBox && perBox > 0 && boxStock > 0) {
+                        const boxesNeeded = Math.min(boxStock, Math.ceil((qty - currentStock) / perBox));
+                        linkedBox.stock = Math.max(0, boxStock - boxesNeeded);
+                        linkedBox.isOutOfStock = linkedBox.stock <= 0;
+                        currentStock += boxesNeeded * perBox;
+                    }
+                }
+                prod.stock = Math.max(0, currentStock - qty);
+                prod.isOutOfStock = prod.stock <= 0;
+                prod.soldCount = (Number(prod.soldCount) || 0) + qty;
                 changed = true;
             }
         });
+
         if (changed) {
             localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
         }
@@ -2546,22 +2578,65 @@
 
         for (const item of (invoicePayload.items || [])) {
             if (item.isManual) continue;
-            const targetDocId = item.barcode || item.id;
+            const targetDocId = String(item.barcode || item.id || '').trim();
+            const qtySold = Number(item.qty) || 1;
             if (!targetDocId) continue;
+
             const ref = db.collection("products").doc(targetDocId);
             const doc = await ref.get();
+
             if (doc.exists) {
-                await ref.update({
-                    stock: firebase.firestore.FieldValue.increment(-(item.qty || 1)),
-                    soldCount: firebase.firestore.FieldValue.increment(item.qty || 1)
+                const pData = doc.data() || {};
+                const currentStock = Number(pData.stock) || 0;
+                const currentSold = Number(pData.soldCount) || 0;
+
+                if (currentStock < qtySold && pData.unitType !== 'box') {
+                    const localPiece = products.find(p =>
+                        String(p.id) === String(doc.id) ||
+                        normalizeBarcodeValue(p.barcode) === normalizeBarcodeValue(pData.barcode || doc.id)
+                    ) || { id: doc.id, ...pData };
+                    const linkedBox = findLinkedBoxForPiece(localPiece);
+                    const perBox = Number(linkedBox?.piecesPerBox) || 0;
+                    const boxStock = Number(linkedBox?.stock) || 0;
+
+                    if (linkedBox && perBox > 0 && boxStock > 0) {
+                        const boxesNeeded = Math.ceil((qtySold - currentStock) / perBox);
+                        if (boxStock >= boxesNeeded) {
+                            const boxDocId = String(linkedBox.barcode || linkedBox.id || '').trim();
+                            const nextBoxStock = boxStock - boxesNeeded;
+                            const nextPieceStock = currentStock + (boxesNeeded * perBox) - qtySold;
+
+                            if (boxDocId) {
+                                batch.update(db.collection("products").doc(boxDocId), {
+                                    stock: nextBoxStock,
+                                    isOutOfStock: nextBoxStock <= 0
+                                });
+                            }
+                            batch.update(ref, {
+                                stock: nextPieceStock,
+                                isOutOfStock: nextPieceStock <= 0,
+                                soldCount: currentSold + qtySold
+                            });
+                            continue;
+                        }
+                    }
+                }
+
+                const nextStock = currentStock - qtySold;
+                batch.update(ref, {
+                    stock: nextStock,
+                    isOutOfStock: nextStock <= 0,
+                    soldCount: currentSold + qtySold
                 });
             } else {
-                await ref.set({
+                const nextStock = -qtySold;
+                batch.set(ref, {
                     name: item.name || "منتج جديد غير معرف",
                     barcode: targetDocId,
                     price: item.price || 0,
-                    stock: -(item.qty || 1),
-                    soldCount: item.qty || 1,
+                    stock: nextStock,
+                    isOutOfStock: true,
+                    soldCount: qtySold,
                     timestamp: firebase.firestore.FieldValue.serverTimestamp()
                 }, { merge: true });
             }
@@ -3102,6 +3177,45 @@
         );
     }
 
+    function findLinkedBoxForPiece(pieceProduct) {
+        if (!pieceProduct || !Array.isArray(products)) return null;
+        if (pieceProduct.unitType === 'box') return null;
+
+        const pId = String(pieceProduct.id || '').trim();
+        const pBarcode = normalizeBarcodeValue(pieceProduct.barcode || '').replace(/\s+/g, '');
+        const pBarcodeNoZero = pBarcode.replace(/^0+/, '');
+
+        return products.find(p => {
+            if (p.unitType !== 'box') return false;
+            const boxStock = Number(p.stock) || 0;
+            const perBox = Number(p.piecesPerBox) || 0;
+            if (boxStock <= 0 || perBox <= 0) return false;
+
+            const linkVal = String(p.linkedPieceId || '').trim();
+            const linkBarcode = normalizeBarcodeValue(linkVal).replace(/\s+/g, '');
+            const linkNoZero = linkBarcode.replace(/^0+/, '');
+
+            return (
+                (pId && linkVal === pId) ||
+                (pBarcode && linkBarcode && linkBarcode === pBarcode) ||
+                (pBarcodeNoZero && linkNoZero && linkNoZero === pBarcodeNoZero)
+            );
+        }) || null;
+    }
+
+    function getTotalAvailablePieces(product) {
+        if (!product) return 0;
+        const ownStock = Math.max(0, Number(product.stock) || 0);
+        if (product.unitType === 'box' || product.isManual) return ownStock;
+
+        const linkedBox = findLinkedBoxForPiece(product);
+        if (!linkedBox) return ownStock;
+
+        const boxStock = Math.max(0, Number(linkedBox.stock) || 0);
+        const perBox = Math.max(0, Number(linkedBox.piecesPerBox) || 0);
+        return ownStock + (boxStock * perBox);
+    }
+
     function isExactBarcodeMatch(rawVal, product) {
         const clean = normalizeBarcodeValue(rawVal).replace(/\s+/g, '').toLowerCase();
         if (!clean || !product || !product.barcode) return false;
@@ -3208,33 +3322,49 @@
         showToast(`✅ تمت إضافة: ${itemName}`, 'success');
     }
 
-    function getCurrentInvoiceTotals() {
-        const discountPercent = Math.max(0, Math.min(100, parseFloat(document.getElementById('discount-val')?.value || 0)));
-        const fixedDiscountRaw = Math.max(0, parseFloat(document.getElementById('fixed-discount-val')?.value || 0));
-        const fixedCurrency = document.getElementById('fixed-discount-currency')?.value || 'usd';
-        const activeRate = typeof rate !== 'undefined' ? rate : 90000;
+   function getCurrentInvoiceTotals() {
+    const discountPercent = Math.max(0, Math.min(100, parseFloat(document.getElementById('discount-val')?.value || 0)));
+    const fixedDiscountRaw = Math.max(0, parseFloat(document.getElementById('fixed-discount-val')?.value || 0));
+    const fixedCurrency = document.getElementById('fixed-discount-currency')?.value || 'usd';
+    const activeRate = typeof rate !== 'undefined' ? rate : 90000;
 
-        const subtotal = Array.isArray(cart)
-            ? cart.reduce((sum, item) => sum + ((parseFloat(item.price) || 0) * (parseFloat(item.qty) || 1)), 0)
-            : 0;
+    let subtotal = 0;
+    let subtotalLBPFromItems = 0;
 
-        const percentDiscountUSD = subtotal * (discountPercent / 100);
-        const fixedDiscountUSD = fixedCurrency === 'lbp' ? (fixedDiscountRaw / activeRate) : fixedDiscountRaw;
-        const totalDiscountUSD = Math.min(subtotal, percentDiscountUSD + fixedDiscountUSD);
-        const totalUSD = Math.max(0, subtotal - totalDiscountUSD);
-        const totalLBP = Math.round((totalUSD * activeRate) / 500) * 500;
+    if (Array.isArray(cart)) {
+        cart.forEach(item => {
+            const qty = parseFloat(item.qty) || 1;
+            const unitUSD = parseFloat(item.price) || 0;
+            const lineUSD = unitUSD * qty;
+            subtotal += lineUSD;
 
-        return {
-            subtotal,
-            discountPercent,
-            fixedDiscountRaw,
-            fixedCurrency,
-            fixedDiscountUSD,
-            totalDiscountUSD,
-            totalUSD,
-            totalLBP
-        };
+            // حساب إجمالي الليرة لكل صنف بنفس طريقة العرض تحت المنتج
+            const discountedLineUSD = lineUSD * (1 - (discountPercent / 100));
+            const lineLBP = Math.round((discountedLineUSD * activeRate) / 500) * 500;
+            subtotalLBPFromItems += lineLBP;
+        });
     }
+
+    const percentDiscountUSD = subtotal * (discountPercent / 100);
+    const fixedDiscountUSD = fixedCurrency === 'lbp' ? (fixedDiscountRaw / activeRate) : fixedDiscountRaw;
+    const totalDiscountUSD = Math.min(subtotal, percentDiscountUSD + fixedDiscountUSD);
+    const totalUSD = Math.max(0, subtotal - totalDiscountUSD);
+
+    // خصم المبلغ الثابت بالليرة من مجموع الليرة للأصناف
+    const fixedDiscountLBP = fixedCurrency === 'lbp' ? fixedDiscountRaw : (fixedDiscountRaw * activeRate);
+    const totalLBP = Math.max(0, Math.round((subtotalLBPFromItems - fixedDiscountLBP) / 500) * 500);
+
+    return {
+        subtotal,
+        discountPercent,
+        fixedDiscountRaw,
+        fixedCurrency,
+        fixedDiscountUSD,
+        totalDiscountUSD,
+        totalUSD,
+        totalLBP
+    };
+}
 
     function syncWishPaymentDisplay() {
         const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
@@ -3356,6 +3486,7 @@
 
         const unitPrice = resolveUnitPriceForCurrentMode(p);
         const retailPrice = parseFloat(p.price) || 0;
+        const totalAvailable = p.stock !== undefined ? getTotalAvailablePieces(p) : Infinity;
 
         const exist = cart.find(
             c =>
@@ -3365,25 +3496,28 @@
         );
         
         if (exist) {
-            if (p.stock !== undefined && exist.qty >= p.stock) {
-                showToast(`⚠️ المخزون المتاح من ${p.name} هو ${p.stock} فقط`, 'warning');
+            if (totalAvailable !== Infinity && exist.qty >= totalAvailable) {
+                showToast(`⚠️ المخزون المتاح من ${p.name} (شاملاً الصناديق المرتبطة) هو ${totalAvailable} فقط`, 'warning');
                 clearBarcodeInput();
                 focusBarcodeInput();
                 return;
             }
-            if (p.stock === undefined || exist.qty < p.stock) {
+            if (totalAvailable === Infinity || exist.qty < totalAvailable) {
                 exist.qty++;
                 exist.stock = p.stock;
-                if (p.stock !== undefined && (p.stock - exist.qty) <= 1) {
-                    const left = Math.max(0, p.stock - exist.qty);
+                exist.unitType = p.unitType || 'piece';
+                exist.linkedPieceId = p.linkedPieceId || '';
+                exist.piecesPerBox = p.piecesPerBox || 0;
+                if (totalAvailable !== Infinity && (totalAvailable - exist.qty) <= 1) {
+                    const left = Math.max(0, totalAvailable - exist.qty);
                     showToast(left === 0 ? `🔔 آخر قطعة من: ${p.name}` : `⚠️ تبقى قطعة واحدة فقط من: ${p.name}`, 'warning');
                 }
                 lastAddedIndex = cart.indexOf(exist);
             }
         } else {
-            if (p.stock === undefined || p.stock > 0) {
+            if (totalAvailable === Infinity || totalAvailable > 0) {
                 cart.push({ ...p, price: unitPrice, retailPrice: retailPrice, qty: 1 });
-                if (p.stock !== undefined && p.stock === 1) {
+                if (totalAvailable !== Infinity && totalAvailable === 1) {
                     showToast(`🔔 تنبيه: هذا آخر مخزون متوفر من ${p.name} (1 قطعة)`, 'warning');
                 }
                 lastAddedIndex = cart.length - 1;
@@ -3444,13 +3578,23 @@
             let stockStatusHTML = '';
             let rowStateClass = '';
             if (!item.isManual && item.stock !== undefined) {
-                const remainingStock = item.stock - item.qty;
+                const liveProd = products.find(p =>
+                    (item.id && p.id === item.id) ||
+                    (item.barcode && p.barcode && normalizeBarcodeValue(p.barcode) === normalizeBarcodeValue(item.barcode))
+                ) || item;
+                const totalAvailable = getTotalAvailablePieces(liveProd);
+                const remainingStock = totalAvailable - item.qty;
+                const linkedBox = findLinkedBoxForPiece(liveProd);
+                const boxNote = linkedBox ? ` <span style="color:#0284c7; font-size:0.74rem; font-weight:700;">[إجمالي المتاح مع الصندوق: ${totalAvailable}]</span>` : '';
+
                 if (remainingStock <= 0) {
                     rowStateClass = 'out-stock-row';
-                    stockStatusHTML = `<span style="color:#e74c3c; font-size:0.78rem; font-weight:800;"> (آخر مخزون / نفذ)</span>`;
+                    stockStatusHTML = `<span style="color:#e74c3c; font-size:0.78rem; font-weight:800;"> (آخر مخزون / نفذ)</span>${boxNote}`;
                 } else if (remainingStock <= 3) {
                     rowStateClass = 'low-stock-row';
-                    stockStatusHTML = `<span style="color:#e67e22; font-size:0.78rem; font-weight:700;"> (مخزون منخفض: بقي ${remainingStock})</span>`;
+                    stockStatusHTML = `<span style="color:#e67e22; font-size:0.78rem; font-weight:700;"> (مخزون منخفض: بقي ${remainingStock})</span>${boxNote}`;
+                } else if (boxNote) {
+                    stockStatusHTML = boxNote;
                 }
             }
 
@@ -3565,9 +3709,12 @@
         let newQty = parseInt(val);
         if (isNaN(newQty) || newQty < 1) newQty = 1;
         
-        if (!cart[i].isManual && cart[i].stock !== undefined && newQty > cart[i].stock) {
-            showToast(`⚠️ المخزون المتاح هو: ${cart[i].stock}`, 'warning');
-            newQty = cart[i].stock;
+        if (!cart[i].isManual && cart[i].stock !== undefined) {
+            const maxAvailable = getTotalAvailablePieces(cart[i]);
+            if (newQty > maxAvailable) {
+                showToast(`⚠️ المخزون المتاح هو: ${maxAvailable}`, 'warning');
+                newQty = maxAvailable;
+            }
         }
         
         cart[i].qty = newQty;
@@ -3578,10 +3725,13 @@
     function updateQty(i, d, keepQtyFocus = false) {
         if (!cart[i]) return;
 
-        if (d > 0 && !cart[i].isManual && cart[i].stock !== undefined && cart[i].qty >= cart[i].stock) {
-            showToast(`⚠️ تم الوصول للحد الأقصى للمخزون (${cart[i].stock})`, 'warning');
-            if (!keepQtyFocus) focusBarcodeInput();
-            return;
+        if (d > 0 && !cart[i].isManual && cart[i].stock !== undefined) {
+            const maxAvailable = getTotalAvailablePieces(cart[i]);
+            if (cart[i].qty >= maxAvailable) {
+                showToast(`⚠️ تم الوصول للحد الأقصى للمخزون (${maxAvailable})`, 'warning');
+                if (!keepQtyFocus) focusBarcodeInput();
+                return;
+            }
         }
 
         cart[i].qty += d;
@@ -4431,6 +4581,21 @@
             }
         });
     }
+ const REPORTS_ARCHIVE_PIN = "1632004";
+
+function verifyReportsArchivePin() {
+    const entered = prompt("أدخل الرمز السري للوصول إلى التقارير والأرشيف والوردية:");
+    if (entered === null) {
+        focusBarcodeInput();
+        return false;
+    }
+    if (entered.trim() === REPORTS_ARCHIVE_PIN) {
+        return true;
+    }
+    showToast("❌ الرمز السري غير صحيح", "error");
+    focusBarcodeInput();
+    return false;
+}   
 </script>
 </body>
 </html>

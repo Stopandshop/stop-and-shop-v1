@@ -163,123 +163,7 @@ window.addEventListener('scroll', () => {
     }
 });
 // 5. دوال العرض والبحث (الإصلاح الجوهري هنا)
-function displayProducts(productsList) {
-    const container = document.getElementById('products-container');
-    if (!container) return;
-    container.innerHTML = ""; 
 
-    // 🔥 التعديل القاتل والمضمون: فرز مصفوفة العرض المقدمة مباشرة لضمان الصدارة للملفات المستوردة
-    const sortedProducts = [...productsList].sort((a, b) => {
-        // فحص وجود حقل باركود للمنتج المرفوع من الملف
-        const aIsImported = a.barcode ? 1 : 0;
-        const bIsImported = b.barcode ? 1 : 0;
-        
-        // إذا كان أحدهما مرفوعاً من ملف والآخر يدوياً، يظهر المرفوع من الملف أولاً بالصدارة
-        if (bIsImported !== aIsImported) {
-            return bIsImported - aIsImported;
-        }
-        
-        // إذا تساويا (كلاهما من ملف أو كلاهما يدوي)، نرتب تلقائياً حسب الوقت الأحدث لضمان التنظيم
-        const aTime = a.createdAt ? (a.createdAt.seconds ? a.createdAt.seconds * 1000 : (typeof a.createdAt === 'number' ? a.createdAt : 0)) : 0;
-        const bTime = b.createdAt ? (b.createdAt.seconds ? b.createdAt.seconds * 1000 : (typeof b.createdAt === 'number' ? b.createdAt : 0)) : 0;
-        return bTime - aTime;
-    });
-
-    // القراءة والتحرك الآن يتم من المصفوفة المرتبة والمفرزة بالكامل sortedProducts
-    sortedProducts.forEach(product => {
-        const priceLBP = (parseFloat(product.price) || 0) * exchangeRate;
-        
-        // --- منطق الملصقات والمخزن الآمن ---
-        const now = Date.now();
-        const threeDays = 3 * 24 * 60 * 60 * 1000;
-        
-        // معالجة ذكية جداً لتاريخ createdAt ليدعم جميع صيغ Firebase دون حدوث NaN أو تعليق
-        let productTime = null;
-        if (product.createdAt) {
-            if (product.createdAt.seconds) {
-                productTime = product.createdAt.seconds * 1000; // صيغة Firestore Timestamp
-            } else if (typeof product.createdAt === 'number' || product.createdAt instanceof Date) {
-                productTime = new Date(product.createdAt).getTime(); // صيغة رقمية أو كائن تاريخ
-            }
-        }
-        
-        // المنتج يعتبر جديد إذا كان تاريخه ضمن آخر 3 أيام، وفي حال لم يتوفر التاريخ بعد نعتبره جديداً طالما أنه مستورد من الملف حديثاً
-        let isNew = false;
-        if (productTime) {
-            isNew = (now - productTime) < threeDays;
-        } else if (product.barcode) {
-            isNew = true; // حماية طوارئ: إذا رفعنا الملف وتأخر السيرفر في توليد الوقت، يظهر كجديد فوراً
-        }
-        
-        // --- الإضافة الجديدة: فحص هل يوجد عرض (Offer) ---
-        const hasOffer = product.oldPrice && parseFloat(product.oldPrice) > parseFloat(product.price);
-        
-        let badgeHTML = "";
-        let outOfStockClass = "";
-
-        // ملاحظة لـ Stop & Shop: نعتمد هنا على "isOutOfStock" التي يتم تحديثها تلقائياً
-        if (product.isOutOfStock) {
-            badgeHTML = `<span class="product-badge badge-out">نفذ من المخزن</span>`;
-            outOfStockClass = "out-of-stock";
-        } else if (hasOffer) {
-            // إذا كان هناك عرض، تظهر علامة "عرض خاص"
-            badgeHTML = `<span class="product-badge" style="background:#e74c3c; color:white;">عرض خاص</span>`;
-        } else if (isNew) {
-            // تظهر علامة جديد باللون المعتمد لديك لمدة 3 أيام
-            badgeHTML = `<span class="product-badge badge-new">جديد</span>`;
-        }
-
-        let adminButtons = "";
-        if (isAdmin) {
-            adminButtons = `
-                <div class="admin-actions">
-                    <button class="edit-btn" onclick="editProduct('${product.id}')"><i class="fas fa-edit"></i> تعديل</button>
-                    <button class="delete-btn" onclick="deleteProduct('${product.id}')"><i class="fas fa-trash"></i> حذف</button>
-                </div>`;
-        }
-
-        // --- تعديل: إظهار نص الكمية فقط للمسؤول (Admin) ---
-        let stockInfoHTML = "";
-        if (isAdmin) {
-            stockInfoHTML = `<p style="font-size: 0.7rem; color: ${product.stock < 10 ? 'red' : '#27ae60'}; margin: 5px 0;">
-                المتوفر: ${product.stock} قطعة (Admin view)
-            </p>`;
-        }
-        // ---------------------------------------------------
-
-        let quantityHTML = "";
-        if (!product.isOutOfStock) {
-            quantityHTML = `
-            <div class="quantity-control" style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px;">
-                <button onclick="updateQty('${product.id}', -1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">-</button>
-                <input type="number" id="qty-${product.id}" value="1" min="1" readonly style="width: 40px; text-align: center; border: 1px solid #ddd; border-radius: 5px; font-weight: bold; background: transparent;">
-                <button onclick="updateQty('${product.id}', 1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">+</button>
-            </div>`;
-        }
-
-        const card = document.createElement('div');
-        card.className = `product-card ${outOfStockClass}`;
-        card.innerHTML = `
-            ${badgeHTML} <img src="${product.image}" onerror="this.src='https://via.placeholder.com/150'">
-            ${adminButtons} 
-            <h3>${product.name}</h3>
-            <div class="price-container">
-                <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">
-                    <p class="price-usd" style="margin:0;">$${parseFloat(product.price).toFixed(2)}</p>
-                    ${hasOffer ? `<p style="text-decoration: line-through; color: #e74c3c; font-size: 0.8rem; margin:0;">$${parseFloat(product.oldPrice).toFixed(2)}</p>` : ''}
-                </div>
-                <p class="price-lbp">${priceLBP.toLocaleString()} ل.ل</p>
-            </div>
-            
-            ${stockInfoHTML} ${quantityHTML}
-
-            <button class="add-btn" onclick="addToCart('${product.id}')" ${product.isOutOfStock ? 'disabled style="background:#888"' : ''}>
-                <i class="fas fa-cart-plus"></i> ${product.isOutOfStock ? 'غير متوفر' : 'أضف للسلة'}
-            </button>
-        `;
-        container.appendChild(card);
-    });
-}
 
 function filterByCategory(category, btn) {
     if(btn) {
@@ -311,84 +195,7 @@ function filterByCategory(category, btn) {
 
     displayProducts(filtered);
 }
-/// 6. نظام السلة
-async function addToCart(productId) {
-    // --- إضافة السطر التالي لجلب الكمية المختارة من الواجهة ---
-    const qtyInput = document.getElementById(`qty-${productId}`);
-    const chosenQuantity = qtyInput ? parseInt(qtyInput.value) : 1;
 
-    // --- [تعديل ذكي للباركود]: البحث عن المنتج سواء أرسلنا ID أو باركود ---
-    let product = products.find(p => String(p.id) === String(productId) || String(p.barcode) === String(productId));
-    
-    if (product) {
-        // تحديث الـ productId الحقيقي في حال تم العثور عليه عن طريق الباركود لضمان عمل العمليات التالية
-        const realProductId = product.id;
-
-        // الحل الجذري والأكيد: نحدد الاسم الفعلي للمستند في السيرفر ليتوافق تماماً مع آلية الحذف والتعديل
-        const targetDocId = product.barcode ? product.barcode : realProductId;
-
-        // 1. البحث عن المنتج في القائمة الكبيرة (موجود مسبقاً في السطر أعلاه)
-        
-        if (product) {
-            // --- فحص المخزن قبل الإضافة ---
-            if (product.stock !== undefined && product.stock < chosenQuantity) {
-                alert(`عذراً، المتوفر في المخزن هو ${product.stock} فقط!`);
-                return;
-            }
-
-            // 2. التأكد من أن السلة مصفوفة
-            if (!Array.isArray(cart)) cart = [];
-
-            // 3. البحث إذا كان المنتج موجوداً مسبقاً في السلة (نطابق بالـ id أو بالـ barcode لضمان عدم التكرار)
-            const existingItem = cart.find(item => String(item.id) === String(realProductId) || (item.barcode && product.barcode && String(item.barcode) === String(product.barcode)));
-
-            if (existingItem) {
-                // --- تعديل السطر التالي ليضيف الكمية المختارة بدلاً من 1 فقط ---
-                if (existingItem.quantity !== undefined) existingItem.quantity += chosenQuantity; 
-                if (existingItem.qty !== undefined) existingItem.qty += chosenQuantity;
-                if (existingItem.quantity === undefined) existingItem.quantity = (existingItem.qty || 1) + chosenQuantity;
-            } else {
-                // إضافة المنتج لأول مرة مع خاصية الكمية بالاسمين (quantity و qty) معاً لمنع تعليق كبسة الـ X والعدادات
-                cart.push({ ...product, quantity: chosenQuantity, qty: chosenQuantity });
-            }
-
-            // 4. تحديث الواجهة والبيانات
-            updateCartCount();
-            saveCartToStorage();
-            renderCartItems(); // تحديث شكل السلة فوراً
-            checkCartMilestone(); // تحديث شريط التقدم 50$
-
-            // 5. تأثير حركي (أنيميشن)
-            const icon = document.querySelector('.cart-info');
-            if(icon) {
-                icon.classList.add('shake-animation');
-                setTimeout(() => icon.classList.remove('shake-animation'), 300);
-            }
-
-            // --- إضافة سطر لإعادة تصفير العداد إلى 1 بعد الإضافة بنجاح ---
-            if(qtyInput) qtyInput.value = 1;
-
-            // --- تحديث المخزن في Firebase عند الإضافة الناجحة ---
-            try {
-                const newStock = product.stock - chosenQuantity;
-                // تم تعديل المستند هنا ليستخدم targetDocId المضمون والذكي
-                await db.collection("products").doc(targetDocId).update({
-                    stock: newStock,
-                    isOutOfStock: newStock <= 0
-                });
-                // تحديث القائمة المحلية لضمان مزامنة البيانات دون إعادة تحميل الصفحة
-                product.stock = newStock;
-                if (newStock <= 0) product.isOutOfStock = true;
-            } catch (error) {
-                console.error("خطأ في تحديث المخزن:", error);
-            }
-
-        }
-    } else {
-        console.error("المنتج غير موجود في القائمة!");
-    }
-    updateRewardProgress();
-}
 function updateCartCount() {
     const countElem = document.getElementById('cart-count');
     if (countElem) {
@@ -1148,69 +955,7 @@ function requestNotificationPermission() {
         }
     }
 }
-function editProduct(id) {
-    const product = products.find(p => p.id === id);
-    if (!product) return;
-    
-    // تخزين معرف المستند الحالي لضمان الوصول إليه عند التحديث
-    document.getElementById('edit-product-id').value = product.id;
-    
-    document.getElementById('new-name').value = product.name;
-    document.getElementById('new-price').value = product.price;
-    document.getElementById('new-category').value = product.category;
-    document.getElementById('new-image').value = product.image;
 
-    // مطابقة كاملة وحماية لحقول السوبرماركت الخاصة بك
-    if (document.getElementById('new-barcode')) {
-        document.getElementById('new-barcode').value = product.barcode || '';
-    }
-    if (document.getElementById('new-stock')) {
-        document.getElementById('new-stock').value = product.stock || 0;
-    }
-    if (document.getElementById('product-cost-input')) {
-        document.getElementById('product-cost-input').value = product.cost || 0;
-    }
-
-    // لتعبئة حقل الليرة اللبنانية فوراً عند الضغط على زر تعديل منتج بناءً على السعر الحالي
-    if (document.getElementById('new-price-lbp')) {
-        document.getElementById('new-price-lbp').value = product.priceLBP || Math.round((product.price * exchangeRate) / 500) * 500;
-    }
-
-    // جلب سعر الشراء بالليرة اللبنانية فوراً عند التعديل بناءً على التكلفة المتاحة
-    if (document.getElementById('product-cost-lbp-input')) {
-        const currentCost = product.cost || 0;
-        document.getElementById('product-cost-lbp-input').value = currentCost > 0 ? Math.round(currentCost * exchangeRate) : '';
-    }
-
-    if (typeof calculateProfit === "function") calculateProfit();
-
-    if (document.getElementById('out-of-stock-check')) {
-        document.getElementById('out-of-stock-check').checked = product.isOutOfStock || false;
-    }
-    if (document.getElementById('product-old-price')) {
-        document.getElementById('product-old-price').value = product.oldPrice || '';
-    }
-
-    // --- الإضافة الجديدة: تعبئة حركة المخزون التلقائية للمباع والتالف وحساب الأرباح ---
-    if (document.getElementById('sold-stock')) {
-        // يجلب إجمالي المباع المأخوذ من مسح الباركود بالكاشير ومبيعات الويب المسجلة للمنتج
-        document.getElementById('sold-stock').value = product.soldCount || 0;
-    }
-    if (document.getElementById('damaged-stock')) {
-        document.getElementById('damaged-stock').value = product.damagedCount || 0;
-    }
-    if (document.getElementById('incoming-stock')) {
-        document.getElementById('incoming-stock').value = '';
-    }
-
-    // إعادة حساب جميع القيم المتبقية والنسب الأرباح فور تشغيل التعديل
-    if (typeof calculateInventoryDetails === "function") {
-        calculateInventoryDetails();
-    }
-    
-    document.getElementById('form-title').innerText = "تعديل: " + product.name;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-}
 
 function resetForm() {
     document.getElementById('edit-product-id').value = "";
@@ -1246,122 +991,210 @@ function resetForm() {
 if(document.getElementById('damaged-stock')) document.getElementById('damaged-stock').value = "";
 if(document.getElementById('remaining-stock-val')) document.getElementById('remaining-stock-val').innerText = "0";
 if(document.getElementById('profit-percentage-val')) document.getElementById('profit-percentage-val').innerText = "0%";
-
+if (document.getElementById('product-unit-type')) document.getElementById('product-unit-type').value = 'piece';
+if (document.getElementById('linked-piece-id')) document.getElementById('linked-piece-id').value = '';
+if (document.getElementById('pieces-per-box')) document.getElementById('pieces-per-box').value = '';
+toggleBoxLinkFields();
     document.getElementById('new-name').focus();
 }
 async function saveProduct() {
-    // 1. جلب القيم من الـ HTML الفعلي لديك بدقة
-    const id = document.getElementById('edit-product-id').value;
-    const name = document.getElementById('new-name').value;
-    const price = parseFloat(document.getElementById('new-price').value);
-    const category = document.getElementById('new-category').value;
-    
-    // 🛠️ تأمين قراءة الصورة وتوليد صورة افتراضية عند ترك الخانة فارغة
-    let imageInput = document.getElementById('new-image');
+    const idInput = document.getElementById('edit-product-id');
+    const id = idInput ? idInput.value.trim() : "";
+
+    const nameInput = document.getElementById('new-name');
+    const name = nameInput ? nameInput.value.trim() : "";
+
+    const priceInput = document.getElementById('new-price');
+    const price = priceInput ? parseFloat(priceInput.value) : NaN;
+
+    const categoryInput = document.getElementById('new-category');
+    const category = categoryInput ? categoryInput.value : "";
+
+    const imageInput = document.getElementById('new-image');
     let image = imageInput ? imageInput.value.trim() : "";
     if (!image && name) {
         image = `https://via.placeholder.com/150?text=${encodeURIComponent(name)}`;
     }
-    
+
     const isOutOfStockCheck = document.getElementById('out-of-stock-check');
     const isOutOfStock = isOutOfStockCheck ? isOutOfStockCheck.checked : false;
-    
+
     const barcodeInput = document.getElementById('new-barcode');
-    const barcode = barcodeInput ? barcodeInput.value.trim() : ""; 
+    const barcode = barcodeInput ? barcodeInput.value.trim() : "";
 
     const stockInput = document.getElementById('new-stock');
-    const stock = stockInput ? parseInt(stockInput.value) : 0;
+    const stock = stockInput ? (parseInt(stockInput.value, 10) || 0) : 0;
 
     const oldPriceInput = document.getElementById('product-old-price');
     const oldPrice = oldPriceInput && oldPriceInput.value ? parseFloat(oldPriceInput.value) : null;
-    
+
     const costPriceInput = document.getElementById('product-cost-input');
     const costPrice = costPriceInput ? (parseFloat(costPriceInput.value) || 0) : 0;
 
+    const currentExchangeRate = typeof exchangeRate === "number" && exchangeRate > 0 ? exchangeRate : 1;
     const priceLBPInput = document.getElementById('new-price-lbp');
-    const priceLBP = priceLBPInput && priceLBPInput.value ? parseFloat(priceLBPInput.value.replace(/,/g, '')) : Math.round((price * exchangeRate) / 500) * 500;
+    const priceLBP = priceLBPInput && priceLBPInput.value
+        ? parseFloat(priceLBPInput.value.replace(/,/g, ''))
+        : Math.round((price * currentExchangeRate) / 500) * 500;
 
-    if (!name || isNaN(price)) return alert("أكمل البيانات (الاسم والسعر)! ");
+    if (!name || isNaN(price)) {
+        alert("أكمل البيانات (الاسم والسعر)! ");
+        return;
+    }
 
     if (typeof calculateProfit === "function") calculateProfit();
 
-    // نحدد اسم المستند (Doc ID): إن وجد باركود نعتمد عليه كـ ID، وإلا نستخدم الـ ID الافتراضي للمنتج
-    const targetDocId = barcode ? barcode : (id ? id : `product_${Date.now()}`);
+    const unitType = document.getElementById('product-unit-type')?.value || 'piece';
+    const linkedPieceId = document.getElementById('linked-piece-id')?.value.trim() || '';
+    const piecesPerBox = parseInt(document.getElementById('pieces-per-box')?.value, 10) || 0;
 
-    const data = { 
-        name, 
-        price, 
-        priceLBP,      
-        cost: costPrice, 
-        category, 
-        image, 
-        barcode, 
-        isOutOfStock: isOutOfStock || (stock <= 0), 
-        stock, 
-        oldPrice: oldPrice, 
-        lastUpdated: Date.now() 
+    const existingProduct = Array.isArray(products)
+        ? products.find(p => p.id === id || (barcode && p.barcode === barcode))
+        : null;
+
+    // نحافظ على المعرف الحالي أثناء التعديل ما لم يكن منتجاً جديداً
+    const docId = id
+        ? id
+        : (barcode || existingProduct?.id || `product_${Date.now()}`);
+
+    const data = {
+        id: docId,
+        name,
+        price,
+        priceLBP,
+        cost: costPrice,
+        category,
+        image,
+        barcode,
+        isOutOfStock: isOutOfStock || (stock <= 0),
+        stock,
+        oldPrice,
+        unitType,
+        linkedPieceId: unitType === 'box' ? linkedPieceId : '',
+        piecesPerBox: unitType === 'box' ? piecesPerBox : 0,
+        lastUpdated: Date.now()
     };
 
-    // 🔍 تأمين ملصق الجديد: البحث عن المنتج الحالي في المصفوفة لجلب تاريخ إنشائه الأصلي إن وجد
-    const existingProduct = products.find(p => p.id === id);
-
-    if (!id) {
-        // في حالة إضافة منتج جديد كلياً لأول مرة
+    if (!id && !existingProduct) {
         data.createdAt = Date.now();
-        data.id = targetDocId.replace('product_', '');
-    } else {
-        // في حالة التعديل: إذا كان للمنتج تاريخ إنشاء أصلي مخزن، نحافظ عليه ونرسله لمنع اختفاء ملصق "جديد"
-        if (existingProduct && existingProduct.createdAt) {
-            data.createdAt = existingProduct.createdAt;
-        }
+    } else if (existingProduct?.createdAt) {
+        data.createdAt = existingProduct.createdAt;
     }
 
     try {
-        // إذا كنا نقوم بعملية تعديل لمنتج موجود اصلاً
-        if (id) {
-            // إذا قام المستخدم بتعديل رقم الباركود وأصبح مختلفاً عن الـ ID القديم المخزن
-            if (id !== targetDocId) {
-                // ننشئ المستند الجديد بالباركود الجديد ونحفظ به كامل البيانات المحدثة مع تاريخ الإنشاء الأصلي
-                await db.collection("products").doc(targetDocId).set(data, { merge: true });
-                // نحذف المستند القديم لضمان عدم بقاء المنتج القديم مكرراً في النظام بالباركود القديم
-                await db.collection("products").doc(id).delete().catch(e => console.log("المستند القديم تم حذفه أو غير موجود"));
-            } else {
-                // إذا لم يتغير الباركود، نقوم بتحديث نفس المستند مباشرة بـ set merge لحماية البيانات المرفوعة
-                await db.collection("products").doc(id).set(data, { merge: true });
-            }
-            alert("تم تحديث بيانات المنتج بنجاح! ✅");
-        } else {
-            // في حالة إضافة منتج جديد كلياً
-            await db.collection("products").doc(targetDocId).set(data, { merge: true });
-            alert("تمت إضافة المنتج الجديد بنجاح! ✨");
-        }
+        await db.collection("products").doc(docId).set(data, { merge: true });
 
-        // تشغيل وظائف الطباعة التلقائية المتوافقة مع أجهزة الـ Xprinter لديك
+        alert(id ? "تم تحديث بيانات المنتج بنجاح! ✅" : "تمت إضافة المنتج الجديد بنجاح! ✨");
+
         if (typeof printProductLabel === "function") {
             printProductLabel({ name, price, barcode });
         } else if (typeof printBarcode === "function") {
-            printBarcode(barcode, name, price); 
+            printBarcode(barcode, name, price);
         }
 
-        // تنظيف وتصفير الفورم بعد نجاح الإرسال
         if (typeof resetForm === "function") resetForm();
 
-        // إخفاء الـ Modal أو الفورم التابع للـ Admin تلقائياً لمنع التشتيت عند العمل المباشر
-        const modal = document.querySelector('.modal') || 
-                      document.getElementById('edit-modal') || 
+        const modal = document.querySelector('.modal') ||
+                      document.getElementById('edit-modal') ||
                       document.getElementById('product-modal') ||
-                      document.getElementById('unified-modal') ||
-                      document.getElementById('add-product-form') ||
-                      document.querySelector('[style*="display: block"]');
-
-        if (modal && modal.id !== 'add-product-form') {
+                      document.getElementById('unified-modal');
+        if (modal) {
             modal.style.display = 'none';
         }
-
     } catch (e) {
         console.error("Firebase Error:", e);
         alert("خطأ تقني أثناء الحفظ: " + e.message);
     }
+}
+
+function editProduct(idOrBarcode) {
+    if (!Array.isArray(products)) return;
+    const product = products.find(
+        p => p.id === idOrBarcode || p.barcode === idOrBarcode
+    );
+    if (!product) {
+        console.warn("لم يتم العثور على المنتج:", idOrBarcode);
+        return;
+    }
+
+    const currentExchangeRate = typeof exchangeRate === "number" && exchangeRate > 0 ? exchangeRate : 1;
+
+    if (document.getElementById('edit-product-id')) {
+        document.getElementById('edit-product-id').value = product.id || product.barcode || '';
+    }
+    if (document.getElementById('new-name')) {
+        document.getElementById('new-name').value = product.name || '';
+    }
+    if (document.getElementById('new-price')) {
+        document.getElementById('new-price').value = product.price ?? '';
+    }
+    if (document.getElementById('new-category')) {
+        document.getElementById('new-category').value = product.category || '';
+    }
+    if (document.getElementById('new-image')) {
+        document.getElementById('new-image').value = product.image || '';
+    }
+    if (document.getElementById('new-barcode')) {
+        document.getElementById('new-barcode').value = product.barcode || '';
+    }
+    if (document.getElementById('new-stock')) {
+        document.getElementById('new-stock').value = product.stock ?? 0;
+    }
+    if (document.getElementById('product-cost-input')) {
+        document.getElementById('product-cost-input').value = product.cost ?? 0;
+    }
+    if (document.getElementById('new-price-lbp')) {
+        document.getElementById('new-price-lbp').value =
+            product.priceLBP || Math.round(((product.price || 0) * currentExchangeRate) / 500) * 500;
+    }
+    if (document.getElementById('product-cost-lbp-input')) {
+        const currentCost = product.cost || 0;
+        document.getElementById('product-cost-lbp-input').value =
+            currentCost > 0 ? Math.round(currentCost * currentExchangeRate) : '';
+    }
+
+    if (typeof calculateProfit === "function") calculateProfit();
+
+    if (document.getElementById('out-of-stock-check')) {
+        document.getElementById('out-of-stock-check').checked = Boolean(product.isOutOfStock);
+    }
+    if (document.getElementById('product-old-price')) {
+        document.getElementById('product-old-price').value = product.oldPrice || '';
+    }
+    if (document.getElementById('sold-stock')) {
+        document.getElementById('sold-stock').value = product.soldCount || 0;
+    }
+    if (document.getElementById('damaged-stock')) {
+        document.getElementById('damaged-stock').value = product.damagedCount || 0;
+    }
+    if (document.getElementById('incoming-stock')) {
+        document.getElementById('incoming-stock').value = '';
+    }
+
+    if (typeof calculateInventoryDetails === "function") {
+        calculateInventoryDetails();
+    }
+
+    if (document.getElementById('product-unit-type')) {
+        document.getElementById('product-unit-type').value = product.unitType || 'piece';
+    }
+    if (document.getElementById('linked-piece-id')) {
+        document.getElementById('linked-piece-id').value = product.linkedPieceId || '';
+    }
+    if (document.getElementById('pieces-per-box')) {
+        document.getElementById('pieces-per-box').value = product.piecesPerBox || '';
+    }
+
+    if (typeof toggleBoxLinkFields === "function") {
+        toggleBoxLinkFields();
+    }
+
+    const formTitle = document.getElementById('form-title');
+    if (formTitle) {
+        formTitle.innerText = "تعديل: " + (product.name || '');
+    }
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // 8. الطباعة والعودة للأعلى
@@ -2450,32 +2283,7 @@ function filterCustomers() {
 }
 // دالة لتحديث الكمية في واجهة العرض
 // دالة لتحديث الكمية مع مراعاة المخزن المتوفر
-function updateQty(productId, change) {
-    const qtyInput = document.getElementById(`qty-${productId}`);
-    
-    // البحث عن المنتج في القائمة لمعرفة الكمية المتوفرة (Stock)
-    const product = products.find(p => p.id === productId);
 
-    if (qtyInput && product) {
-        let currentQty = parseInt(qtyInput.value) || 1;
-        let newQty = currentQty + change;
-
-        // 1. منع العداد من النزول عن 1
-        if (change === -1 && newQty >= 1) {
-            qtyInput.value = newQty;
-        } 
-        
-        // 2. منع العداد من تجاوز الكمية الموجودة في المخزن
-        else if (change === 1) {
-            if (newQty <= product.stock) {
-                qtyInput.value = newQty;
-            } else {
-                // اختياري: تنبيه بسيط للزبون أنه وصل للحد الأقصى
-                alert(`نعتذر، لا يوجد سوى ${product.stock} قطع متوفرة من هذا المنتج.`);
-            }
-        }
-    }
-}
 function updateOffersBanner(productsList) {
     const bannerSection = document.getElementById('offers-banner');
     const slider = document.getElementById('banner-slider');
@@ -4708,6 +4516,380 @@ function openPriceChecker() {
         // في حال كانت كلمة المرور خاطئة ولم يضغط المستخدم على Cancel
         alert("❌ كلمة المرور غير صحيحة!");
     }
+}
+function toggleBoxLinkFields() {
+    const unitType = document.getElementById('product-unit-type')?.value || 'piece';
+    const isBox = unitType === 'box';
+    const linkDiv = document.getElementById('box-link-fields');
+    const qtyDiv = document.getElementById('box-qty-fields');
+    if (linkDiv) linkDiv.style.display = isBox ? 'block' : 'none';
+    if (qtyDiv) qtyDiv.style.display = isBox ? 'block' : 'none';
+}
+
+// إيجاد الصندوق المرتبط بمنتج الحبة
+function findLinkedBoxForPiece(pieceProduct) {
+    if (!pieceProduct || !Array.isArray(products)) return null;
+    return products.find(p =>
+        p.unitType === 'box' &&
+        (Number(p.stock) || 0) > 0 &&
+        (Number(p.piecesPerBox) || 0) > 0 &&
+        (
+            String(p.linkedPieceId || '').trim() === String(pieceProduct.id).trim() ||
+            (pieceProduct.barcode && String(p.linkedPieceId || '').trim() === String(pieceProduct.barcode).trim())
+        )
+    ) || null;
+}
+
+// حساب إجمالي الحبات المتاحة فعلياً (الحبات الحالية + حبات الصناديق المرتبطة)
+function getTotalAvailablePieces(pieceProduct) {
+    const ownStock = Math.max(0, Number(pieceProduct.stock) || 0);
+    const linkedBox = findLinkedBoxForPiece(pieceProduct);
+    if (!linkedBox) return ownStock;
+    return ownStock + ((Number(linkedBox.stock) || 0) * (Number(linkedBox.piecesPerBox) || 0));
+}
+
+// خصم الكمية من Firebase مع فتح الصندوق تلقائياً عند الحاجة
+async function consumeStockWithAutoBox(product, qtyNeeded) {
+    const docId = product.barcode ? String(product.barcode) : String(product.id);
+    const currentStock = Math.max(0, Number(product.stock) || 0);
+
+    // الحالة 1: المخزون المباشر كافٍ
+    if (currentStock >= qtyNeeded) {
+        const nextStock = currentStock - qtyNeeded;
+        await db.collection("products").doc(docId).update({
+            stock: nextStock,
+            isOutOfStock: nextStock <= 0
+        });
+        product.stock = nextStock;
+        product.isOutOfStock = nextStock <= 0;
+        return true;
+    }
+
+    // الحالة 2: فتح صندوق أو أكثر تلقائياً لتغطية النقص
+    const parentBox = findLinkedBoxForPiece(product);
+    const perBox = Number(parentBox?.piecesPerBox) || 0;
+    const boxStock = Number(parentBox?.stock) || 0;
+
+    if (parentBox && perBox > 0) {
+        const boxesNeeded = Math.ceil((qtyNeeded - currentStock) / perBox);
+        if (boxStock >= boxesNeeded) {
+            const boxDocId = parentBox.barcode ? String(parentBox.barcode) : String(parentBox.id);
+            const nextBoxStock = boxStock - boxesNeeded;
+            const nextPieceStock = currentStock + (boxesNeeded * perBox) - qtyNeeded;
+
+            const batch = db.batch();
+            batch.update(db.collection("products").doc(boxDocId), {
+                stock: nextBoxStock,
+                isOutOfStock: nextBoxStock <= 0
+            });
+            batch.update(db.collection("products").doc(docId), {
+                stock: nextPieceStock,
+                isOutOfStock: nextPieceStock <= 0
+            });
+            await batch.commit();
+
+            parentBox.stock = nextBoxStock;
+            parentBox.isOutOfStock = nextBoxStock <= 0;
+            product.stock = nextPieceStock;
+            product.isOutOfStock = nextPieceStock <= 0;
+            return true;
+        }
+    }
+
+    return false;
+}
+function findLinkedBoxForPiece(pieceProduct) {
+    if (!pieceProduct || !Array.isArray(products)) return null;
+    return products.find(p =>
+        p.unitType === 'box' &&
+        (Number(p.stock) || 0) > 0 &&
+        (Number(p.piecesPerBox) || 0) > 0 &&
+        (
+            String(p.linkedPieceId || '').trim() === String(pieceProduct.id).trim() ||
+            (pieceProduct.barcode && String(p.linkedPieceId || '').trim() === String(pieceProduct.barcode).trim())
+        )
+    ) || null;
+}
+
+function getTotalAvailablePieces(pieceProduct) {
+    const ownStock = Math.max(0, Number(pieceProduct.stock) || 0);
+    const linkedBox = findLinkedBoxForPiece(pieceProduct);
+    if (!linkedBox) return ownStock;
+    return ownStock + ((Number(linkedBox.stock) || 0) * (Number(linkedBox.piecesPerBox) || 0));
+}
+
+async function consumeStockWithAutoBox(product, qtyNeeded) {
+    const docId = product.barcode ? String(product.barcode) : String(product.id);
+    const currentStock = Math.max(0, Number(product.stock) || 0);
+
+    if (currentStock >= qtyNeeded) {
+        const nextStock = currentStock - qtyNeeded;
+        await db.collection("products").doc(docId).update({
+            stock: nextStock,
+            isOutOfStock: nextStock <= 0
+        });
+        product.stock = nextStock;
+        product.isOutOfStock = nextStock <= 0;
+        return true;
+    }
+
+    const parentBox = findLinkedBoxForPiece(product);
+    const perBox = Number(parentBox?.piecesPerBox) || 0;
+    const boxStock = Number(parentBox?.stock) || 0;
+
+    if (parentBox && perBox > 0) {
+        const boxesNeeded = Math.ceil((qtyNeeded - currentStock) / perBox);
+        if (boxStock >= boxesNeeded) {
+            const boxDocId = parentBox.barcode ? String(parentBox.barcode) : String(parentBox.id);
+            const nextBoxStock = boxStock - boxesNeeded;
+            const nextPieceStock = currentStock + (boxesNeeded * perBox) - qtyNeeded;
+
+            const batch = db.batch();
+            batch.update(db.collection("products").doc(boxDocId), {
+                stock: nextBoxStock,
+                isOutOfStock: nextBoxStock <= 0
+            });
+            batch.update(db.collection("products").doc(docId), {
+                stock: nextPieceStock,
+                isOutOfStock: nextPieceStock <= 0
+            });
+            await batch.commit();
+
+            parentBox.stock = nextBoxStock;
+            parentBox.isOutOfStock = nextBoxStock <= 0;
+            product.stock = nextPieceStock;
+            product.isOutOfStock = nextPieceStock <= 0;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+
+function displayProducts(productsList) {
+    const container = document.getElementById('products-container');
+    if (!container) return;
+    container.innerHTML = "";
+
+    const sortedProducts = [...productsList].sort((a, b) => {
+        const aIsImported = a.barcode ? 1 : 0;
+        const bIsImported = b.barcode ? 1 : 0;
+
+        if (bIsImported !== aIsImported) {
+            return bIsImported - aIsImported;
+        }
+
+        const aTime = a.createdAt ? (a.createdAt.seconds ? a.createdAt.seconds * 1000 : (typeof a.createdAt === 'number' ? a.createdAt : 0)) : 0;
+        const bTime = b.createdAt ? (b.createdAt.seconds ? b.createdAt.seconds * 1000 : (typeof b.createdAt === 'number' ? b.createdAt : 0)) : 0;
+        return bTime - aTime;
+    });
+
+    sortedProducts.forEach(product => {
+        const priceLBP = (parseFloat(product.price) || 0) * exchangeRate;
+
+        const now = Date.now();
+        const threeDays = 3 * 24 * 60 * 60 * 1000;
+
+        let productTime = null;
+        if (product.createdAt) {
+            if (product.createdAt.seconds) {
+                productTime = product.createdAt.seconds * 1000;
+            } else if (typeof product.createdAt === 'number' || product.createdAt instanceof Date) {
+                productTime = new Date(product.createdAt).getTime();
+            }
+        }
+
+        let isNew = false;
+        if (productTime) {
+            isNew = (now - productTime) < threeDays;
+        } else if (product.barcode) {
+            isNew = true;
+        }
+
+        const hasOffer = product.oldPrice && parseFloat(product.oldPrice) > parseFloat(product.price);
+        const rawStock = Number(product.stock);
+        const totalAvailable = typeof getTotalAvailablePieces === "function"
+            ? (Number(getTotalAvailablePieces(product)) || 0)
+            : (isNaN(rawStock) ? 0 : Math.max(0, rawStock));
+        const isEffectivelyOut = totalAvailable <= 0 || Boolean(product.isOutOfStock);
+
+        let badgeHTML = "";
+        let outOfStockClass = "";
+
+        if (isEffectivelyOut) {
+            badgeHTML = `<span class="product-badge badge-out">نفذ من المخزن</span>`;
+            outOfStockClass = "out-of-stock";
+        } else if (hasOffer) {
+            badgeHTML = `<span class="product-badge" style="background:#e74c3c; color:white;">عرض خاص</span>`;
+        } else if (isNew) {
+            badgeHTML = `<span class="product-badge badge-new">جديد</span>`;
+        }
+
+        let adminButtons = "";
+        if (isAdmin) {
+            adminButtons = `
+                <div class="admin-actions">
+                    <button class="edit-btn" onclick="editProduct('${product.id}')"><i class="fas fa-edit"></i> تعديل</button>
+                    <button class="delete-btn" onclick="deleteProduct('${product.id}')"><i class="fas fa-trash"></i> حذف</button>
+                </div>`;
+        }
+
+        let stockInfoHTML = "";
+        if (isAdmin) {
+            stockInfoHTML = `<p style="font-size: 0.7rem; color: ${totalAvailable < 10 ? 'red' : '#27ae60'}; margin: 5px 0;">
+                المتوفر: ${totalAvailable} قطعة (Admin view)
+            </p>`;
+        }
+
+        let quantityHTML = "";
+        if (!isEffectivelyOut) {
+            quantityHTML = `
+            <div class="quantity-control" style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px;">
+                <button onclick="updateQty('${product.id}', -1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">-</button>
+                <input type="number" id="qty-${product.id}" value="1" min="1" readonly style="width: 40px; text-align: center; border: 1px solid #ddd; border-radius: 5px; font-weight: bold; background: transparent;">
+                <button onclick="updateQty('${product.id}', 1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">+</button>
+            </div>`;
+        }
+
+        const card = document.createElement('div');
+        card.className = `product-card ${outOfStockClass}`;
+        card.innerHTML = `
+            ${badgeHTML} <img src="${product.image}" onerror="this.src='https://via.placeholder.com/150'">
+            ${adminButtons}
+            <h3>${product.name}</h3>
+            <div class="price-container">
+                <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">
+                    <p class="price-usd" style="margin:0;">$${parseFloat(product.price).toFixed(2)}</p>
+                    ${hasOffer ? `<p style="text-decoration: line-through; color: #e74c3c; font-size: 0.8rem; margin:0;">$${parseFloat(product.oldPrice).toFixed(2)}</p>` : ''}
+                </div>
+                <p class="price-lbp">${priceLBP.toLocaleString()} ل.ل</p>
+            </div>
+
+            ${stockInfoHTML} ${quantityHTML}
+
+            <button class="add-btn" onclick="addToCart('${product.id}')" ${isEffectivelyOut ? 'disabled style="background:#888"' : ''}>
+                <i class="fas fa-cart-plus"></i> ${isEffectivelyOut ? 'غير متوفر' : 'أضف للسلة'}
+            </button>
+        `;
+        container.appendChild(card);
+    });
+}
+
+function updateQty(productId, change) {
+    const qtyInput = document.getElementById(`qty-${productId}`);
+    const product = products.find(p => p.id === productId);
+
+    if (qtyInput && product) {
+        const maxAvailable = getTotalAvailablePieces(product);
+        let currentQty = parseInt(qtyInput.value, 10) || 1;
+        let newQty = currentQty + change;
+
+        if (change === -1 && newQty >= 1) {
+            qtyInput.value = newQty;
+        } else if (change === 1) {
+            if (newQty <= maxAvailable) {
+                qtyInput.value = newQty;
+            } else {
+                alert(`نعتذر، لا يوجد سوى ${maxAvailable} قطع متوفرة من هذا المنتج.`);
+            }
+        }
+    }
+}
+
+async function addToCart(productId) {
+    const qtyInput = document.getElementById(`qty-${productId}`);
+    const chosenQuantity = qtyInput ? parseInt(qtyInput.value, 10) || 1 : 1;
+
+    let product = products.find(p => String(p.id) === String(productId) || String(p.barcode) === String(productId));
+
+    if (!product) {
+        console.error("المنتج غير موجود في القائمة!");
+        return;
+    }
+
+    const realProductId = product.id;
+    const totalAvailable = getTotalAvailablePieces(product);
+
+    if (totalAvailable < chosenQuantity) {
+        alert(`عذراً، المتوفر في المخزن هو ${totalAvailable} فقط!`);
+        return;
+    }
+
+    if (!Array.isArray(cart)) cart = [];
+
+    const existingItem = cart.find(item =>
+        String(item.id) === String(realProductId) ||
+        (item.barcode && product.barcode && String(item.barcode) === String(product.barcode))
+    );
+
+    if (existingItem) {
+        if (existingItem.quantity !== undefined) existingItem.quantity += chosenQuantity;
+        if (existingItem.qty !== undefined) existingItem.qty += chosenQuantity;
+        if (existingItem.quantity === undefined) existingItem.quantity = (existingItem.qty || 1) + chosenQuantity;
+    } else {
+        cart.push({ ...product, quantity: chosenQuantity, qty: chosenQuantity });
+    }
+
+    updateCartCount();
+    saveCartToStorage();
+    renderCartItems();
+    checkCartMilestone();
+
+    const icon = document.querySelector('.cart-info');
+    if (icon) {
+        icon.classList.add('shake-animation');
+        setTimeout(() => icon.classList.remove('shake-animation'), 300);
+    }
+
+    if (qtyInput) qtyInput.value = 1;
+
+    try {
+        const deducted = await consumeStockWithAutoBox(product, chosenQuantity);
+        if (!deducted) {
+            alert("تعذر خصم الكمية من المخزن.");
+        }
+    } catch (error) {
+        console.error("خطأ في تحديث المخزن:", error);
+    }
+
+    updateRewardProgress();
+}
+async function deductStock(itemBarcode, soldQty) {
+    // 1. جلب بيانات الحبة المباعة من قاعدة البيانات
+    let pieceItem = await getProductByBarcode(itemBarcode);
+    let currentStock = Number(pieceItem.stock) || 0;
+    
+    // طرح الكمية المباعة
+    currentStock -= soldQty;
+
+    // 2. التحقق إذا نفدت الحبات (أصبح الرصيد سالباً أو صفراً وتحتاج فك علبة)
+    if (currentStock < 0) {
+        // البحث عن الصندوق المرتبط بهذه الحبة
+        let boxItem = await findLinkedBox(itemBarcode); 
+
+        if (boxItem && Number(boxItem.stock) > 0) {
+            let unitsPerBox = Number(boxItem.unitsPerBox) || 24;
+            
+            // حساب كم علبة نحتاج لفتحها لتغطية العجز
+            let boxesToOpen = Math.ceil(Math.abs(currentStock) / unitsPerBox);
+            
+            // التأكد من توفر عدد العلب المطلوب في المخزن
+            if (Number(boxItem.stock) >= boxesToOpen) {
+                // خصم العلبة من مخزن العلب
+                boxItem.stock = Number(boxItem.stock) - boxesToOpen;
+                // إضافة حبات العلبة المفتوحة إلى رصيد الحبات
+                currentStock += (boxesToOpen * unitsPerBox);
+                
+                // تحديث رصيد العلبة في Firebase
+                await updateProductStock(boxItem.id, boxItem.stock);
+            }
+        }
+    }
+
+    // 3. تحديث رصيد الحبة النهائي في Firebase
+    await updateProductStock(pieceItem.id, currentStock);
 }
 // أضف هذا السطر في نهاية دالة checkMyPoints مثلاً
 document.getElementById('points-result').scrollIntoView({ behavior: 'smooth', block: 'center' });

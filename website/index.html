@@ -695,7 +695,30 @@ document.addEventListener("DOMContentLoaded", function() {
 
     <input type="text" id="new-barcode" placeholder="أدخل رقم الباركود الخاص بالمنتج">
     <input type="number" id="new-stock" placeholder="الكمية الإجمالية الحالية في المخزن" oninput="recalculateStockMetrics();">
+    <!-- 🔗 ربط الصندوق بالحبة -->
+<div style="background: #fff8e1; padding: 12px; border-radius: 10px; border-right: 4px solid #f39c12; margin: 12px 0;">
+    <h4 style="margin: 0 0 10px 0; color: #b7791f;">📦 إعدادات الصندوق والحبة (Stock Link)</h4>
+    
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
+        <div>
+            <label style="font-size: 0.75rem; font-weight: bold; display: block; margin-bottom: 4px;">نوع الصنف</label>
+            <select id="product-unit-type" onchange="toggleBoxLinkFields()" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ddd;">
+                <option value="piece">حبة / قطعة (Piece)</option>
+                <option value="box">صندوق / كرتونة (Box)</option>
+            </select>
+        </div>
 
+        <div id="box-link-fields" style="display: none;">
+            <label style="font-size: 0.75rem; font-weight: bold; display: block; margin-bottom: 4px;">باركود أو ID منتج الحبة</label>
+            <input type="text" id="linked-piece-id" placeholder="مثال: 6221001234567" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ddd;">
+        </div>
+
+        <div id="box-qty-fields" style="display: none;">
+            <label style="font-size: 0.75rem; font-weight: bold; display: block; margin-bottom: 4px;">عدد الحبات في الصندوق</label>
+            <input type="number" id="pieces-per-box" min="1" placeholder="مثال: 24" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ddd;">
+        </div>
+    </div>
+</div>
     <!-- 📦 ميزة توريد الشحنات الجديدة وحساب الأرباح الناتجة -->
     <!-- 📦 بطاقة توريد وحركة المخزون الشاملة -->
 <div style="background: #eef2f7; padding: 15px; border-radius: 10px; border-right: 5px solid #2980b9; margin: 15px 0;">

@@ -2505,43 +2505,58 @@
     }
 
     function applyLocalStockAdjustment(items) {
-        if (!Array.isArray(products)) return;
-        let changed = false;
+    if (!Array.isArray(products)) return;
+    let changed = false;
 
-        items.forEach(item => {
-            if (item.isManual) return;
-            const targetId = normalizeBarcodeValue(item.barcode || item.id || '');
-            const qty = Number(item.qty) || 1;
-            if (!targetId) return;
+    items.forEach(item => {
+        if (item.isManual) return;
+        const targetId = normalizeBarcodeValue(item.barcode || item.id || '');
+        const qty = Math.max(0, Number(item.qty) || 1);
+        if (!targetId || qty <= 0) return;
 
-            const prod = products.find(p =>
-                normalizeBarcodeValue(p.id) === targetId ||
-                normalizeBarcodeValue(p.barcode) === targetId
-            );
-            if (prod && prod.stock !== undefined) {
-                let currentStock = Number(prod.stock) || 0;
-                if (currentStock < qty && prod.unitType !== 'box') {
-                    const linkedBox = findLinkedBoxForPiece(prod);
-                    const perBox = Number(linkedBox?.piecesPerBox) || 0;
-                    const boxStock = Number(linkedBox?.stock) || 0;
-                    if (linkedBox && perBox > 0 && boxStock > 0) {
-                        const boxesNeeded = Math.min(boxStock, Math.ceil((qty - currentStock) / perBox));
-                        linkedBox.stock = Math.max(0, boxStock - boxesNeeded);
-                        linkedBox.isOutOfStock = linkedBox.stock <= 0;
-                        currentStock += boxesNeeded * perBox;
-                    }
+        const prod = products.find(p =>
+            normalizeBarcodeValue(p.id) === targetId ||
+            normalizeBarcodeValue(p.barcode) === targetId
+        );
+        if (!prod || prod.stock === undefined) return;
+
+        const currentStock = Math.max(0, Number(prod.stock) || 0);
+        const remainingAfterPiece = currentStock - qty;
+
+        if (remainingAfterPiece <= 0) {
+            let nextPieceStock = 0;
+
+            if (prod.unitType !== 'box') {
+                const linkedBox = findLinkedBoxForPiece(prod);
+                if (linkedBox) {
+                    const shortfall = Math.abs(remainingAfterPiece);
+                    const perBox = Math.max(1, Number(linkedBox.piecesPerBox) || 1);
+                    const currentBoxStock = Math.max(0, Number(linkedBox.stock) || 0);
+                    const neededBoxes = shortfall > 0 ? Math.ceil(shortfall / perBox) : 1;
+                    const boxesToDeduct = Math.min(currentBoxStock, neededBoxes);
+                    const nextBoxStock = currentBoxStock - boxesToDeduct;
+
+                    nextPieceStock = Math.max(0, currentStock + (boxesToDeduct * perBox) - qty);
+                    linkedBox.stock = nextBoxStock;
+                    linkedBox.isOutOfStock = nextBoxStock <= 0;
                 }
-                prod.stock = Math.max(0, currentStock - qty);
-                prod.isOutOfStock = prod.stock <= 0;
-                prod.soldCount = (Number(prod.soldCount) || 0) + qty;
-                changed = true;
             }
-        });
 
-        if (changed) {
-            localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+            prod.stock = nextPieceStock;
+            prod.isOutOfStock = nextPieceStock <= 0;
+        } else {
+            prod.stock = remainingAfterPiece;
+            prod.isOutOfStock = false;
         }
+
+        prod.soldCount = (Number(prod.soldCount) || 0) + qty;
+        changed = true;
+    });
+
+    if (changed) {
+        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
     }
+}
 
     function updateConnectionAndQueueUI() {
         const isOnline = navigator.onLine;
@@ -2566,119 +2581,153 @@
         }
     }
 
-    async function commitSingleQueuedRecord(record) {
-        const { invoicePayload, invoiceData, customerPhoneVal, pointsToSave } = record;
-        const batch = db.batch();
-        const saleRef = db.collection("sales").doc();
+   async function commitSingleQueuedRecord(record) {
+    const { invoicePayload, invoiceData, customerPhoneVal, pointsToSave } = record;
+    const batch = db.batch();
+    const saleRef = db.collection("sales").doc();
 
-        batch.set(saleRef, {
-            ...invoicePayload,
-            time: firebase.firestore.FieldValue.serverTimestamp()
-        });
+    batch.set(saleRef, {
+        ...invoicePayload,
+        time: firebase.firestore.FieldValue.serverTimestamp()
+    });
 
-        for (const item of (invoicePayload.items || [])) {
-            if (item.isManual) continue;
-            const targetDocId = String(item.barcode || item.id || '').trim();
-            const qtySold = Number(item.qty) || 1;
-            if (!targetDocId) continue;
+    for (const item of (invoicePayload.items || [])) {
+        if (item.isManual) continue;
+        const targetDocId = String(item.barcode || item.id || '').trim();
+        const qtySold = Math.max(0, Number(item.qty) || 1);
+        if (!targetDocId || qtySold <= 0) continue;
 
-            const ref = db.collection("products").doc(targetDocId);
-            const doc = await ref.get();
+        const ref = db.collection("products").doc(targetDocId);
+        const doc = await ref.get();
 
-            if (doc.exists) {
-                const pData = doc.data() || {};
-                const currentStock = Number(pData.stock) || 0;
-                const currentSold = Number(pData.soldCount) || 0;
+        if (doc.exists) {
+            const pData = doc.data() || {};
+            const currentStock = Math.max(0, Number(pData.stock) || 0);
+            const currentSold = Number(pData.soldCount) || 0;
+            const remainingAfterPiece = currentStock - qtySold;
 
-                if (currentStock < qtySold && pData.unitType !== 'box') {
+            if (remainingAfterPiece <= 0) {
+                let nextPieceStock = 0;
+
+                if (pData.unitType !== 'box') {
                     const localPiece = products.find(p =>
                         String(p.id) === String(doc.id) ||
                         normalizeBarcodeValue(p.barcode) === normalizeBarcodeValue(pData.barcode || doc.id)
                     ) || { id: doc.id, ...pData };
-                    const linkedBox = findLinkedBoxForPiece(localPiece);
-                    const perBox = Number(linkedBox?.piecesPerBox) || 0;
-                    const boxStock = Number(linkedBox?.stock) || 0;
 
-                    if (linkedBox && perBox > 0 && boxStock > 0) {
-                        const boxesNeeded = Math.ceil((qtySold - currentStock) / perBox);
-                        if (boxStock >= boxesNeeded) {
-                            const boxDocId = String(linkedBox.barcode || linkedBox.id || '').trim();
-                            const nextBoxStock = boxStock - boxesNeeded;
-                            const nextPieceStock = currentStock + (boxesNeeded * perBox) - qtySold;
+                    // includeEmpty=true لأن المخزون المحلي قد خُصم قبل الحفظ.
+                    const linkedBox = findLinkedBoxForPiece(localPiece, true);
 
-                            if (boxDocId) {
-                                batch.update(db.collection("products").doc(boxDocId), {
-                                    stock: nextBoxStock,
-                                    isOutOfStock: nextBoxStock <= 0
-                                });
+                    if (linkedBox) {
+                        const shortfall = Math.max(0, qtySold - currentStock);
+                        const perBox = Math.max(1, Number(linkedBox.piecesPerBox) || 1);
+                        const neededBoxes = shortfall > 0 ? Math.ceil(shortfall / perBox) : 1;
+
+                        let boxDocSnap = null;
+                        const candidates = [
+                            String(linkedBox.id || '').trim(),
+                            String(linkedBox.barcode || '').trim(),
+                            normalizeBarcodeValue(linkedBox.barcode || '')
+                        ].filter(Boolean);
+
+                        for (const candidateId of [...new Set(candidates)]) {
+                            const snap = await db.collection("products").doc(candidateId).get();
+                            if (snap.exists) {
+                                boxDocSnap = snap;
+                                break;
                             }
-                            batch.update(ref, {
-                                stock: nextPieceStock,
-                                isOutOfStock: nextPieceStock <= 0,
-                                soldCount: currentSold + qtySold
+                        }
+
+                        if (!boxDocSnap && linkedBox.barcode) {
+                            const querySnap = await db.collection("products")
+                                .where("barcode", "==", String(linkedBox.barcode).trim())
+                                .limit(5)
+                                .get();
+                            const matched = querySnap.docs.find(d => d.id !== String(linkedBox.id || ''));
+                            if (matched) boxDocSnap = matched;
+                        }
+
+                        if (boxDocSnap) {
+                            const bData = boxDocSnap.data() || {};
+                            const currentBoxStock = Math.max(0, Number(bData.stock) || 0);
+                            const boxesToDeduct = Math.min(currentBoxStock, neededBoxes);
+                            const nextBoxStock = currentBoxStock - boxesToDeduct;
+
+                            nextPieceStock = Math.max(
+                                0,
+                                currentStock + (boxesToDeduct * perBox) - qtySold
+                            );
+
+                            batch.update(boxDocSnap.ref, {
+                                stock: nextBoxStock,
+                                isOutOfStock: nextBoxStock <= 0
                             });
-                            continue;
                         }
                     }
                 }
 
-                const nextStock = currentStock - qtySold;
                 batch.update(ref, {
-                    stock: nextStock,
-                    isOutOfStock: nextStock <= 0,
+                    stock: nextPieceStock,
+                    isOutOfStock: nextPieceStock <= 0,
                     soldCount: currentSold + qtySold
                 });
             } else {
-                const nextStock = -qtySold;
-                batch.set(ref, {
-                    name: item.name || "منتج جديد غير معرف",
-                    barcode: targetDocId,
-                    price: item.price || 0,
-                    stock: nextStock,
-                    isOutOfStock: true,
-                    soldCount: qtySold,
-                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true });
+                batch.update(ref, {
+                    stock: remainingAfterPiece,
+                    isOutOfStock: false,
+                    soldCount: currentSold + qtySold
+                });
             }
-        }
-
-        if (customerPhoneVal && (pointsToSave > 0 || invoicePayload.wholesaleCustomer)) {
-            const customerRef = db.collection("users").doc(customerPhoneVal);
-            const updatedPurchasedProducts = {};
-            (invoicePayload.items || []).forEach(item => {
-                const itemKey = item.barcode || item.id || item.name;
-                if (itemKey) {
-                    updatedPurchasedProducts[`purchasedProducts.${itemKey}`] = {
-                        name: item.name || '',
-                        lastPriceUSD: item.price || 0
-                    };
-                }
-            });
-
-            const userPayload = {
-                lastPurchase: firebase.firestore.FieldValue.serverTimestamp(),
-                ...updatedPurchasedProducts
-            };
-            if (pointsToSave > 0) {
-                userPayload.totalPoints = firebase.firestore.FieldValue.increment(pointsToSave);
-                userPayload.points = firebase.firestore.FieldValue.increment(pointsToSave);
-            }
-            if (invoicePayload.wholesaleCustomer) {
-                userPayload.accountType = 'wholesale';
-                userPayload.wholesaleName = invoicePayload.wholesaleCustomer.name;
-            }
-            batch.set(customerRef, userPayload, { merge: true });
-        }
-
-        await batch.commit();
-
-        if (invoiceData) {
-            await db.collection("invoices").add({
-                ...invoiceData,
-                invoice_date: firebase.firestore.FieldValue.serverTimestamp()
-            });
+        } else {
+            batch.set(ref, {
+                name: item.name || "منتج جديد غير معرف",
+                barcode: targetDocId,
+                price: item.price || 0,
+                stock: 0,
+                isOutOfStock: true,
+                soldCount: qtySold,
+                timestamp: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true });
         }
     }
+
+    if (customerPhoneVal && (pointsToSave > 0 || invoicePayload.wholesaleCustomer)) {
+        const customerRef = db.collection("users").doc(customerPhoneVal);
+        const updatedPurchasedProducts = {};
+        (invoicePayload.items || []).forEach(item => {
+            const itemKey = item.barcode || item.id || item.name;
+            if (itemKey) {
+                updatedPurchasedProducts[`purchasedProducts.${itemKey}`] = {
+                    name: item.name || '',
+                    lastPriceUSD: item.price || 0
+                };
+            }
+        });
+
+        const userPayload = {
+            lastPurchase: firebase.firestore.FieldValue.serverTimestamp(),
+            ...updatedPurchasedProducts
+        };
+        if (pointsToSave > 0) {
+            userPayload.totalPoints = firebase.firestore.FieldValue.increment(pointsToSave);
+            userPayload.points = firebase.firestore.FieldValue.increment(pointsToSave);
+        }
+        if (invoicePayload.wholesaleCustomer) {
+            userPayload.accountType = 'wholesale';
+            userPayload.wholesaleName = invoicePayload.wholesaleCustomer.name;
+        }
+        batch.set(customerRef, userPayload, { merge: true });
+    }
+
+    await batch.commit();
+
+    if (invoiceData) {
+        await db.collection("invoices").add({
+            ...invoiceData,
+            invoice_date: firebase.firestore.FieldValue.serverTimestamp()
+        });
+    }
+}
 
     async function refreshProductsFromCloud() {
         if (!navigator.onLine) return;
@@ -3177,7 +3226,7 @@
         );
     }
 
-    function findLinkedBoxForPiece(pieceProduct) {
+    function findLinkedBoxForPiece(pieceProduct, includeEmpty = false) {
         if (!pieceProduct || !Array.isArray(products)) return null;
         if (pieceProduct.unitType === 'box') return null;
 
@@ -3189,7 +3238,8 @@
             if (p.unitType !== 'box') return false;
             const boxStock = Number(p.stock) || 0;
             const perBox = Number(p.piecesPerBox) || 0;
-            if (boxStock <= 0 || perBox <= 0) return false;
+            // في حفظ الفاتورة نحتاج العثور على العلبة حتى لو خُصمت محلياً مسبقاً.
+            if ((!includeEmpty && boxStock <= 0) || perBox <= 0) return false;
 
             const linkVal = String(p.linkedPieceId || '').trim();
             const linkBarcode = normalizeBarcodeValue(linkVal).replace(/\s+/g, '');
@@ -4596,6 +4646,145 @@ function verifyReportsArchivePin() {
     focusBarcodeInput();
     return false;
 }   
+// ============================================================
+// 🚀 طبقة تسريع الأداء والأوفلاين (بدون حذف أي كود سابق)
+// ============================================================
+(() => {
+    // 1. بناء فهرس بحث فوري O(1) للباركود والصناديق المرتبطة
+    let barcodeIndexMap = new Map();
+    let linkedBoxIndexMap = new Map();
+    let lastIndexedCount = -1;
+
+    function rebuildFastProductIndex() {
+        if (!Array.isArray(products)) return;
+        if (products.length === lastIndexedCount && barcodeIndexMap.size > 0) return;
+
+        barcodeIndexMap.clear();
+        linkedBoxIndexMap.clear();
+
+        for (let i = 0; i < products.length; i++) {
+            const p = products[i];
+            const cleanCode = normalizeBarcodeValue(p.barcode || '').replace(/\s+/g, '').toLowerCase();
+            if (cleanCode) {
+                barcodeIndexMap.set(cleanCode, p);
+                const noZero = cleanCode.replace(/^0+/, '');
+                if (noZero && !barcodeIndexMap.has(noZero)) {
+                    barcodeIndexMap.set(noZero, p);
+                }
+            }
+
+            if (p.unitType === 'box' && (Number(p.piecesPerBox) || 0) > 0) {
+                const linkRaw = String(p.linkedPieceId || '').trim();
+                const linkClean = normalizeBarcodeValue(linkRaw).replace(/\s+/g, '').toLowerCase();
+                if (linkRaw) linkedBoxIndexMap.set(linkRaw, p);
+                if (linkClean) {
+                    linkedBoxIndexMap.set(linkClean, p);
+                    const linkNoZero = linkClean.replace(/^0+/, '');
+                    if (linkNoZero) linkedBoxIndexMap.set(linkNoZero, p);
+                }
+            }
+        }
+        lastIndexedCount = products.length;
+    }
+
+    // استبدال البحث الخطي بالبحث الفوري من الفهرس مع الحفاظ على التوافق الكامل
+    const originalFindMatchingProduct = findMatchingProduct;
+    findMatchingProduct = function(rawQuery) {
+        rebuildFastProductIndex();
+        const clean = normalizeBarcodeValue(rawQuery);
+        if (!clean) return null;
+
+        const compact = clean.replace(/\s+/g, '').toLowerCase();
+        if (barcodeIndexMap.has(compact)) {
+            return barcodeIndexMap.get(compact);
+        }
+        const noZero = compact.replace(/^0+/, '');
+        if (noZero && barcodeIndexMap.has(noZero)) {
+            return barcodeIndexMap.get(noZero);
+        }
+        return originalFindMatchingProduct(rawQuery);
+    };
+
+    const originalFindLinkedBox = findLinkedBoxForPiece;
+    findLinkedBoxForPiece = function(pieceProduct, includeEmpty = false) {
+        if (!pieceProduct || pieceProduct.unitType === 'box') return null;
+        rebuildFastProductIndex();
+
+        const pId = String(pieceProduct.id || '').trim();
+        const pCode = normalizeBarcodeValue(pieceProduct.barcode || '').replace(/\s+/g, '').toLowerCase();
+        const pNoZero = pCode.replace(/^0+/, '');
+
+        const candidate =
+            (pId && linkedBoxIndexMap.get(pId)) ||
+            (pCode && linkedBoxIndexMap.get(pCode)) ||
+            (pNoZero && linkedBoxIndexMap.get(pNoZero)) ||
+            originalFindLinkedBox(pieceProduct, includeEmpty);
+
+        if (!candidate) return null;
+        if (!includeEmpty && (Number(candidate.stock) || 0) <= 0) return null;
+        return candidate;
+    };
+
+    // 2. تقليل مهلة التعرف التلقائي لقارئ الباركود من 800ms إلى 180ms
+    const fastBarcodeInput = document.getElementById('barcode-input');
+    if (fastBarcodeInput) {
+        let ultraFastTimer = null;
+        fastBarcodeInput.addEventListener('input', () => {
+            clearTimeout(ultraFastTimer);
+            const val = normalizeBarcodeValue(fastBarcodeInput.value);
+            if (val.length < 4) return;
+
+            ultraFastTimer = setTimeout(() => {
+                const current = normalizeBarcodeValue(fastBarcodeInput.value);
+                if (!current) return;
+                rebuildFastProductIndex();
+                const compact = current.replace(/\s+/g, '').toLowerCase();
+                const hit = barcodeIndexMap.get(compact) || barcodeIndexMap.get(compact.replace(/^0+/, ''));
+                if (hit && isExactBarcodeMatch(current, hit)) {
+                    addProduct(hit.barcode || hit.name);
+                    fastBarcodeInput.value = '';
+                    focusBarcodeInput();
+                }
+            }, 180);
+        });
+    }
+
+    // 3. تجميع الكتابة في localStorage (Debounced Storage) لمنع تجميد الواجهة
+    let saveCartTimer = null;
+    const originalSaveLocalCart = saveLocalEmployeeCart;
+    saveLocalEmployeeCart = function(empName = currentEmployee) {
+        clearTimeout(saveCartTimer);
+        saveCartTimer = setTimeout(() => {
+            originalSaveLocalCart(empName);
+        }, 250);
+    };
+
+    // 4. منع انتظار الشبكة عند ضعف الاتصال أو انقطاعه (Fast Offline Bypass)
+    const originalRefreshLoyalty = refreshCustomerLoyaltyPreview;
+    refreshCustomerLoyaltyPreview = async function() {
+        if (!navigator.onLine) {
+            const earned = parseInt(document.getElementById('points-earned')?.innerText || '0', 10) || 0;
+            updateLoyaltySummaryUI(earned);
+            return;
+        }
+        return originalRefreshLoyalty();
+    };
+
+    // 5. تسريع حفظ الفاتورة أوفلاين: الطباعة وتفريغ السلة فوراً قبل انتظار السحابة
+    const originalFinalizeSave = finalizeInvoiceSave;
+    finalizeInvoiceSave = async function(shouldPrint = false) {
+        if (!navigator.onLine) {
+            // في وضع الأوفلاين الصريح ينفذ الحفظ المحلي فوراً دون أي انتظار للشبكة
+            return originalFinalizeSave(shouldPrint);
+        }
+        // عند وجود شبكة بطيئة: نضع سقفاً زمنياً 1.5 ثانية للرفع الفوري حتى لا يتأخر الكاشير
+        const timeoutRace = new Promise(resolve => setTimeout(() => resolve('timeout'), 1500));
+        await Promise.race([originalFinalizeSave(shouldPrint), timeoutRace]);
+    };
+
+    // بناء الفهرس المبدئي فور تحميل الصفحة
+    rebuildFastProductIndex();
+})();
 </script>
 </body>
 </html>

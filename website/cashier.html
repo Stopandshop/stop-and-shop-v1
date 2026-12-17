@@ -1243,9 +1243,27 @@
     const WHOLESALE_COLLECTION = 'wholesale_customers';
     const SHIFT_LOG_KEY = 'stopshop_shift_log_v1';
     const HELD_INVOICES_KEY = 'stopshop_held_invoices_v1';
+    const POS_DEVICE_ID_KEY = 'stopshop_pos_device_id_v1';
+    const POS_DEVICE_ID = (() => {
+        let id = localStorage.getItem(POS_DEVICE_ID_KEY);
+        if (!id) {
+            id = 'POS-' + (window.crypto && crypto.randomUUID
+                ? crypto.randomUUID()
+                : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
+            localStorage.setItem(POS_DEVICE_ID_KEY, id);
+        }
+        return id;
+    })();
 
     let products = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY) || '[]');
+    // فهارس ذاكرية لتسريع قراءة الباركود والمنتج المرتبط دون المرور على آلاف الأصناف كل مرة.
+    let productBarcodeIndex = new Map();
+    let productBarcodeLooseIndex = new Map();
+    let productIdIndex = new Map();
+    let productExactNameIndex = new Map();
+    let linkedBoxIndex = new Map();
     let cart = [];
+    rebuildProductIndexes();
     let heldInvoices = JSON.parse(localStorage.getItem(HELD_INVOICES_KEY) || '[]');
     let lastPaymentMeta = null;
     let wholesaleCustomer = null;
@@ -2500,7 +2518,13 @@
     }
 
     function setOfflineQueue(queue) {
-        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+        try {
+            localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+        } catch (error) {
+            console.error('تعذر حفظ طابور الفواتير محلياً:', error);
+            showToast('مساحة التخزين المحلية ممتلئة. لا تغلق الكاشير واتصل بالإنترنت.', 'error');
+            throw error;
+        }
         updateConnectionAndQueueUI();
     }
 
@@ -2554,6 +2578,7 @@
     });
 
     if (changed) {
+        rebuildProductIndexes();
         localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
     }
 }
@@ -2583,150 +2608,181 @@
 
    async function commitSingleQueuedRecord(record) {
     const { invoicePayload, invoiceData, customerPhoneVal, pointsToSave } = record;
-    const batch = db.batch();
-    const saleRef = db.collection("sales").doc();
+    const recordId = String(record.id || invoicePayload?.invoiceNumber || '').trim();
+    if (!recordId) throw new Error('Missing stable invoice id');
 
-    batch.set(saleRef, {
-        ...invoicePayload,
-        time: firebase.firestore.FieldValue.serverTimestamp()
-    });
-
+    const saleRef = db.collection('sales').doc(recordId);
+    const invoiceRef = db.collection('invoices').doc(recordId);
+    const itemsByProduct = new Map();
     for (const item of (invoicePayload.items || [])) {
         if (item.isManual) continue;
         const targetDocId = String(item.barcode || item.id || '').trim();
-        const qtySold = Math.max(0, Number(item.qty) || 1);
-        if (!targetDocId || qtySold <= 0) continue;
+        const qty = Math.max(0, Number(item.qty) || 1);
+        if (!targetDocId || qty <= 0) continue;
+        const prior = itemsByProduct.get(targetDocId);
+        if (prior) prior.qty += qty;
+        else itemsByProduct.set(targetDocId, { ...item, targetDocId, qty });
+    }
 
-        const ref = db.collection("products").doc(targetDocId);
-        const doc = await ref.get();
+    await db.runTransaction(async transaction => {
+        // الفاتورة هي مفتاح منع التكرار: إعادة المحاولة لا تعيد خصم المخزون.
+        const existingSale = await transaction.get(saleRef);
+        if (existingSale.exists) return;
 
-        if (doc.exists) {
-            const pData = doc.data() || {};
-            const currentStock = Math.max(0, Number(pData.stock) || 0);
-            const currentSold = Number(pData.soldCount) || 0;
-            const remainingAfterPiece = currentStock - qtySold;
+        const productEntries = Array.from(itemsByProduct.values());
+        const productRefs = productEntries.map(item => db.collection('products').doc(item.targetDocId));
+        const productSnaps = await Promise.all(productRefs.map(ref => transaction.get(ref)));
 
-            if (remainingAfterPiece <= 0) {
-                let nextPieceStock = 0;
+        const boxPlans = [];
+        for (let i = 0; i < productEntries.length; i++) {
+            const item = productEntries[i];
+            const snap = productSnaps[i];
+            if (!snap.exists) continue;
+            const data = snap.data() || {};
+            if (data.unitType === 'box') continue;
+            const localPiece = products.find(p => String(p.id) === String(snap.id) ||
+                normalizeBarcodeValue(p.barcode) === normalizeBarcodeValue(data.barcode || snap.id)) ||
+                { id: snap.id, ...data };
+            const linkedBox = findLinkedBoxForPiece(localPiece, true);
+            if (!linkedBox) continue;
+            const boxDocId = String(linkedBox.id || linkedBox.barcode || '').trim();
+            if (!boxDocId || boxDocId === snap.id) continue;
+            boxPlans.push({ itemIndex: i, boxDocId, perBox: Math.max(1, Number(linkedBox.piecesPerBox) || 1) });
+        }
 
-                if (pData.unitType !== 'box') {
-                    const localPiece = products.find(p =>
-                        String(p.id) === String(doc.id) ||
-                        normalizeBarcodeValue(p.barcode) === normalizeBarcodeValue(pData.barcode || doc.id)
-                    ) || { id: doc.id, ...pData };
+        const uniqueBoxIds = [...new Set(boxPlans.map(x => x.boxDocId))];
+        const boxRefs = uniqueBoxIds.map(id => db.collection('products').doc(id));
+        const boxSnaps = await Promise.all(boxRefs.map(ref => transaction.get(ref)));
+        const boxSnapById = new Map(uniqueBoxIds.map((id, i) => [id, boxSnaps[i]]));
 
-                    // includeEmpty=true لأن المخزون المحلي قد خُصم قبل الحفظ.
-                    const linkedBox = findLinkedBoxForPiece(localPiece, true);
+        // كل القراءات تسبق الكتابات داخل Firestore Transaction.
+        transaction.set(saleRef, {
+            ...invoicePayload,
+            invoiceNumber: recordId,
+            posDeviceId: POS_DEVICE_ID,
+            time: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        const inventoryConflicts = [];
+        if (invoiceData) {
+            transaction.set(invoiceRef, {
+                ...invoiceData,
+                invoice_number: recordId,
+                posDeviceId: POS_DEVICE_ID,
+                invoice_date: firebase.firestore.FieldValue.serverTimestamp()
+            });
+        }
 
-                    if (linkedBox) {
-                        const shortfall = Math.max(0, qtySold - currentStock);
-                        const perBox = Math.max(1, Number(linkedBox.piecesPerBox) || 1);
-                        const neededBoxes = shortfall > 0 ? Math.ceil(shortfall / perBox) : 1;
+        for (let i = 0; i < productEntries.length; i++) {
+            const item = productEntries[i];
+            const snap = productSnaps[i];
+            const ref = productRefs[i];
+            if (!snap.exists) {
+                transaction.set(ref, {
+                    name: item.name || 'منتج جديد غير معرف',
+                    barcode: item.targetDocId,
+                    price: item.price || 0,
+                    stock: 0,
+                    isOutOfStock: true,
+                    soldCount: item.qty,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true });
+                continue;
+            }
 
-                        let boxDocSnap = null;
-                        const candidates = [
-                            String(linkedBox.id || '').trim(),
-                            String(linkedBox.barcode || '').trim(),
-                            normalizeBarcodeValue(linkedBox.barcode || '')
-                        ].filter(Boolean);
+            const data = snap.data() || {};
+            const currentStock = Math.max(0, Number(data.stock) || 0);
+            const remaining = currentStock - item.qty;
+            let nextPieceStock = Math.max(0, remaining);
+            let boxUpdate = null;
+            let availableAtSync = currentStock;
 
-                        for (const candidateId of [...new Set(candidates)]) {
-                            const snap = await db.collection("products").doc(candidateId).get();
-                            if (snap.exists) {
-                                boxDocSnap = snap;
-                                break;
-                            }
-                        }
-
-                        if (!boxDocSnap && linkedBox.barcode) {
-                            const querySnap = await db.collection("products")
-                                .where("barcode", "==", String(linkedBox.barcode).trim())
-                                .limit(5)
-                                .get();
-                            const matched = querySnap.docs.find(d => d.id !== String(linkedBox.id || ''));
-                            if (matched) boxDocSnap = matched;
-                        }
-
-                        if (boxDocSnap) {
-                            const bData = boxDocSnap.data() || {};
-                            const currentBoxStock = Math.max(0, Number(bData.stock) || 0);
-                            const boxesToDeduct = Math.min(currentBoxStock, neededBoxes);
-                            const nextBoxStock = currentBoxStock - boxesToDeduct;
-
-                            nextPieceStock = Math.max(
-                                0,
-                                currentStock + (boxesToDeduct * perBox) - qtySold
-                            );
-
-                            batch.update(boxDocSnap.ref, {
-                                stock: nextBoxStock,
-                                isOutOfStock: nextBoxStock <= 0
-                            });
+            if (data.unitType !== 'box') {
+                const plan = boxPlans.find(x => x.itemIndex === i);
+                if (plan) {
+                    const boxSnap = boxSnapById.get(plan.boxDocId);
+                    if (boxSnap && boxSnap.exists) {
+                        const boxData = boxSnap.data() || {};
+                        const currentBoxStock = Math.max(0, Number(boxData.stock) || 0);
+                        availableAtSync += currentBoxStock * plan.perBox;
+                        if (remaining <= 0) {
+                            const shortfall = Math.max(0, item.qty - currentStock);
+                            const boxesNeeded = shortfall > 0 ? Math.ceil(shortfall / plan.perBox) : 1;
+                            const boxesDeducted = Math.min(currentBoxStock, boxesNeeded);
+                            const nextBoxStock = currentBoxStock - boxesDeducted;
+                            nextPieceStock = Math.max(0, currentStock + boxesDeducted * plan.perBox - item.qty);
+                            boxUpdate = { ref: boxSnap.ref, stock: nextBoxStock };
                         }
                     }
                 }
-
-                batch.update(ref, {
-                    stock: nextPieceStock,
-                    isOutOfStock: nextPieceStock <= 0,
-                    soldCount: currentSold + qtySold
-                });
-            } else {
-                batch.update(ref, {
-                    stock: remainingAfterPiece,
-                    isOutOfStock: false,
-                    soldCount: currentSold + qtySold
+            }
+            if (item.qty > availableAtSync) {
+                inventoryConflicts.push({
+                    productId: item.targetDocId,
+                    productName: item.name || data.name || '',
+                    barcode: item.targetDocId,
+                    soldQty: item.qty,
+                    availableAtSync,
+                    shortage: item.qty - availableAtSync
                 });
             }
-        } else {
-            batch.set(ref, {
-                name: item.name || "منتج جديد غير معرف",
-                barcode: targetDocId,
-                price: item.price || 0,
-                stock: 0,
-                isOutOfStock: true,
-                soldCount: qtySold,
-                timestamp: firebase.firestore.FieldValue.serverTimestamp()
+
+            if (boxUpdate) {
+                transaction.update(boxUpdate.ref, {
+                    stock: boxUpdate.stock,
+                    isOutOfStock: boxUpdate.stock <= 0
+                });
+            }
+            transaction.update(ref, {
+                stock: nextPieceStock,
+                isOutOfStock: nextPieceStock <= 0,
+                soldCount: (Number(data.soldCount) || 0) + item.qty
+            });
+        }
+
+        if (inventoryConflicts.length) {
+            transaction.set(saleRef, {
+                hasInventoryConflict: true,
+                inventoryConflicts
             }, { merge: true });
+            inventoryConflicts.forEach(conflict => {
+                const conflictId = encodeURIComponent(recordId + '_' + conflict.productId);
+                const conflictRef = db.collection('pos_inventory_conflicts').doc(conflictId);
+                transaction.set(conflictRef, {
+                    ...conflict,
+                    invoiceNumber: recordId,
+                    posDeviceId: POS_DEVICE_ID,
+                    detectedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                    status: 'needs_review'
+                }, { merge: true });
+            });
+        } else {
+            transaction.set(saleRef, { hasInventoryConflict: false }, { merge: true });
         }
-    }
 
-    if (customerPhoneVal && (pointsToSave > 0 || invoicePayload.wholesaleCustomer)) {
-        const customerRef = db.collection("users").doc(customerPhoneVal);
-        const updatedPurchasedProducts = {};
-        (invoicePayload.items || []).forEach(item => {
-            const itemKey = item.barcode || item.id || item.name;
-            if (itemKey) {
-                updatedPurchasedProducts[`purchasedProducts.${itemKey}`] = {
-                    name: item.name || '',
-                    lastPriceUSD: item.price || 0
+        if (customerPhoneVal && (pointsToSave > 0 || invoicePayload.wholesaleCustomer)) {
+            const customerRef = db.collection('users').doc(customerPhoneVal);
+            const updatedPurchasedProducts = {};
+            (invoicePayload.items || []).forEach(item => {
+                const itemKey = item.barcode || item.id || item.name;
+                if (itemKey) updatedPurchasedProducts[`purchasedProducts.${itemKey}`] = {
+                    name: item.name || '', lastPriceUSD: item.price || 0
                 };
+            });
+            const userPayload = {
+                lastPurchase: firebase.firestore.FieldValue.serverTimestamp(),
+                ...updatedPurchasedProducts
+            };
+            if (pointsToSave > 0) {
+                userPayload.totalPoints = firebase.firestore.FieldValue.increment(pointsToSave);
+                userPayload.points = firebase.firestore.FieldValue.increment(pointsToSave);
             }
-        });
-
-        const userPayload = {
-            lastPurchase: firebase.firestore.FieldValue.serverTimestamp(),
-            ...updatedPurchasedProducts
-        };
-        if (pointsToSave > 0) {
-            userPayload.totalPoints = firebase.firestore.FieldValue.increment(pointsToSave);
-            userPayload.points = firebase.firestore.FieldValue.increment(pointsToSave);
+            if (invoicePayload.wholesaleCustomer) {
+                userPayload.accountType = 'wholesale';
+                userPayload.wholesaleName = invoicePayload.wholesaleCustomer.name;
+            }
+            transaction.set(customerRef, userPayload, { merge: true });
         }
-        if (invoicePayload.wholesaleCustomer) {
-            userPayload.accountType = 'wholesale';
-            userPayload.wholesaleName = invoicePayload.wholesaleCustomer.name;
-        }
-        batch.set(customerRef, userPayload, { merge: true });
-    }
-
-    await batch.commit();
-
-    if (invoiceData) {
-        await db.collection("invoices").add({
-            ...invoiceData,
-            invoice_date: firebase.firestore.FieldValue.serverTimestamp()
-        });
-    }
+    });
 }
 
     async function refreshProductsFromCloud() {
@@ -2735,6 +2791,7 @@
             const snap = await db.collection("products").get();
             const prevCount = products.length;
             products = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            rebuildProductIndexes();
             localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
             if (products.length !== prevCount) {
                 showToast(`📦 تم تحديث الأصناف (${products.length} صنف)`, 'info');
@@ -3185,6 +3242,39 @@
         box.style.display = 'block';
     }
 
+    function rebuildProductIndexes() {
+        productBarcodeIndex = new Map();
+        productBarcodeLooseIndex = new Map();
+        productIdIndex = new Map();
+        productExactNameIndex = new Map();
+        linkedBoxIndex = new Map();
+        if (!Array.isArray(products)) products = [];
+
+        for (const product of products) {
+            if (!product) continue;
+            const id = String(product.id || '').trim();
+            if (id) productIdIndex.set(id, product);
+            const nameKey = String(product.name || '').trim().toLowerCase();
+            if (nameKey && !productExactNameIndex.has(nameKey)) productExactNameIndex.set(nameKey, product);
+
+            const code = normalizeBarcodeValue(product.barcode || '').replace(/\s+/g, '').toLowerCase();
+            if (code) {
+                if (!productBarcodeIndex.has(code)) productBarcodeIndex.set(code, product);
+                const loose = code.replace(/^0+/, '') || '0';
+                if (!productBarcodeLooseIndex.has(loose)) productBarcodeLooseIndex.set(loose, product);
+            }
+
+            if (product.unitType === 'box' && Number(product.piecesPerBox) > 0) {
+                const link = String(product.linkedPieceId || '').trim();
+                if (link) linkedBoxIndex.set(link, product);
+                const linkedCode = normalizeBarcodeValue(link).replace(/\s+/g, '').toLowerCase();
+                if (linkedCode) linkedBoxIndex.set('barcode:' + linkedCode, product);
+                const linkedLoose = linkedCode.replace(/^0+/, '') || '0';
+                if (linkedLoose) linkedBoxIndex.set('barcode-loose:' + linkedLoose, product);
+            }
+        }
+    }
+
     function normalizeBarcodeValue(val) {
         if (val === undefined || val === null) return '';
         const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
@@ -3201,55 +3291,38 @@
         const clean = normalizeBarcodeValue(rawQuery);
         if (!clean || !Array.isArray(products)) return null;
 
-        const compactCode = clean.replace(/\s+/g, '');
-        const isBarcodeLike = /^[0-9A-Za-z\-_]+$/.test(compactCode) && /\d/.test(compactCode);
-
+        const compactCode = clean.replace(/\s+/g, '').toLowerCase();
+        const isBarcodeLike = /^[0-9a-zA-Z\-_]+$/.test(compactCode) && /\d/.test(compactCode);
         if (isBarcodeLike) {
-            const noLeadingZeros = compactCode.replace(/^0+/, '');
-            return (
-                products.find(p => {
-                    const pCode = normalizeBarcodeValue(p.barcode).replace(/\s+/g, '');
-                    if (!pCode) return false;
-                    return (
-                        pCode.toLowerCase() === compactCode.toLowerCase() ||
-                        (noLeadingZeros && pCode.replace(/^0+/, '') === noLeadingZeros)
-                    );
-                }) || null
-            );
+            const direct = productBarcodeIndex.get(compactCode);
+            if (direct) return direct;
+            const loose = compactCode.replace(/^0+/, '') || '0';
+            return productBarcodeLooseIndex.get(loose) || null;
         }
 
         const lower = clean.toLowerCase();
-        return (
-            products.find(p => String(p.name || '').trim().toLowerCase() === lower) ||
-            products.find(p => String(p.name || '').toLowerCase().includes(lower)) ||
-            null
-        );
+        const exact = productExactNameIndex.get(lower);
+        if (exact) return exact;
+        return products.find(p => String(p.name || '').toLowerCase().includes(lower)) || null;
     }
 
     function findLinkedBoxForPiece(pieceProduct, includeEmpty = false) {
-        if (!pieceProduct || !Array.isArray(products)) return null;
-        if (pieceProduct.unitType === 'box') return null;
-
+        if (!pieceProduct || !Array.isArray(products) || pieceProduct.unitType === 'box') return null;
         const pId = String(pieceProduct.id || '').trim();
-        const pBarcode = normalizeBarcodeValue(pieceProduct.barcode || '').replace(/\s+/g, '');
-        const pBarcodeNoZero = pBarcode.replace(/^0+/, '');
-
+        const pBarcode = normalizeBarcodeValue(pieceProduct.barcode || '').replace(/\s+/g, '').toLowerCase();
+        const pLoose = pBarcode.replace(/^0+/, '') || '0';
+        const candidate = (pId && linkedBoxIndex.get(pId)) ||
+            (pBarcode && linkedBoxIndex.get('barcode:' + pBarcode)) ||
+            (pBarcode && linkedBoxIndex.get('barcode-loose:' + pLoose));
+        if (candidate && Number(candidate.piecesPerBox) > 0 && (includeEmpty || Number(candidate.stock) > 0)) return candidate;
+        // احتياط للتوافق مع روابط المنتجات القديمة أو اختلاف تنسيق الباركود.
         return products.find(p => {
-            if (p.unitType !== 'box') return false;
-            const boxStock = Number(p.stock) || 0;
-            const perBox = Number(p.piecesPerBox) || 0;
-            // في حفظ الفاتورة نحتاج العثور على العلبة حتى لو خُصمت محلياً مسبقاً.
-            if ((!includeEmpty && boxStock <= 0) || perBox <= 0) return false;
-
+            if (p.unitType !== 'box' || Number(p.piecesPerBox) <= 0) return false;
+            if (!includeEmpty && Number(p.stock) <= 0) return false;
             const linkVal = String(p.linkedPieceId || '').trim();
-            const linkBarcode = normalizeBarcodeValue(linkVal).replace(/\s+/g, '');
-            const linkNoZero = linkBarcode.replace(/^0+/, '');
-
-            return (
-                (pId && linkVal === pId) ||
-                (pBarcode && linkBarcode && linkBarcode === pBarcode) ||
-                (pBarcodeNoZero && linkNoZero && linkNoZero === pBarcodeNoZero)
-            );
+            const linkBarcode = normalizeBarcodeValue(linkVal).replace(/\s+/g, '').toLowerCase();
+            const linkLoose = linkBarcode.replace(/^0+/, '') || '0';
+            return (pId && linkVal === pId) || (pBarcode && linkBarcode === pBarcode) || (pBarcode && linkLoose === pLoose);
         }) || null;
     }
 
@@ -3505,11 +3578,13 @@
     function fetchProducts() {
         db.collection("products").onSnapshot(snap => {
             products = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            rebuildProductIndexes();
             localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
         }, (err) => {
             console.warn("قراءة الأصناف من الذاكرة المحلية بسبب وضع الأوفلاين:", err);
             const cached = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY) || '[]');
             if (cached.length > 0) products = cached;
+            rebuildProductIndexes();
         });
     }
 
@@ -3909,7 +3984,8 @@
             return;
         }
 
-        const invoiceSerial = 'INV-' + Date.now().toString().slice(-6);
+        const deviceShortId = POS_DEVICE_ID.replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase();
+        const invoiceSerial = 'INV-' + Date.now().toString(36).toUpperCase() + '-' + deviceShortId;
         const totals = typeof getCurrentInvoiceTotals === 'function'
             ? getCurrentInvoiceTotals()
             : { totalUSD: 0, totalLBP: 0, totalDiscountUSD: 0 };
@@ -3980,7 +4056,8 @@
         };
 
         const queueRecord = {
-            id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+            id: invoiceSerial,
+            deviceId: POS_DEVICE_ID,
             queuedAt: new Date().toISOString(),
             invoicePayload,
             invoiceData: invoiceArchiveData,
@@ -4570,6 +4647,7 @@
     // --- 7. التهيئة ومستمع حقل الباركود ---
     window.onload = () => { 
         startRateListener();
+        rebuildProductIndexes();
         fetchProducts(); 
         updateUI(); 
         renderRecentPhones();

@@ -82,7 +82,7 @@ function loadProducts() {
         if (loadingText) loadingText.innerText = "⚙️ يتم الآن ترتيب المنتجات...";
         showProgress(70);
 
-        let allProducts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        let allProducts = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, firestoreDocId: doc.id }));
 
         products = allProducts.sort((a, b) => {
             const dateA = a.createdAt || 0;
@@ -301,7 +301,7 @@ async function removeFromCart(index) {
             const qtyToRemove = itemToRemove.quantity !== undefined ? itemToRemove.quantity : (itemToRemove.qty || 1);
 
             // الحل الذكي: تحديد المعرف الفعلي الصحيح للمستند في الفايربيس (الباركود للمرفوع من الملف، أو الـ ID العادي)
-            const targetDocId = itemToRemove.barcode ? itemToRemove.barcode : itemToRemove.id;
+            const targetDocId = itemToRemove.firestoreDocId || itemToRemove.id || itemToRemove.barcode;
             
             // 2. تحديث المخزن في Firebase (الزيادة الحقيقية في السيرفر)
             // بما أنك تستخدم onSnapshot، فإن Firebase سيرسل التحديث الجديد للمصفوفة تلقائياً

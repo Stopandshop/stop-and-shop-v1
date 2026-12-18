@@ -10,6 +10,9 @@
     
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <script src="product-sync.js"></script>
+    <script src="auth-gate.js"></script>
 
     <style>
         :root {
@@ -388,23 +391,13 @@
         const CHECKER_PRODUCTS_KEY = 'stopshop_price_checker_products_v1';
         const CHECKER_RATE_KEY = 'stopshop_price_checker_rate_v1';
 
+        // المنتجات تُحفظ الآن في IndexedDB عبر ProductSync (كانت تُحفظ نسختين كاملتين في localStorage
+        // وتملأ الذاكرة التي يحتاجها الكاشير لحفظ الفواتير بلا نت)
         function loadLocalProducts() {
-            try {
-                const primary = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY) || '[]');
-                if (Array.isArray(primary) && primary.length > 0) return primary;
-                const secondary = JSON.parse(localStorage.getItem(CHECKER_PRODUCTS_KEY) || '[]');
-                return Array.isArray(secondary) ? secondary : [];
-            } catch (e) {
-                return [];
-            }
+            return (window.ProductSync && ProductSync.size) ? ProductSync.getAll() : (cachedProducts || []);
         }
 
         function saveLocalProducts(list) {
-            if (!Array.isArray(list)) return;
-            try {
-                localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(list));
-                localStorage.setItem(CHECKER_PRODUCTS_KEY, JSON.stringify(list));
-            } catch (e) {}
             updateStatusBadge();
         }
 
@@ -430,7 +423,7 @@
             } catch (e) {}
         }
 
-        let cachedProducts = loadLocalProducts();
+        let cachedProducts = [];
         let exchangeRate = loadLocalRate();
         const defaultImg = "https://via.placeholder.com/110?text=Stop+%26+Shop";
         let resetTimer;
@@ -466,15 +459,13 @@
                     }
                 }).catch(() => {});
 
-                db.collection("products").onSnapshot((snap) => {
-                    const freshList = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                    cachedProducts = freshList;
-                    saveLocalProducts(freshList);
-                }, () => {
-                    cachedProducts = loadLocalProducts();
-                    updateStatusBadge();
-                });
             }
+            if (window.__productsListenerOn) return; // مستمع واحد فقط
+            window.__productsListenerOn = true;
+            // تحديث بالفرق فقط: لا 15,000 قراءة عند كل فتح
+            ProductSync.start(db, {
+                onProducts: (list) => { cachedProducts = list; updateStatusBadge(); }
+            });
         }
 
         async function refreshOfflineCatalog(showToastMsg = false) {
@@ -489,9 +480,9 @@
             }
 
             try {
-                const snap = await db.collection("products").get();
-                cachedProducts = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                saveLocalProducts(cachedProducts);
+                // زر التحديث اليدوي: المنتجات تتحدّث تلقائياً بالفرق، فنكتفي بتحديث سعر الصرف
+                cachedProducts = loadLocalProducts();
+                updateStatusBadge();
 
                 const rateDoc = await db.collection("settings").doc("exchange").get();
                 if (rateDoc.exists) {
@@ -530,7 +521,8 @@
 
         window.addEventListener('online', () => {
             updateStatusBadge();
-            refreshOfflineCatalog(false);
+            // المستمع المباشر يحدّث الأصناف تلقائياً؛ لا داعي لتنزيل الكل مرة أخرى (يستهلك حصة Firebase)
+            if (!window.__productsListenerOn && window.AuthGate && AuthGate.isSignedIn()) startOfflineCatalogSync();
         });
 
         window.addEventListener('offline', () => {
@@ -539,8 +531,12 @@
         });
 
         window.onload = function() {
-            startOfflineCatalogSync();
-            keepFocusOnScanner();
+            // 🔐 جهاز فحص الأسعار يسجّل دخول حساب المتجر مرة وحدة
+            if (!window.AuthGate) { alert('ملف auth-gate.js ناقص'); return; }
+            AuthGate.require({ title: 'فاحص الأسعار — Stop & Shop' }).then(() => {
+                startOfflineCatalogSync();
+                keepFocusOnScanner();
+            });
         };
 
         document.addEventListener('click', (e) => {

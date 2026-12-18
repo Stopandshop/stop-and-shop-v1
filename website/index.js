@@ -1,7 +1,18 @@
 window.onload = function() {
-    updateShopStatus(); 
-    renderCartItems();  
+    updateShopStatus();
+    renderCartItems();
 };
+
+// 🛡️ حماية من حقن الأكواد (XSS): أي نص جاي من زبون (طلب، اسم، عنوان...) لازم يمرّ من هون قبل innerHTML
+function escapeHtml(v) {
+    return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/`/g, '&#96;');
+}
+// لتمرير نص كـ argument داخل onclick="..." بأمان
+function jsArg(v) {
+    return escapeHtml(JSON.stringify(String(v == null ? '' : v)));
+}
 // 1. إعدادات Firebase
 const firebaseConfig = {
     apiKey: "AIzaSyCLBuU3lpqpNKiQvH5hDoQAYtdzePUsxp8",
@@ -28,9 +39,22 @@ let products = [];;
 window.addEventListener('load', () => {
     loadProducts();      // جلب المنتجات
     loadSavedCart();     // استرجاع السلة
-    loadLoyaltyCustomersRealtime();
+    // 🔐 زبائن الولاء والمبيعات تُحمَّل فقط بعد دخول الإدارة (startAdminListeners)
     checkFirstVisit();   // فحص الترحيب
 });
+
+// 🔐 مستمعات الإدارة: تشتغل مرة وحدة بعد تسجيل دخول حساب المتجر (مش لكل زائر)
+let adminListenersStarted = false;
+function startAdminListeners() {
+    if (adminListenersStarted) return;
+    adminListenersStarted = true;
+    try { loadLoyaltyCustomersRealtime(); } catch (e) { console.warn(e); }
+    try { loadSalesStats(); } catch (e) { console.warn(e); }
+    try { loadSalesHistory(); } catch (e) { console.warn(e); }
+    try { if (typeof window.startStaffDisplayListener === 'function') window.startStaffDisplayListener(); } catch (e) { console.warn(e); }
+    try { listenToStaffChanges(); } catch (e) { console.warn(e); }
+    try { startStaffPerformanceTimer(); } catch (e) { console.warn(e); }
+}
 async function syncExchangeRate() {
     const rateDoc = await db.collection("settings").doc("exchange_rate").get();
     if (rateDoc.exists) {
@@ -62,27 +86,395 @@ function closeWelcome() {
 }
 
 // =========================================================
+// 🔄 ختم المزامنة: يجب إضافته لكل كتابة على مستند منتج
+// حتى تعرف أجهزة الكاشير والجردة بالتغيير وتنزّله وحده (بدل تنزيل 15,000 منتج)
+// =========================================================
+function productStamp() {
+    return { syncAt: firebase.firestore.FieldValue.serverTimestamp(), lastUpdated: Date.now() };
+}
+// تسجيل حذف منتج حتى تحذفه باقي الأجهزة من نسختها المحلية
+function markProductDeleted(docId, batch) {
+    const ref = db.collection('deleted_products').doc(String(docId));
+    const data = { deletedAt: firebase.firestore.FieldValue.serverTimestamp() };
+    if (batch) { batch.set(ref, data); return null; }
+    return ref.set(data).catch(e => console.warn('تعذر تسجيل حذف المنتج للمزامنة:', e));
+}
+
+// =========================================================
+// 🖼️ صورة الصنف: إذا ما في صورة حقيقية منعرض لوغو المحل
+// (via.placeholder و source.unsplash وقفوا عن الشغل، وصور dummyjson كانت صور عشوائية مش للصنف نفسه)
+// =========================================================
+const PRODUCT_FALLBACK_IMG = 'logo.jpg';
+function productImageSrc(p) {
+    const img = (p && typeof p.image === 'string') ? p.image.trim() : '';
+    if (!img || /via\.placeholder\.com|source\.unsplash\.com|dummyjson\.com|placehold/i.test(img)) return PRODUCT_FALLBACK_IMG;
+    return img;
+}
+
+// =========================================================
 // متغيرات عالمية مضافة للتحكم بالعرض المجزأ ومنع تعليق الهواتف
 // =========================================================
 let displayedProductsCount = 50; 
 let activeFilteredProducts = []; 
 
-// 1. دالة loadProducts المحدثة للتزامن الكامل مع الحذف
+// 1. تحميل الأصناف
+// 🔥 توفير القراءات: الزوار بيحمّلوا "كتالوج الموقع" (~8 قراءات بدل 15,000) عبر web-catalog.js،
+//    والإدارة بعد الدخول بتتحوّل للمزامنة الكاملة (ProductSync) لأنها بتحتاج سعر الكلفة وكل الحقول.
+let productsSource = null; // 'web' | 'full'
+
 function loadProducts() {
+    if (productsSource) return; // كانت تنستدعى 3 مرات عند فتح الصفحة
+    productsSource = 'web';
+
     const loadingArea = document.getElementById('loading-area');
     const loadingText = document.getElementById('loading-text');
-
-    // 1. البداية
     if (loadingArea) loadingArea.style.display = 'block';
     if (loadingText) loadingText.innerText = "🔍عم نجبلك البضاعة...    ";
     showProgress(20);
 
-    db.collection("products").onSnapshot((snapshot) => {
+    const onError = (error) => {
+        if (loadingText) loadingText.innerText = "❌ فشل التحميل، يرجى المحاولة لاحقاً";
+        console.error(error);
+    };
+    if (window.WebCatalog) {
+        WebCatalog.start(db, { onProducts: applyProductsList, onError });
+    } else {
+        db.collection("products").get()
+            .then(snap => applyProductsList(snap.docs.map(d => ({ ...d.data(), id: d.id }))))
+            .catch(onError);
+    }
+}
+
+// الإدارة: مزامنة كاملة بكل الحقول (مرة وحدة كاملة على الجهاز، بعدها التغييرات فقط)
+function switchProductsToFullSync() {
+    if (productsSource === 'full' || !window.ProductSync) return;
+    productsSource = 'full';
+    if (window.WebCatalog) WebCatalog.stop();
+    ProductSync.start(db, { onProducts: applyProductsList });
+    // جهاز الإدارة كمان بيحدّث كتالوج الموقع تلقائياً إذا في تغييرات
+    ProductSync.autoWebCatalog({ canRun: () => isAdmin && window.AuthGate && AuthGate.isSignedIn() });
+}
+
+// زر يدوي: تحديث كتالوج الموقع هلق
+async function rebuildWebCatalogNow() {
+    if (!window.ProductSync || productsSource !== 'full') return alert('ادخل على الإدارة أولاً');
+    try {
+        const r = await ProductSync.buildWebCatalog();
+        alert(`✅ تم تحديث كتالوج الموقع: ${r.count} صنف (${r.chunks} أجزاء)`);
+    } catch (e) {
+        alert('❌ ' + (e.message || e));
+    }
+}
+
+// =========================================================
+// 🖼️ جلب صور الأصناف بالباركود من Open Food Facts (مجاني، بلا مفتاح)
+// - منبعت الباركود بس (معلومة منتج، مش معلومة زبون)
+// - منحفظ رابط الصورة بس بالصنف = كتابة وحدة لكل صورة بتنلاقى
+// - السرعة محدودة (~90 باركود بالدقيقة) حسب شروط الموقع
+// - الباركودات اللي ما إلها صورة منتذكّرها على الجهاز حتى ما نعيد نسأل عنها
+// =========================================================
+const IMG_LOOKUP_TRIED_KEY = 'stopshop_img_lookup_tried_v1';
+const IMG_LOOKUP_SITES = [
+    'https://world.openfoodfacts.org',     // أكل ومشروبات
+    'https://world.openbeautyfacts.org',   // شامبو، تجميل
+    'https://world.openproductsfacts.org'  // حفاضات، تنظيف، غيرها
+];
+const imgLookup = { running: false, stop: false };
+
+function imgLookupTriedSet() {
+    try { return new Set(JSON.parse(localStorage.getItem(IMG_LOOKUP_TRIED_KEY) || '[]')); } catch (e) { return new Set(); }
+}
+function imgLookupSaveTried(set) {
+    try { localStorage.setItem(IMG_LOOKUP_TRIED_KEY, JSON.stringify(Array.from(set))); } catch (e) {}
+}
+function isRealBarcode(b) {
+    return /^\d{8}$|^\d{12,14}$/.test(String(b || '').trim());
+}
+
+async function imgLookupOne(barcode) {
+    // منسأل التلات مواقع سوا؛ أول صورة بتنلاقى منعتمدها
+    let networkError = false, rateLimited = false;
+    const results = await Promise.all(IMG_LOOKUP_SITES.map(async site => {
+        try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 12000);
+            const res = await fetch(`${site}/api/v2/product/${encodeURIComponent(barcode)}.json?fields=image_front_small_url,image_small_url,image_front_url,image_url`, { signal: ctrl.signal });
+            clearTimeout(t);
+            if (res.status === 404) return null;
+            if (res.status === 429 || res.status === 503) { rateLimited = true; return null; } // "خفّفوا السرعة"
+            if (!res.ok) { networkError = true; return null; }
+            const j = await res.json();
+            const p = j && j.product;
+            if (!p) return null;
+            const url = p.image_front_small_url || p.image_small_url || p.image_front_url || p.image_url || '';
+            return /^https:\/\//.test(url) ? url : null;
+        } catch (e) { networkError = true; return null; }
+    }));
+    const found = results.find(Boolean) || null;
+    return { url: found, rateLimited: !found && rateLimited, networkError: !found && networkError };
+}
+
+function imgLookupUI() {
+    let box = document.getElementById('img-lookup-box');
+    if (box) return box;
+    box = document.createElement('div');
+    box.id = 'img-lookup-box';
+    box.setAttribute('dir', 'rtl');
+    box.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:99999;background:#fff;color:#1e293b;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.3);padding:16px;width:320px;font-family:inherit;';
+    box.innerHTML = `
+        <div style="font-weight:800;margin-bottom:8px;">🖼️ جلب الصور بالباركود</div>
+        <div id="img-lookup-status" style="font-size:.9rem;line-height:1.7;"></div>
+        <div style="background:#e2e8f0;border-radius:8px;height:10px;margin:10px 0;overflow:hidden;">
+            <div id="img-lookup-bar" style="background:#16a34a;height:100%;width:0%;transition:width .3s;"></div>
+        </div>
+        <button id="img-lookup-stop" style="width:100%;padding:8px;border:none;border-radius:10px;background:#e74c3c;color:#fff;font-weight:700;cursor:pointer;">إيقاف</button>`;
+    document.body.appendChild(box);
+    box.querySelector('#img-lookup-stop').onclick = () => {
+        if (imgLookup.running) { imgLookup.stop = true; box.querySelector('#img-lookup-stop').textContent = 'عم يوقف...'; }
+        else box.remove();
+    };
+    return box;
+}
+
+async function fetchProductImagesByBarcode() {
+    if (!isAdmin || productsSource !== 'full' || !window.ProductSync || !ProductSync.size) {
+        return alert('ادخل على الإدارة واستنى لتتحمّل كل الأصناف أولاً');
+    }
+    if (imgLookup.running) return;
+
+    const tried = imgLookupTriedSet();
+    const candidates = ProductSync.getAll().filter(p =>
+        productImageSrc(p) === PRODUCT_FALLBACK_IMG && p.imageSource !== 'removed' &&
+        isRealBarcode(p.barcode) && !tried.has(String(p.barcode).trim()));
+
+    if (!candidates.length) {
+        return alert('✅ ما في أصناف بلا صورة إلها باركود ما جرّبناه قبل.');
+    }
+    const input = prompt(
+        `في ${candidates.length.toLocaleString()} صنف بلا صورة وإلهن باركود.\n\n` +
+        `كل صورة بتنلاقى = كتابة وحدة بـ Firebase (الحد المجاني 20,000 باليوم).\n` +
+        `السرعة ~40 صنف بالدقيقة (500 صنف ≈ 13 دقيقة)، وإذا الموقع طلب نخفّف منستنى لحالنا.\n` +
+        `فيك توقّف بأي وقت، والمرة الجاية بيكمّل من وين وقف.\n\n` +
+        `كم صنف بدك نفحص هالمرة؟`, String(Math.min(500, candidates.length)));
+    const limit = parseInt(input, 10);
+    if (!limit || limit <= 0) return;
+
+    const list = candidates.slice(0, limit);
+    imgLookup.running = true; imgLookup.stop = false;
+    const box = imgLookupUI();
+    const statusEl = box.querySelector('#img-lookup-status');
+    const barEl = box.querySelector('#img-lookup-bar');
+    const stopBtn = box.querySelector('#img-lookup-stop');
+    let checked = 0, found = 0, failedNet = 0, writeErrors = 0;
+    const render = (extra = '') => {
+        statusEl.innerHTML = `فحصنا: <b>${checked}</b> / ${list.length}<br>لقينا صور: <b style="color:#16a34a">${found}</b>` +
+            (failedNet ? `<br>مشاكل اتصال: ${failedNet}` : '') + (writeErrors ? `<br>فشل حفظ: ${writeErrors}` : '') +
+            (extra ? `<br>${extra}` : '');
+        barEl.style.width = (checked / list.length * 100).toFixed(1) + '%';
+    };
+    render('⏳ عم نبلّش...');
+
+    // السرعة بتتعدّل لحالها: إذا الموقع قال "خفّفوا" منبطّئ ومنستنى ومنعيد نفس الصنف
+    let paceMs = 1500;       // ~40 صنف بالدقيقة بالبداية
+    let backoffMs = 60000;   // أول انتظار دقيقة، وبيتضاعف لحد 10 دقايق
+    const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+    for (let idx = 0; idx < list.length; idx++) {
+        const p = list[idx];
+        if (imgLookup.stop) break;
+        const started = Date.now();
+        const barcode = String(p.barcode).trim();
+        const r = await imgLookupOne(barcode);
+        if (r.rateLimited) {
+            paceMs = Math.min(6000, Math.round(paceMs * 1.5));
+            for (let left = Math.round(backoffMs / 1000); left > 0 && !imgLookup.stop; left--) {
+                render(`⏸️ الموقع طلب نخفّف السرعة — منكمّل بعد ${left} ثانية`);
+                await sleep(1000);
+            }
+            backoffMs = Math.min(10 * 60000, backoffMs * 2);
+            idx--; // منعيد نفس الصنف
+            continue;
+        }
+        backoffMs = 60000;
+        checked++;
+        if (r.url) {
+            try {
+                await db.collection('products').doc(String(p.id)).update({ image: r.url, imageSource: 'openfoodfacts', ...productStamp() });
+                ProductSync.putLocal([{ ...p, image: r.url, imageSource: 'openfoodfacts' }]);
+                found++;
+                tried.add(barcode);
+            } catch (e) {
+                writeErrors++;
+                console.warn('فشل حفظ الصورة', p.id, e);
+                if (/quota|exhausted|429/i.test(String(e && e.message))) { render('⛔ حصة الكتابة خالصة لليوم'); break; }
+            }
+        } else if (r.networkError) {
+            failedNet++; // ما منسجّله كمجرّب: منعيد نسأل عنه المرة الجاية
+        } else {
+            tried.add(barcode); // مش موجود بقاعدة البيانات العالمية
+        }
+        if (checked % 20 === 0) imgLookupSaveTried(tried);
+        render();
+        // احترام حد الموقع
+        const wait = paceMs - (Date.now() - started);
+        if (wait > 0) await sleep(wait);
+    }
+    imgLookupSaveTried(tried);
+    imgLookup.running = false;
+    render(imgLookup.stop ? '⏹️ توقّف' : '✅ خلصنا');
+    stopBtn.textContent = 'سكّر';
+    stopBtn.style.background = '#475569';
+
+    if (found > 0 && confirm(`لقينا ${found} صورة 🎉\nبدك تحدّث كتالوج الموقع هلق لتبيّن للزباين؟ (أو بيتحدّث لحاله خلال نص ساعة)`)) {
+        rebuildWebCatalogNow();
+    }
+}
+
+// 👀 مراجعة الصور اللي انجابت بالباركود (مع زر شيل الصورة إذا غلط)
+function reviewFetchedImages() {
+    if (!isAdmin || productsSource !== 'full' || !window.ProductSync || !ProductSync.size) {
+        return alert('ادخل على الإدارة واستنى لتتحمّل كل الأصناف أولاً');
+    }
+    const list = ProductSync.getAll()
+        .filter(p => p.imageSource === 'openfoodfacts' && p.image)
+        .sort((a, b) => (b.lastUpdated || 0) - (a.lastUpdated || 0));
+
+    let modal = document.getElementById('img-review-modal');
+    if (modal) modal.remove();
+    modal = document.createElement('div');
+    modal.id = 'img-review-modal';
+    modal.setAttribute('dir', 'rtl');
+    modal.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(15,23,42,.75);display:flex;align-items:center;justify-content:center;padding:16px;';
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const cards = list.map(p => `
+        <div class="img-review-card" data-id="${esc(p.id)}" style="background:#fff;border-radius:12px;padding:10px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.08);">
+            <img src="${esc(p.image)}" loading="lazy" style="width:100%;height:120px;object-fit:contain;" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}'">
+            <div style="font-weight:700;font-size:.85rem;margin:6px 0 2px;color:#1e293b;min-height:2.4em;">${esc(p.name)}</div>
+            <div style="font-size:.75rem;color:#64748b;direction:ltr;">${esc(p.barcode)}</div>
+            <button onclick="removeFetchedImage('${esc(p.id)}')" style="margin-top:6px;width:100%;padding:6px;border:1px solid #e74c3c;background:#fff;color:#e74c3c;border-radius:8px;cursor:pointer;font-weight:700;">❌ صورة غلط، شيلها</button>
+        </div>`).join('');
+    modal.innerHTML = `
+        <div style="background:#f1f5f9;border-radius:16px;width:100%;max-width:1100px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;background:#1e293b;color:#fff;">
+                <b>🖼️ الصور اللي انجابت بالباركود (${list.length})</b>
+                <button onclick="document.getElementById('img-review-modal').remove()" style="background:#e74c3c;color:#fff;border:none;border-radius:8px;padding:6px 14px;cursor:pointer;">سكّر</button>
+            </div>
+            <div style="overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;">
+                ${cards || '<div style="grid-column:1/-1;text-align:center;color:#64748b;padding:30px;">لسا ما انجابت ولا صورة</div>'}
+            </div>
+        </div>`;
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+    document.body.appendChild(modal);
+}
+
+async function removeFetchedImage(id) {
+    const p = ProductSync.getAll().find(x => String(x.id) === String(id));
+    if (!p || !confirm(`شيل صورة "${p.name}"؟ (بيرجع يطلع اللوغو)`)) return;
+    try {
+        await db.collection('products').doc(String(id)).update({ image: '', imageSource: 'removed', ...productStamp() });
+        ProductSync.putLocal([{ ...p, image: '', imageSource: 'removed' }]);
+        // ما منرجع نجيبلو صورة تلقائياً
+        const tried = imgLookupTriedSet(); tried.add(String(p.barcode).trim()); imgLookupSaveTried(tried);
+        const card = document.querySelector(`.img-review-card[data-id="${CSS.escape(String(id))}"]`);
+        if (card) card.remove();
+    } catch (e) {
+        alert('❌ ما زبط: ' + (e.message || e));
+    }
+}
+
+// =========================================================
+// 📷 تصوير الصنف بكاميرا الموبايل ورفعه على خدمة صور مجانية
+// Firebase Storage صار بدّه الخطة المدفوعة، فمنستعمل خدمة خارجية للصور بس.
+// ⚙️ يكفي تعبّي وحدة من الخدمتين:
+//    ImgBB:      مفتاح API من https://api.imgbb.com (شغّال بلبنان)
+//    Cloudinary: اسم الحساب + Upload preset (Unsigned) — مش متوفر بلبنان
+// ملاحظة: المفتاح بيبيّن بكود الموقع؛ أسوأ شي ممكن حدا يرفع صور على حسابك، وبتقدر تغيّر المفتاح بأي وقت.
+// =========================================================
+const IMGBB_API_KEY = '';
+const CLOUDINARY_CLOUD_NAME = '';
+const CLOUDINARY_UPLOAD_PRESET = '';
+
+function captureProductPhoto() {
+    if (!IMGBB_API_KEY && !(CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET)) {
+        return alert('📷 لسا ما ربطنا حساب الصور (ImgBB). خبّر المبرمج يحط مفتاح الحساب بالكود.');
+    }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment'); // الكاميرا الخلفية على الموبايل
+    input.onchange = () => { if (input.files && input.files[0]) uploadProductPhoto(input.files[0]); };
+    input.click();
+}
+
+// تصغير الصورة على الجهاز قبل الرفع (أسرع وأوفر وأخف على الزباين): أكبر ضلع 600px، JPEG
+function shrinkImageFile(file, maxSide = 600, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            URL.revokeObjectURL(url);
+            canvas.toBlob(b => b ? resolve(b) : reject(new Error('تعذر تجهيز الصورة')), 'image/jpeg', quality);
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('الملف مش صورة')); };
+        img.src = url;
+    });
+}
+
+async function uploadProductPhoto(file) {
+    const status = document.getElementById('photo-upload-status');
+    const preview = document.getElementById('new-image-preview');
+    const field = document.getElementById('new-image');
+    const setStatus = (t, c) => { if (status) { status.textContent = t; status.style.color = c || '#555'; } };
+    try {
+        setStatus('⏳ عم نجهّز الصورة...');
+        const blob = await shrinkImageFile(file);
+        if (preview) { preview.src = URL.createObjectURL(blob); preview.style.display = 'block'; }
+        setStatus('⏳ عم نرفع الصورة...');
+        let url = '';
+        if (IMGBB_API_KEY) {
+            const fd = new FormData();
+            fd.append('image', blob, 'product.jpg');
+            const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(IMGBB_API_KEY)}`, { method: 'POST', body: fd });
+            const j = await res.json().catch(() => ({}));
+            const d = j && j.data;
+            url = d ? ((d.medium && d.medium.url) || d.display_url || d.url || '') : '';
+            if (!res.ok || !url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+        } else {
+            const fd = new FormData();
+            fd.append('file', blob, 'product.jpg');
+            fd.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+            fd.append('folder', 'stopshop-products');
+            const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD_NAME)}/image/upload`, { method: 'POST', body: fd });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || !j.secure_url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+            // رابط محسّن للموقع: حجم 400px وصيغة وجودة تلقائية
+            url = j.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_400/');
+        }
+        if (field) field.value = url;
+        if (preview) preview.src = url;
+        setStatus('✅ انرفعت! اضغط "حفظ" لتثبيت الصورة على الصنف', '#16a34a');
+    } catch (e) {
+        console.error('رفع الصورة', e);
+        setStatus('❌ ما زبط الرفع: ' + (e.message || e), '#dc2626');
+    }
+}
+
+function applyProductsList(list) {
+    const loadingArea = document.getElementById('loading-area');
+    const loadingText = document.getElementById('loading-text');
+    {
         // 2. معالجة البيانات
         if (loadingText) loadingText.innerText = "⚙️ يتم الآن ترتيب المنتجات...";
         showProgress(70);
 
-        let allProducts = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id, firestoreDocId: doc.id }));
+        let allProducts = list.map(p => ({ ...p, id: String(p.id), firestoreDocId: String(p.id) }));
 
         products = allProducts.sort((a, b) => {
             const dateA = a.createdAt || 0;
@@ -114,11 +506,7 @@ function loadProducts() {
 
         // الحفاظ على الأسطر والوظائف الخاصة بك بالكامل داخل الـ Snapshot
         updateOffersBanner(products);
-        
-    }, (error) => {
-        if (loadingText) loadingText.innerText = "❌ فشل التحميل، يرجى المحاولة لاحقاً";
-        console.error(error);
-    });
+    }
 }
 
 // 2. الدالة المحسنة لـ searchProducts (بدون حذف أي سطر منطقي وبأعلى سرعة)
@@ -307,7 +695,8 @@ async function removeFromCart(index) {
             // بما أنك تستخدم onSnapshot، فإن Firebase سيرسل التحديث الجديد للمصفوفة تلقائياً
             await db.collection("products").doc(targetDocId).update({
                 stock: firebase.firestore.FieldValue.increment(qtyToRemove),
-                isOutOfStock: false
+                isOutOfStock: false,
+                ...productStamp()
             });
 
             // 3. تحديث مصفوفة المنتجات المحلية (products)
@@ -379,39 +768,189 @@ function clearCart() {
         localStorage.removeItem('stop_shop_cart');
     }
 }
-// دالة لجلب نقاط الزبون بناءً على رقم الهاتف
-async function getCustomerPoints(phone) {
-    const userDoc = await db.collection("users").doc(phone).get();
-    if (userDoc.exists) {
-        return userDoc.data().points || 0;
-    }
-    return 0;
+// =========================================================
+// 🏆 نقاط الولاء — مقسومة لقسمين لحماية خصوصية الزبائن:
+//   users/{phone}          → للموظفين فقط (فيه سجل المشتريات والتفاصيل)
+//   loyalty_public/{phone} → { points } بس، الزبون بيقرأ رصيده منه
+// الزبون ما بقى يقدر يكتب نقاط لحاله؛ النقاط بتنضاف من الكاشير أو لما الإدارة تأكّد طلب الموقع.
+// =========================================================
+const LOYALTY_PUBLIC = 'loyalty_public';
+
+function cleanPhone(p) {
+    return String(p == null ? '' : p).replace(/[\s\-().]/g, '').trim();
+}
+function isValidPhone(p) {
+    return /^\+?[0-9]{6,15}$/.test(p);
+}
+function userPointsOf(data) {
+    if (!data) return 0;
+    const v = data.totalPoints !== undefined ? data.totalPoints : data.points;
+    return Math.max(0, Number(v) || 0);
 }
 
-// دالة لتحديث أو إنشاء نقاط الزبون
-async function updateCustomerPoints(phone, newPoints) {
-    const userRef = db.collection("users").doc(phone);
-    const doc = await userRef.get();
+// دالة لجلب نقاط الزبون بناءً على رقم الهاتف (من النسخة العامة الصغيرة)
+async function getCustomerPoints(phone) {
+    phone = String(phone || '').trim();
+    if (!phone || phone.includes('/')) return 0;
+    const doc = await db.collection(LOYALTY_PUBLIC).doc(phone).get();
+    return doc.exists ? (Number(doc.data().points) || 0) : 0;
+}
 
-    // إضافة: التأكد من أن النقاط رقم صحيح لتجنب أخطاء Firebase
-    const pointsToAdd = parseInt(newPoints) || 0;
-
-    if (doc.exists) {
-        // إضافة النقاط الجديدة للموجود سابقاً
-        await userRef.update({
-            points: firebase.firestore.FieldValue.increment(pointsToAdd),
-            lastOrder: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        console.log(`✅ تم تحديث نقاط الزبون ${phone}`);
-    } else {
-        // إنشاء سجل جديد للزبون لأول مرة
-        await userRef.set({
+// إضافة نقاط (للإدارة): بتحدّث users + النسخة العامة سوا وبتوحّد points/totalPoints
+async function addLoyaltyPoints(phone, pointsToAdd, extra) {
+    phone = String(phone || '').trim();
+    pointsToAdd = parseInt(pointsToAdd, 10) || 0;
+    if (!phone || phone.includes('/')) throw new Error('رقم الهاتف غير صالح');
+    const userRef = db.collection('users').doc(phone);
+    const pubRef = db.collection(LOYALTY_PUBLIC).doc(phone);
+    return db.runTransaction(async tx => {
+        const snap = await tx.get(userRef);
+        const next = Math.max(0, userPointsOf(snap.exists ? snap.data() : null) + pointsToAdd);
+        tx.set(userRef, Object.assign({
             phone: phone,
-            points: pointsToAdd,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        console.log(`✨ تم إنشاء سجل جديد لنقاط الزبون ${phone}`);
+            points: next,
+            totalPoints: next,
+            lastUpdate: firebase.firestore.FieldValue.serverTimestamp()
+        }, extra || {}), { merge: true });
+        tx.set(pubRef, { points: next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        return next;
+    });
+}
+
+async function deleteLoyaltyCustomerDocs(phone) {
+    const batch = db.batch();
+    batch.delete(db.collection('users').doc(phone));
+    batch.delete(db.collection(LOYALTY_PUBLIC).doc(phone));
+    await batch.commit();
+}
+
+// مرة وحدة بعد التحديث: نسخ أرصدة كل الزبائن للنسخة العامة (قراءة واحدة لكل زبون)
+async function syncLoyaltyPublicMirror() {
+    if (!isAdmin) return alert('للإدارة فقط');
+    if (!confirm('نسخ أرصدة نقاط كل الزبائن للنسخة العامة؟\n(بتنعمل مرة وحدة بعد التحديث، وبتستهلك قراءة وكتابة لكل زبون)')) return;
+    try {
+        const snap = await db.collection('users').get();
+        let batch = db.batch(), n = 0, total = 0;
+        for (const doc of snap.docs) {
+            if (doc.id.includes('/')) continue;
+            batch.set(db.collection(LOYALTY_PUBLIC).doc(doc.id), {
+                points: userPointsOf(doc.data()),
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            n++; total++;
+            if (n >= 400) { await batch.commit(); batch = db.batch(); n = 0; }
+        }
+        if (n) await batch.commit();
+        alert(`✅ تم نسخ أرصدة ${total} زبون.`);
+    } catch (e) {
+        console.error(e);
+        alert('❌ فشل النسخ: ' + (e && e.message ? e.message : e));
     }
+}
+window.syncLoyaltyPublicMirror = syncLoyaltyPublicMirror;
+
+// =========================================================
+// ✅ تأكيد طلب الموقع (للإدارة): خصم المخزون + حساب المجموع الحقيقي من أسعار المنتجات + إضافة النقاط
+// (الزبون ما بقى يخصم من المخزن من متصفحه)
+// =========================================================
+async function confirmWebOrder(orderDocId) {
+    if (!isAdmin) return alert('للإدارة فقط');
+    if (!confirm('تأكيد هذا الطلب؟\nرح ينخصم المخزون وتنضاف نقاط الزبون.')) return;
+    const orderRef = db.collection('orders').doc(orderDocId);
+    try {
+        const result = await db.runTransaction(async tx => {
+            const snap = await tx.get(orderRef);
+            if (!snap.exists) throw new Error('الطلب مش موجود');
+            const o = snap.data() || {};
+            if (o.status === 'confirmed') throw new Error('هالطلب متأكد من قبل');
+
+            // تجميع الكميات حسب المنتج
+            const qtyById = new Map();
+            (Array.isArray(o.items) ? o.items : []).forEach(it => {
+                if (!it) return;
+                const id = String(it.id || it.barcode || '').trim();
+                const q = Math.min(999, Math.max(0, parseInt(it.quantity != null ? it.quantity : it.qty, 10) || 0));
+                if (!id || !q || id.includes('/')) return;
+                qtyById.set(id, (qtyById.get(id) || 0) + q);
+            });
+            const ids = [...qtyById.keys()];
+            const refs = ids.map(id => db.collection('products').doc(id));
+            const snaps = await Promise.all(refs.map(r => tx.get(r)));
+
+            const phone = cleanPhone(o.customerPhone);
+            const phoneOk = phone && isValidPhone(phone);
+            const userRef = phoneOk ? db.collection('users').doc(phone) : null;
+            const userSnap = userRef ? await tx.get(userRef) : null;
+
+            // كل القراءات قبل الكتابات
+            let realTotal = 0;
+            const missing = [], shortages = [];
+            snaps.forEach((ps, i) => {
+                const q = qtyById.get(ids[i]);
+                if (!ps.exists) { missing.push(ids[i]); return; }
+                const p = ps.data() || {};
+                realTotal += (parseFloat(p.price) || 0) * q;
+                const cur = Math.max(0, Number(p.stock) || 0);
+                const uncounted = !!(window.ProductSync && ProductSync.isUncountedSinceReset &&
+                    ProductSync.isUncountedSinceReset({ lastCountedAt: p.lastCountedAt }));
+                if (q > cur && !uncounted) shortages.push({ id: ids[i], name: String(p.name || ''), qty: q, available: cur });
+                const next = Math.max(0, cur - q);
+                tx.update(refs[i], {
+                    stock: next,
+                    isOutOfStock: next <= 0 && !uncounted,
+                    soldCount: (Number(p.soldCount) || 0) + q,
+                    ...productStamp()
+                });
+            });
+            realTotal = Math.round(realTotal * 100) / 100;
+            const points = Math.floor(realTotal / 5);
+
+            let newBalance = null;
+            if (userRef && points > 0) {
+                newBalance = userPointsOf(userSnap && userSnap.exists ? userSnap.data() : null) + points;
+                tx.set(userRef, {
+                    phone: phone,
+                    points: newBalance,
+                    totalPoints: newBalance,
+                    lastOrder: firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true });
+                tx.set(db.collection(LOYALTY_PUBLIC).doc(phone), {
+                    points: newBalance,
+                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+            }
+
+            tx.update(orderRef, {
+                status: 'confirmed',
+                confirmedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                verifiedTotal: realTotal,
+                pointsCredited: userRef ? points : 0,
+                missingProducts: missing,
+                stockShortages: shortages
+            });
+            return { claimed: Number(o.total) || 0, realTotal, points: userRef ? points : 0, newBalance, missing, shortages, phoneOk };
+        });
+
+        let msg = `✅ تم تأكيد الطلب.\nالمجموع الحقيقي (من أسعار المحل): $${result.realTotal.toFixed(2)}`;
+        if (Math.abs(result.claimed - result.realTotal) > 0.01) {
+            msg += `\n⚠️ انتبه: المجموع اللي وصل من الزبون كان $${result.claimed.toFixed(2)} — اعتمد المجموع الحقيقي.`;
+        }
+        msg += result.phoneOk ? `\n🏆 نقاط مضافة: ${result.points}` : `\n⚠️ رقم الهاتف غير صالح، ما انضافت نقاط.`;
+        if (result.missing.length) msg += `\n❓ منتجات مش موجودة بالمحل: ${result.missing.length}`;
+        if (result.shortages.length) msg += `\n📦 نقص بالمخزون: ` + result.shortages.map(s => `${s.name} (طلب ${s.qty}، موجود ${s.available})`).join('، ');
+        alert(msg);
+    } catch (e) {
+        console.error('confirmWebOrder', e);
+        alert('❌ ما زبط التأكيد: ' + (e && e.message ? e.message : e));
+    }
+}
+window.confirmWebOrder = confirmWebOrder;
+
+function orderConfirmButtonHtml(order, rawId) {
+    if (order && order.status === 'confirmed') {
+        return `<span style="color:#27ae60; font-weight:bold; margin-left:5px;">✔️ مؤكد</span>`;
+    }
+    return `<button onclick="confirmWebOrder(${jsArg(rawId)})" style="background: #27ae60; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">✅ تأكيد وخصم</button>`;
 }
 // متغير عالمي لحفظ رابط الواتساب واستخدامه لاحقاً
 window.currentWhatsAppUrl = "";
@@ -428,22 +967,24 @@ async function checkout() {
     // -------------------------------------------------------
 
     // --- إضافة: طلب رقم الهاتف لحفظ النقاط دون حذف أسطرك ---
-    const customerPhone = prompt("يرجى إدخال رقم هاتفك لحفظ نقاط الولاء:");
-    if (!customerPhone) return alert("الرقم ضروري لحفظ نقاطك وتأكيد الطلب!");
+    const customerPhoneRaw = prompt("يرجى إدخال رقم هاتفك لحفظ نقاط الولاء:");
+    if (!customerPhoneRaw) return alert("الرقم ضروري لحفظ نقاطك وتأكيد الطلب!");
+    const customerPhone = cleanPhone(customerPhoneRaw);
+    if (!isValidPhone(customerPhone)) return alert("رقم الهاتف غير صحيح! اكتب الرقم بالأرقام فقط (مثال: 81123456).");
     // -------------------------------------------------------
 
     // --- إضافة: جلب ملاحظات الطلب من الحقل ---
-    const orderNotes = document.getElementById('order-notes') ? document.getElementById('order-notes').value : "";
+    const orderNotes = (document.getElementById('order-notes') ? document.getElementById('order-notes').value : "").slice(0, 500);
     // -------------------------------------------------------
 
     // --- إضافة: جلب تاريخ ووقت التوصيل المفضل ---
-    const deliveryDate = document.getElementById('delivery-date') ? document.getElementById('delivery-date').value : "غير محدد";
-    const deliveryTime = document.getElementById('delivery-time') ? document.getElementById('delivery-time').value : "غير محدد";
+    const deliveryDate = String(document.getElementById('delivery-date') ? document.getElementById('delivery-date').value : "غير محدد").slice(0, 30);
+    const deliveryTime = String(document.getElementById('delivery-time') ? document.getElementById('delivery-time').value : "غير محدد").slice(0, 30);
     // -------------------------------------------------------
 
     // --- إضافة: جلب الموقع الجغرافي (رابط الخريطة) ---
-    const customerLocation = document.getElementById('location-url') ? document.getElementById('location-url').value : "";
-    const manualAddress = document.getElementById('customer-address') ? document.getElementById('customer-address').value : "غير محدد";
+    const customerLocation = String(document.getElementById('location-url') ? document.getElementById('location-url').value : "").slice(0, 300);
+    const manualAddress = String(document.getElementById('customer-address') ? document.getElementById('customer-address').value : "غير محدد").slice(0, 300);
     // -------------------------------------------------------
 
     // --- إضافة: التحقق من ساعات العمل (8 صباحاً - 10 مساءً) ---
@@ -456,8 +997,8 @@ async function checkout() {
     }
     // -------------------------------------------------------
 
-    const totalUsd = parseFloat(document.getElementById('total-usd').innerText);
-    const payment = document.getElementById('payment-choice').value;
+    const totalUsd = Math.round((parseFloat(document.getElementById('total-usd').innerText) || 0) * 100) / 100;
+    const payment = String(document.getElementById('payment-choice').value || '').slice(0, 50);
     
     // تعريف المتغيرات المطلوبة للرسالة وقاعدة البيانات
     const orderId = "SS" + Date.now().toString().slice(-6);
@@ -479,17 +1020,27 @@ async function checkout() {
             manualAddress: manualAddress,       // حفظ العنوان المكتوب
             total: totalUsd,
             totalPrice: totalUsd,
-            items: cart,
+            // نرسل الحقول الضرورية بس (القواعد بترفض الطلبات الكبيرة/الغريبة)
+            items: cart.slice(0, 200).map(item => {
+                const out = {
+                    id: String(item.id || '').slice(0, 100),
+                    barcode: String(item.barcode || '').slice(0, 60),
+                    name: String(item.name || '').slice(0, 150),
+                    price: Number(item.price) || 0,
+                    quantity: Math.max(1, parseInt(item.quantity != null ? item.quantity : item.qty, 10) || 1)
+                };
+                if (item.priceLBP) out.priceLBP = Number(item.priceLBP) || 0;
+                return out;
+            }),
             points: pointsEarned,
             date: firebase.firestore.FieldValue.serverTimestamp(),
             timestamp: firebase.firestore.FieldValue.serverTimestamp(),
             payment: payment
         });
 
-        // --- إضافة: تحديث رصيد نقاط الزبون الإجمالي في Firebase ---
-        await updateCustomerPoints(customerPhone, pointsEarned);
-        const totalPointsNow = await getCustomerPoints(customerPhone);
-        // -------------------------------------------------------
+        // 🔐 النقاط ما بقت تنضاف من متصفح الزبون: بتنضاف لما الإدارة تأكّد الطلب (confirmWebOrder)
+        let totalPointsNow = 0;
+        try { totalPointsNow = await getCustomerPoints(customerPhone); } catch (e) { totalPointsNow = 0; }
 
         const trackingLink = `https://wa.me/96181479786?text=${encodeURIComponent("مرحباً، أود تتبع حالة طلبي رقم: #" + orderId)}`;
 
@@ -519,8 +1070,8 @@ async function checkout() {
 
         msg += `💰 *الإجمالي:* $${totalUsd}\n`;
         msg += `💳 *الدفع:* ${payment}\n`;
-        msg += `✨ *نقاط هذا الطلب:* ${pointsEarned} نقطة\n`;
-        msg += `🏆 *إجمالي نقاطك الآن:* ${totalPointsNow} نقطة\n\n`; // إظهار الرصيد الكلي
+        msg += `✨ *نقاط هذا الطلب:* ${pointsEarned} نقطة (بتنضاف بعد تأكيد الطلب)\n`;
+        msg += `🏆 *رصيدك الحالي:* ${totalPointsNow} نقطة\n\n`; // إظهار الرصيد الكلي
         msg += `📍 *لتتبع حالة طلبك اضغط هنا:*\n${trackingLink}`;
 
         const finalUrl = `https://wa.me/96181479786?text=${encodeURIComponent(msg)}`;
@@ -669,9 +1220,14 @@ function closeWhishModal() {
 
 // --- 2. عداد مبيعات اليوم (لوحة التحكم) - يقرأ 'total' المالي فقط ---
 function loadSalesStats() {
-    const todayStr = new Date().toLocaleDateString('en-CA'); 
+    const todayStr = new Date().toLocaleDateString('en-CA');
+    // توفير القراءات: طلبات اليوم فقط بدل كل الطلبات من أول يوم، ومستمع واحد فقط
+    if (window.__salesStatsUnsub) window.__salesStatsUnsub();
+    const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
 
-    db.collection("orders").onSnapshot((snapshot) => {
+    window.__salesStatsUnsub = db.collection("orders")
+      .where("date", ">=", firebase.firestore.Timestamp.fromDate(startOfToday))
+      .onSnapshot((snapshot) => {
         let dailyMoneyTotal = 0; 
         
         snapshot.forEach(doc => {
@@ -782,6 +1338,8 @@ async function deleteProduct(id) {
             // محاولة الحذف المباشر (للمنتجات التي تتطابق أسماؤها مع الباركود أو الـ ID)
             try {
                 await db.collection("products").doc(String(docId)).delete();
+                markProductDeleted(docId);
+                if (id && String(id) !== String(docId)) markProductDeleted(id);
             } catch (e) {
                 console.log("المحاولة المباشرة لم تحذف من السيرفر، الانتقال للفحص العميق...");
             }
@@ -807,6 +1365,7 @@ async function deleteProduct(id) {
                         serverSnapshot.forEach(doc => {
                             console.log("تم العثور على المستند الحقيقي على السيرفر وحذفه:", doc.id);
                             batch.delete(doc.ref);
+                            markProductDeleted(doc.id, batch);
                         });
                         // تنفيذ الحذف الجماعي الفعلي على السيرفر
                         await batch.commit();
@@ -889,32 +1448,74 @@ function closeSecureModal() {
 }
 
 // دالة التحقق والمعالجة (تضم كافة أكوادك الأصلية الحالية للتشفير والفايربيس والإحصائيات)
-function submitSecureAdmin() {
-    const loginBtn = document.getElementById('login-btn');
-    const dashboard = document.getElementById('admin-dashboard');
+// 🔐 تحقق موحّد: أول شي حساب المتجر (Firebase)، بعدين الرمز المحفوظ مشفّر بـ secure/pins
+// (ما في ولا كلمة سر مكتوبة بالكود)
+async function verifyStaffPin(kind, pin, label) {
+    if (!pin) return false;
+    if (!window.AuthGate) { alert('ملف auth-gate.js ناقص'); return false; }
+    try {
+        await AuthGate.require({ title: label + ' — Stop & Shop', cancelable: true });
+    } catch (e) {
+        return false; // أُلغي تسجيل الدخول
+    }
+    return await AuthGate.checkPin(kind, pin, label);
+}
+
+// 🔑 تغيير أي رمز سري من لوحة الإدارة
+const STAFF_PIN_KINDS = [
+    ['admin', 'لوحة إدارة الموقع'],
+    ['finance', 'المالية + فتح الكاشير من الموقع'],
+    ['reports', 'تقارير الكاشير + كاشف الأسعار'],
+    ['dashboard', 'لوحة إدارة الكاشير'],
+    ['inventory', 'الجردة'],
+    ['lock', 'قفل شاشة الكاشير']
+];
+async function changeStaffPinPrompt() {
+    if (!isAdmin || !window.AuthGate) return alert('للإدارة فقط');
+    const menu = STAFF_PIN_KINDS.map((k, i) => `${i + 1}- ${k[1]}`).join('\n');
+    const pick = prompt('أي رمز بدك تغيّر؟ اكتب الرقم:\n\n' + menu);
+    if (pick === null) return;
+    const item = STAFF_PIN_KINDS[(parseInt(pick, 10) || 0) - 1];
+    if (!item) return alert('رقم غلط');
+    await AuthGate.changePin(item[0], item[1]);
+}
+window.changeStaffPinPrompt = changeStaffPinPrompt;
+
+let secureAdminBusy = false;
+async function submitSecureAdmin() {
+    if (secureAdminBusy) return;
     const password = document.getElementById('secure-admin-input').value;
-    
     if (!password) return;
 
-    // تشفير الكلمة التي تدخلها الآن للمقارنة (كودك الأصلي)
-    const encodedPassword = btoa(password);
-    
-    // هذا هو الكود المشفر لكلمة bassam1632004 (كودك الأصلي)
-    const storedHash = "YmFzc2FtMTYzMjAwNA==";
+    secureAdminBusy = true;
+    try {
+        if (await verifyStaffPin('admin', password, 'لوحة الإدارة')) {
+            document.getElementById('secure-password-modal').style.display = 'none';
+            enterAdminMode();
+        } else {
+            alert("كلمة المرور خاطئة!");
+            document.getElementById('secure-admin-input').value = '';
+            document.getElementById('secure-admin-input').focus();
+        }
+    } finally {
+        secureAdminBusy = false;
+    }
+}
 
-    if (encodedPassword === storedHash) {
+function enterAdminMode() {
+    const loginBtn = document.getElementById('login-btn');
+    const dashboard = document.getElementById('admin-dashboard');
+    {
         isAdmin = true;
-        
-        // إغلاق نافذة كلمة المرور بعد النجاح
-        document.getElementById('secure-password-modal').style.display = 'none';
-        
+        startAdminListeners();
+        switchProductsToFullSync(); // الإدارة بتحتاج كل الحقول (الكلفة...)
+
         document.getElementById('add-product-form').style.display = 'block';
         dashboard.style.display = 'block'; 
         loginBtn.innerHTML = '<i class="fas fa-user-shield"></i> خروج';
         
         // تفعيل الإشعارات والإحصائيات الأصلية الخاصة بك كاملة
         if ("Notification" in window) Notification.requestPermission();
-        loadSalesStats(); 
         updateDashboardStats();
         
         // 🛠️ تعديل أمان وسرعة: تصفير عداد الواجهة الرئيسية عند الدخول وتطبيق التجزئة الذكية
@@ -936,10 +1537,6 @@ function submitSecureAdmin() {
         watchNewOrders();
         
         console.log("تم الدخول بنجاح");
-    } else {
-        alert("كلمة المرور خاطئة! تأكد من كتابة الأحرف الصغيرة.");
-        document.getElementById('secure-admin-input').value = '';
-        document.getElementById('secure-admin-input').focus();
     }
 }
 
@@ -1012,9 +1609,7 @@ async function saveProduct() {
 
     const imageInput = document.getElementById('new-image');
     let image = imageInput ? imageInput.value.trim() : "";
-    if (!image && name) {
-        image = `https://via.placeholder.com/150?text=${encodeURIComponent(name)}`;
-    }
+    // بلا صورة = منخليها فاضية والموقع بيعرض لوغو المحل (via.placeholder وقف عن الشغل)
 
     const isOutOfStockCheck = document.getElementById('out-of-stock-check');
     const isOutOfStock = isOutOfStockCheck ? isOutOfStockCheck.checked : false;
@@ -1084,7 +1679,7 @@ async function saveProduct() {
         unitType,
         linkedPieceId: unitType === 'box' ? linkedPieceId : '',
         piecesPerBox: unitType === 'box' ? piecesPerBox : 0,
-        lastUpdated: Date.now()
+        ...productStamp()
     };
 
     if (!id && !existingProduct) {
@@ -1125,6 +1720,11 @@ function editProduct(idOrBarcode) {
     );
     if (!product) {
         console.warn("لم يتم العثور على المنتج:", idOrBarcode);
+        return;
+    }
+    // نسخة الزوار ما فيها سعر الكلفة: ما منسمح بالتعديل قبل ما توصل نسخة الإدارة الكاملة (حتى ما تنمحى الكلفة)
+    if (productsSource !== 'full' || !window.ProductSync || !ProductSync.size) {
+        alert("⏳ عم يتحمّل كامل بيانات الأصناف للإدارة... جرّب بعد شوي");
         return;
     }
 
@@ -1251,7 +1851,7 @@ function printInvoice(printWindow) {
             <div style="font-size: 13px; margin-bottom: 20px; line-height: 1.6;">
                 <p><b>رقم الطلب:</b> #SS${Date.now().toString().slice(-6)}</p>
                 <p><b>التاريخ:</b> ${date}</p>
-                <p><b>طريقة الدفع:</b> <span style="background: #f4f4f4; padding: 2px 8px; border-radius: 4px;">${paymentMethod}</span></p>
+                <p><b>طريقة الدفع:</b> <span style="background: #f4f4f4; padding: 2px 8px; border-radius: 4px;">${escapeHtml(paymentMethod)}</span></p>
             </div>
 
             <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
@@ -1276,9 +1876,9 @@ function printInvoice(printWindow) {
         invoiceContent += `
             <tr style="border-bottom: 1px solid #eee;">
                 <td style="padding: 10px 0; font-size: 14px; line-height: 1.4;">
-                    <b>${item.name}</b>
+                    <b>${escapeHtml(item.name)}</b>
                 </td>
-                <td style="text-align: center; padding: 10px 0;">${item.quantity}</td>
+                <td style="text-align: center; padding: 10px 0;">${escapeHtml(item.quantity)}</td>
                 <td style="text-align: left; padding: 10px 0; font-weight: bold; font-size: 13px; line-height: 1.4;">
                     <span style="color: #c0392b;">$${itemTotalUSD.toFixed(2)}</span>
                     <br>
@@ -1390,9 +1990,8 @@ function updateDashboardStats() {
 window.addEventListener('load', () => {
     loadProducts();      
     loadSavedCart();     
-    checkFirstVisit();  
-    loadLoyaltyCustomersRealtime(); 
-    loadSalesStats(); // أضف هذا السطر هنا
+    checkFirstVisit();
+    // 🔐 loadLoyaltyCustomersRealtime / loadSalesStats انتقلت إلى startAdminListeners (بعد دخول الإدارة)
 });
 // دالة إغلاق رسالة الترحيب
 function closeWelcome() {
@@ -1412,7 +2011,8 @@ window.addEventListener('load', () => {
 });
 function loadSalesHistory() {
     // 1. جلب البيانات مع الترتيب التلقائي حسب التاريخ الأقرب (الأحدث أولاً)
-    db.collection("orders")
+    if (window.__salesHistUnsub) window.__salesHistUnsub(); // منع تكرار المستمع عند كل فتح للوحة
+    window.__salesHistUnsub = db.collection("orders")
       .orderBy("timestamp", "desc") // ترتيب تنازلي بناءً على التوقيت المخزن في الفايربيز
       .limit(50)
       .onSnapshot(snapshot => {
@@ -1469,16 +2069,18 @@ function loadSalesHistory() {
             }
 
             // بناء السطر مع إضافة زر الحذف بجانب زر الطباعة في حقل التحكم
+            if (!isFinite(total)) total = 0;
             salesBody.innerHTML += `
-                <tr class="order-row" data-id="${rawId}" style="display: table-row !important;">
-                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center;">${displayOrderId}</td>
+                <tr class="order-row" data-id="${escapeHtml(rawId)}" style="display: table-row !important;">
+                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center;">${escapeHtml(displayOrderId)}</td>
                     <td class="total-cell" style="padding: 10px; color: #e74c3c !important; font-weight: bold; text-align: center;">$ ${total.toFixed(2)}</td>
-                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center; direction: ltr;">${orderDate}</td>
+                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center; direction: ltr;">${escapeHtml(orderDate)}</td>
                     <td style="padding: 10px; text-align: center;">
-                        <button onclick="printArchiveOrder('${rawId}')" style="background: #34495e; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">
+                        ${orderConfirmButtonHtml(order, rawId)}
+                        <button onclick="printArchiveOrder(${jsArg(rawId)})" style="background: #34495e; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">
                             <i class="fas fa-print"></i> طباعة
                         </button>
-                        <button onclick="deleteOrder('${rawId}', '${displayOrderId}')" style="background: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer;">
+                        <button onclick="deleteOrder(${jsArg(rawId)}, ${jsArg(displayOrderId)})" style="background: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer;">
                             <i class="fas fa-trash-alt"></i> حذف
                         </button>
                     </td>
@@ -1534,17 +2136,19 @@ function fallbackLoadSalesHistory() {
             const displayOrderId = order.orderId || order.id || rawId;
             let orderDate = order.date ? (typeof order.date.toDate === 'function' ? order.date.toDate().toLocaleString('ar-EG') : order.date) : 'غير محدد';
             let total = order.total !== undefined ? parseFloat(order.total) : 0;
+            if (!isFinite(total)) total = 0;
 
             salesBody.innerHTML += `
-                <tr class="order-row" data-id="${rawId}">
-                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center;">${displayOrderId}</td>
+                <tr class="order-row" data-id="${escapeHtml(rawId)}">
+                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center;">${escapeHtml(displayOrderId)}</td>
                     <td style="padding: 10px; color: #e74c3c !important; font-weight: bold; text-align: center;">$ ${total.toFixed(2)}</td>
-                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center; direction: ltr;">${orderDate}</td>
+                    <td style="padding: 10px; color: #2c3e50 !important; font-weight: bold; text-align: center; direction: ltr;">${escapeHtml(orderDate)}</td>
                     <td style="padding: 10px; text-align: center;">
-                        <button onclick="printArchiveOrder('${rawId}')" style="background: #34495e; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">
+                        ${orderConfirmButtonHtml(order, rawId)}
+                        <button onclick="printArchiveOrder(${jsArg(rawId)})" style="background: #34495e; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">
                             <i class="fas fa-print"></i> طباعة
                         </button>
-                        <button onclick="deleteOrder('${rawId}', '${displayOrderId}')" style="background: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer;">
+                        <button onclick="deleteOrder(${jsArg(rawId)}, ${jsArg(displayOrderId)})" style="background: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer;">
                             <i class="fas fa-trash-alt"></i> حذف
                         </button>
                     </td>
@@ -1775,10 +2379,7 @@ window.addEventListener('load', () => {
     if (typeof loadProducts === "function") loadProducts();      // جلب المنتجات
     if (typeof loadSavedCart === "function") loadSavedCart();     // استرجاع السلة
     if (typeof checkFirstVisit === "function") checkFirstVisit();   // فحص الترحيب
-    if (typeof loadSalesStats === "function") loadSalesStats();    // تحميل إحصائيات المبيعات
-    
-    // تشغيل دالة جلب فواتير الأرشيف فور فتح الصفحة لتظهر مباشرة للعين
-    loadSalesHistory();
+    // 🔐 إحصائيات المبيعات وأرشيف الطلبات صارت تُحمَّل فقط بعد دخول الإدارة (startAdminListeners)
 
     // تنبيه مخصص لمستخدمي الأيفون (لأن Safari لا يدعم التثبيت التلقائي)
     const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) && !window.navigator.standalone;
@@ -1899,7 +2500,7 @@ function enableLiveOrderAlerts() {
     db.collection("orders").onSnapshot((snapshot) => {
         snapshot.docChanges().forEach((change) => {
             // إذا تمت إضافة طلب جديد وكان المسؤول مسجلاً دخوله
-            if (change.type === "bassam1632004" && isAdmin) {
+            if (change.type === "added" && isAdmin) {
                 
                 // 1. تشغيل صوت "رنة" مميزة
                 const alertSound = new Audio('https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3');
@@ -2083,7 +2684,7 @@ function showProductSticker(product) {
                 <i class="fas fa-check-circle"></i> تم التعرف على المنتج
             </div>
             
-            <img src="${product.image || 'https://cdn-icons-png.flaticon.com/512/679/679821.png'}" alt="${product.name}" style="width: 90px; height: 90px; object-fit: contain; margin-bottom: 10px;">
+            <img src="${productImageSrc(product)}" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}'" alt="${product.name}" style="width: 90px; height: 90px; object-fit: contain; margin-bottom: 10px;">
             
             <div class="sticker-info">
                 <h3 style="font-size: 1.1rem; margin: 5px 0; color:#2c3e50;">${product.name}</h3>
@@ -2144,14 +2745,14 @@ function closeModal() {
 
 
 // دالة فك قفل الإدارة داخل النافذة
+// 🔐 بلا كلمة سر بالكود: بتنفتح بس للإدارة المسجّلة (حساب المتجر + رمز الإدارة)
 function unlockAdmin() {
-    const pass = prompt("أدخل كلمة مرور المسؤول:");
-    if (pass === "1234") {
-        document.getElementById('admin-action-section').style.display = 'block';
-        document.getElementById('admin-trigger').style.display = 'none';
-    } else {
-        alert("خطأ!");
+    if (!isAdmin) {
+        alert("ادخل على لوحة الإدارة أولاً.");
+        return;
     }
+    document.getElementById('admin-action-section').style.display = 'block';
+    document.getElementById('admin-trigger').style.display = 'none';
 }
 
 async function addPointsViaAdmin() {
@@ -2172,15 +2773,11 @@ async function addPointsViaAdmin() {
         statusLabel.innerText = "⏳ جاري تحديث بيانات الزبون...";
         statusLabel.style.color = "#f39c12";
 
-        // تحديث رصيد الزبون في Firestore
-        const userRef = db.collection("users").doc(phone);
-        
-        await userRef.set({
-            phone: phone,
-            points: firebase.firestore.FieldValue.increment(earnedPoints),
+        // تحديث رصيد الزبون في Firestore (users + النسخة العامة)
+        await addLoyaltyPoints(phone, earnedPoints, {
             lastManualUpdate: firebase.firestore.FieldValue.serverTimestamp(),
             lastPurchaseAmount: amount
-        }, { merge: true });
+        });
 
         // نجاح العملية
         statusLabel.style.color = "#27ae60";
@@ -2207,12 +2804,12 @@ function loadCustomers() {
             const date = user.lastUpdate ? user.lastUpdate.toDate().toLocaleDateString('ar-EG') : 'لا يوجد';
             list.innerHTML += `
     <tr>
-        <td><b>${doc.id}</b></td>
-        <td class="points-badge">${user.points || 0} نقطة</td>
-        <td>${date}</td>
+        <td><b>${escapeHtml(doc.id)}</b></td>
+        <td class="points-badge">${escapeHtml(user.points || 0)} نقطة</td>
+        <td>${escapeHtml(date)}</td>
         <td>
-            <button class="quick-add" onclick="quickAdd('${doc.id}')">إضافة $5</button>
-            <button class="delete-btn" onclick="deleteCustomer('${doc.id}')" style="background: #ebedef; color: #c0392b; border: 1px solid #c0392b; padding: 5px 10px; border-radius: 5px; cursor: pointer; margin-right: 5px;">
+            <button class="quick-add" onclick="quickAdd(${jsArg(doc.id)})">إضافة $5</button>
+            <button class="delete-btn" onclick="deleteCustomer(${jsArg(doc.id)})" style="background: #ebedef; color: #c0392b; border: 1px solid #c0392b; padding: 5px 10px; border-radius: 5px; cursor: pointer; margin-right: 5px;">
                 <i class="fas fa-trash"></i>
             </button>
         </td>
@@ -2224,8 +2821,7 @@ function loadCustomers() {
 async function deleteCustomer(phone) {
     if (confirm(`هل أنت متأكد من حذف الزبون صاحب الرقم (${phone}) نهائياً من نظام الولاء؟`)) {
         try {
-            const db = firebase.firestore();
-            await db.collection("users").doc(phone).delete();
+            await deleteLoyaltyCustomerDocs(phone);
             alert("✅ تم حذف الزبون بنجاح");
         } catch (error) {
             console.error("خطأ في الحذف: ", error);
@@ -2243,10 +2839,11 @@ async function confirmManualPoints() {
 
     const pointsEarned = Math.floor(amount / 5);
 
-    await db.collection("users").doc(phone).set({
-        points: firebase.firestore.FieldValue.increment(pointsEarned),
-        lastUpdate: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
+    try {
+        await addLoyaltyPoints(phone.trim(), pointsEarned);
+    } catch (e) {
+        return alert("خطأ: " + (e && e.message ? e.message : e));
+    }
 
     alert(`تمت إضافة ${pointsEarned} نقطة بنجاح!`);
     hideManualAddForm();
@@ -2254,14 +2851,10 @@ async function confirmManualPoints() {
 
 // 3. وظيفة سريعة لإضافة نقاط (مثلاً عند شراء قطعة بـ 5$)
 async function quickAdd(phone) {
-    await db.collection("users").doc(phone).update({
-        points: firebase.firestore.FieldValue.increment(1),
-        lastUpdate: firebase.firestore.FieldValue.serverTimestamp()
-    });
+    await addLoyaltyPoints(phone, 1);
 }
 
-// تشغيل جلب البيانات عند فتح الصفحة
-loadCustomers();
+// 🔐 لم يعد يُشغَّل عند فتح الصفحة: قائمة الزبائن للإدارة فقط (loadLoyaltyCustomersRealtime بعد الدخول)
 
 // دالات إظهار وإخفاء النافذة
 function showManualAddForm() { document.getElementById('manual-points-modal').style.display = 'flex'; }
@@ -2311,7 +2904,7 @@ function updateOffersBanner(productsList) {
                 
                 slider.innerHTML += `
                     <div class="banner-item">
-                        <img src="${product.image}">
+                        <img src="${productImageSrc(product)}" loading="lazy" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}'">
                         <div style="flex-grow: 1; text-align: right;">
                             <span class="banner-discount-badge">خصم ${discount}%</span>
                             <h4 style="margin: 5px 0; font-size: 0.9rem;">${product.name}</h4>
@@ -2408,14 +3001,13 @@ async function checkMyPoints() {
     resultDiv.innerText = "جاري الفحص... ⏳";
 
     try {
-        const userRef = db.collection("users").doc(phone);
-        const doc = await userRef.get();
+        const cleaned = cleanPhone(phone);
+        const doc = isValidPhone(cleaned) ? await db.collection(LOYALTY_PUBLIC).doc(cleaned).get() : null;
 
-        if (doc.exists) {
-            const userData = doc.data();
-            const totalPoints = userData.points || 0;
-            
-            resultDiv.style.color = "#27ae60"; 
+        if (doc && doc.exists) {
+            const totalPoints = Number(doc.data().points) || 0;
+
+            resultDiv.style.color = "#27ae60";
             resultDiv.innerHTML = `رصيدك الحالي هو: <span style="font-size: 28px;">${totalPoints}</span> نقطة 🏆`;
         } else {
             resultDiv.style.color = "#e74c3c"; 
@@ -2662,10 +3254,7 @@ async function deleteStaff(docId, staffName) {
 }
 
 // تشغيل التلقائي عند تحميل الصفحة
-document.addEventListener("DOMContentLoaded", listenToStaffChanges);
-if (document.readyState === "complete" || document.readyState === "interactive") {
-    listenToStaffChanges();
-}
+// 🔐 جدول الموظفين (فيه الرموز) بيتحمّل فقط بعد دخول الإدارة — من startAdminListeners
 async function resetTodaySales() {
     if (confirm("هل أنت متأكد من تصفير مبيعات اليوم؟ لا يمكن التراجع عن هذه الخطوة!")) {
         const startOfDay = new Date();
@@ -3008,13 +3597,12 @@ function closePassModal() {
     if(input) input.value = ''; 
 }
 
-function checkAdminPassword() {
+async function checkAdminPassword() {
     const input = document.getElementById('adminPassInput');
     if(!input) return;
     const enteredPass = input.value;
-    const correctPass = "2004"; 
 
-    if (enteredPass === correctPass) {
+    if (await verifyStaffPin('finance', enteredPass, 'فتح الكاشير')) {
         window.location.href = "cashier.html";
     } else {
         alert("كلمة المرور خاطئة!");
@@ -3043,22 +3631,28 @@ async function loadInventory() {
     tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">جاري ترتيب المخزن... <i class="fas fa-sort-amount-down-alt"></i></td></tr>';
 
     try {
-        const snapshot = await db.collection("products").get();
-        
-        if (snapshot.empty) {
-            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">لا توجد منتجات.</td></tr>';
-            return;
-        }
-
         let productsList = [];
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            productsList.push({
-                id: doc.id,
-                ...data,
-                stock: (data.stock !== undefined && data.stock !== null) ? data.stock : 0
+        // توفير القراءات: المنتجات محمّلة أصلاً بالذاكرة (loadProducts)، ما في داعي نقرأ 15,000 صنف مرة تانية
+        if (Array.isArray(products) && products.length > 0) {
+            productsList = products.map(p => ({
+                ...p,
+                stock: (p.stock !== undefined && p.stock !== null) ? p.stock : 0
+            }));
+        } else {
+            const snapshot = await db.collection("products").get();
+            if (snapshot.empty) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">لا توجد منتجات.</td></tr>';
+                return;
+            }
+            snapshot.forEach(doc => {
+                const data = doc.data();
+                productsList.push({
+                    id: doc.id,
+                    ...data,
+                    stock: (data.stock !== undefined && data.stock !== null) ? data.stock : 0
+                });
             });
-        });
+        }
 
         // ترتيب المنتجات حسب النواقص لتظهر في الصدارة
         productsList.sort((a, b) => a.stock - b.stock);
@@ -3155,7 +3749,8 @@ async function updateStock(productId, currentStock) {
         
         // 1. الحفظ الذكي والآمن في الفايربيس (كودك المحدث)
         await db.collection("products").doc(productId).update({
-            stock: firebase.firestore.FieldValue.increment(addedValue)
+            stock: firebase.firestore.FieldValue.increment(addedValue),
+            ...productStamp()
         });
         
         // 🛠️ التحديث الذكي: تحديث القيمة داخل المصفوفات المحلية فوراً
@@ -3229,7 +3824,7 @@ async function updateGlobalExchangeRate(newRate) {
 // تشغيل المستمعات والتحميلات بأمان لجميع الصفحات
 // تشغيل المستمعات والتحميلات بأمان لجميع الصفحات
 document.addEventListener('DOMContentLoaded', () => {
-    if (typeof loadInventory === 'function') loadInventory();
+    // 🔐/توفير: جدول المخزن للإدارة فقط، بيتحمّل عند دخول الإدارة (enterAdminMode) مش لكل زائر
 
     document.getElementById('new-price')?.addEventListener('input', convertToLBP);
     document.getElementById('new-price-lbp')?.addEventListener('input', convertToUSD);
@@ -3360,11 +3955,10 @@ function closeFinanceModal() {
 }
 
 // دالة التحقق الآمنة والمعالجة المضافة لتشغيل الكود السري الخاص بك
-function submitFinancePassword() {
+async function submitFinancePassword() {
     const pass = document.getElementById('finance-admin-input').value;
-    
-    // شرط التحقق الأصلي الخاص بك (لم يتغير منه حرف)
-    if (pass === "2004") { 
+
+    if (await verifyStaffPin('finance', pass, 'المالية')) {
         document.getElementById('finance-password-modal').style.display = 'none';
         window.location.href = "finance.html";
     } else {
@@ -3494,10 +4088,9 @@ window.processAndUploadCSV = function() {
 
                 // 🛠️ استخراج رابط الصورة من الملف، أو إنشاء رابط صورة منتج فريد ومباشر مضمون التحميل 100%
                 let image = (imageIndex !== -1 && columns[imageIndex]) ? columns[imageIndex].trim() : "";
-                if (!image || image === "" || image.includes("unsplash.com") || image.includes("via.placeholder.com")) {
-                    // توزيع صور منتجات حقيقية ومتنوعة بناءً على ID المنتج لضمان السرعة وعدم الحظر
-                    const imgId = (parseInt(id) % 30) + 1;
-                    image = `https://cdn.dummyjson.com/product-images/${imgId}/thumbnail.jpg`;
+                if (!image || image.includes("unsplash.com") || image.includes("via.placeholder.com")) {
+                    // بلا صورة حقيقية: فاضية، والموقع بيعرض لوغو المحل (الصور العشوائية كانت تضلّل الزبون)
+                    image = "";
                 }
 
                 if (!name || !id) continue;
@@ -3527,7 +4120,8 @@ window.processAndUploadCSV = function() {
                     isOutOfStock: stock <= 0, // 🛠️ تحديث حالة التوفر تلقائياً
                     barcode: barcode,
                     image: image,     // 🛠️ حفظ الصورة في المستند بـ Firebase
-                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                    ...productStamp()
                 }, { merge: true });
 
                 batchCount++;
@@ -3663,7 +4257,10 @@ async function loadTodayStaffPerformance() {
 
         // 2. جلب فواتير اليوم من مجموعة الفواتير (تأكد من مطابقة اسم الـ Collection لديك مثلاً 'sales' أو 'orders')
         // سنعتمد هنا على اسم الـ Collection الشائع في ملفك وهو 'sales' أو 'orders'
-        const salesSnap = await db.collection('sales').get(); 
+        // توفير القراءات: فواتير اليوم فقط بدل كل الفواتير من أول يوم
+        const salesSnap = await db.collection('sales')
+            .where('time', '>=', firebase.firestore.Timestamp.fromDate(startOfDay))
+            .get();
 
         let todayTotalUSD = 0;
         let todayOrdersCount = 0;
@@ -3738,13 +4335,14 @@ async function loadTodayStaffPerformance() {
 }
 
 // تشغيل الدالة تلقائياً عند تحميل الصفحة لضمان عرض البيانات فوراً
-window.addEventListener('DOMContentLoaded', () => {
-    if (typeof loadTodayStaffPerformance === "function") {
-        loadTodayStaffPerformance();
-        // إعادة التشغيل كل دقيقة لتحديث الأرقام حية
-        setInterval(loadTodayStaffPerformance, 60000); 
-    }
-});
+// 🔐/توفير: أداء الموظفين للإدارة فقط — بيشتغل من startAdminListeners بعد الدخول، كل 5 دقايق
+function startStaffPerformanceTimer() {
+    if (window.__staffPerfTimer) return;
+    loadTodayStaffPerformance();
+    window.__staffPerfTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') loadTodayStaffPerformance();
+    }, 5 * 60 * 1000);
+}
 // دالة تحويل سعر الشراء من دولار إلى ليرة لبنانية تلقائياً
 // دالة تحويل سعر الشراء من دولار إلى ليرة لبنانية تلقائياً
 function convertCostToLBP() {
@@ -3783,13 +4381,10 @@ function addManualPoints(userId, pointsAmount = 1) {
 
     // تأكيد العملية لحماية البيانات من الضغط العشوائي
     if (confirm(`هل تريد إضافة نقاط بقيمة 5$ (تعادل ${pointsAmount} نقطة) لحساب هذا الزبون؟`)) {
-        const customerRef = db.collection("users").doc(userId);
-
-        // استخدام increment لزيادة النقاط بشكل تراكمي حياً في السيرفر دون مسح البيانات القديمة
-        customerRef.set({
-            totalPoints: firebase.firestore.FieldValue.increment(pointsAmount),
+        // users + النسخة العامة سوا
+        addLoyaltyPoints(userId, pointsAmount, {
             lastPurchase: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true })
+        })
         .then(() => {
             alert("🎯 تم إضافة النقاط بنجاح وتحديث حساب الزبون!");
         })
@@ -3826,13 +4421,13 @@ function loadLoyaltyCustomersRealtime() {
             // بناء أسطر الجدول وتمرير المعرف doc.id لدالة الإضافة ودالة الحذف بنجاح
             listContainer.innerHTML += `
                 <tr>
-                    <td style="font-weight: 700; direction: ltr; text-align: right;">${customerPhone}</td>
-                    <td style="font-weight: bold; color: #2ecc71;">${totalPoints} نقطة</td>
-                    <td>${lastActivity}</td>
+                    <td style="font-weight: 700; direction: ltr; text-align: right;">${escapeHtml(customerPhone)}</td>
+                    <td style="font-weight: bold; color: #2ecc71;">${escapeHtml(totalPoints)} نقطة</td>
+                    <td>${escapeHtml(lastActivity)}</td>
                     <td>
-                        <button class="btn-add-5" style="background-color: #2ecc71; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;" onclick="addManualPoints('${doc.id}', 1)">إضافة 5$</button>
-                        
-                        <button class="btn-delete" style="background-color: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer;" onclick="deleteLoyaltyUser('${doc.id}')">
+                        <button class="btn-add-5" style="background-color: #2ecc71; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;" onclick="addManualPoints(${jsArg(doc.id)}, 1)">إضافة 5$</button>
+
+                        <button class="btn-delete" style="background-color: #e74c3c; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer;" onclick="deleteLoyaltyUser(${jsArg(doc.id)})">
                             <i class="fas fa-trash"></i>
                         </button>
                     </td>
@@ -3849,7 +4444,7 @@ function deleteLoyaltyUser(userId) {
     
     // إظهار نافذة تأكيد حمايةً من الحذف بالخطأ
     if (confirm("هل أنت متأكد من حذف هذا الزبون نهائياً؟ لا يمكن التراجع عن هذه العملية.")) {
-        db.collection("users").doc(userId).delete()
+        deleteLoyaltyCustomerDocs(userId)
         .then(() => {
             alert("تم حذف الزبون بنجاح.");
         })
@@ -3876,7 +4471,8 @@ async function addStockQuantity(productId, productName) {
     try {
         // تحديث الكمية تراكمياً في السيرفر باستخدام increment
         await db.collection('products').doc(productId).update({
-            stock: firebase.firestore.FieldValue.increment(addedQty)
+            stock: firebase.firestore.FieldValue.increment(addedQty),
+            ...productStamp()
         });
 
         alert(`تم إضافة ${addedQty} قطع بنجاح لمنتج ${productName}.`);
@@ -4546,18 +5142,17 @@ function saveSupplierOrderFromModal() {
     else if (typeof loadProducts === 'function') loadProducts();
     else location.reload(); 
 }
-function openPriceChecker() {
-    // حدد كلمة المرور المطلوبة هنا (مثلاً: 1234)
-    const SECRET_PASSWORD = "1632004"; 
-
+async function openPriceChecker() {
     // إظهار نافذة إدخال كلمة المرور
     const userPassword = prompt("🔒 يرجى إدخال كلمة المرور لفتح كاشف الأسعار:");
+    if (userPassword === null) return;
 
-    // التحقق من صحة كلمة المرور
-    if (userPassword === SECRET_PASSWORD) {
-        // فتح الصفحة في نافذة/تبويب جديد
-        window.open('price_checker.html', '_blank');
-    } else if (userPassword !== null) {
+    // التحقق (الرمز محفوظ مشفّر بـ Firebase — نفس رمز التقارير)
+    if (await verifyStaffPin('reports', userPassword, 'كاشف الأسعار')) {
+        // فتح الصفحة في تبويب جديد (ولو المتصفح منعه، منفتحها بنفس التبويب)
+        const w = window.open('price_checker.html', '_blank');
+        if (!w) window.location.href = 'price_checker.html';
+    } else {
         // في حال كانت كلمة المرور خاطئة ولم يضغط المستخدم على Cancel
         alert("❌ كلمة المرور غير صحيحة!");
     }
@@ -4584,7 +5179,8 @@ async function consumeStockWithAutoBox(product, qtyNeeded) {
         const nextStock = currentStock - qtyNeeded;
         await db.collection("products").doc(docId).update({
             stock: nextStock,
-            isOutOfStock: nextStock <= 0
+            isOutOfStock: nextStock <= 0,
+            ...productStamp()
         });
         product.stock = nextStock;
         product.isOutOfStock = nextStock <= 0;
@@ -4606,11 +5202,13 @@ async function consumeStockWithAutoBox(product, qtyNeeded) {
             const batch = db.batch();
             batch.update(db.collection("products").doc(boxDocId), {
                 stock: nextBoxStock,
-                isOutOfStock: nextBoxStock <= 0
+                isOutOfStock: nextBoxStock <= 0,
+                ...productStamp()
             });
             batch.update(db.collection("products").doc(docId), {
                 stock: nextPieceStock,
-                isOutOfStock: nextPieceStock <= 0
+                isOutOfStock: nextPieceStock <= 0,
+                ...productStamp()
             });
             await batch.commit();
 
@@ -4635,7 +5233,8 @@ async function consumeStockWithAutoBox(product, qtyNeeded) {
         const nextStock = currentStock - qtyNeeded;
         await db.collection("products").doc(docId).update({
             stock: nextStock,
-            isOutOfStock: nextStock <= 0
+            isOutOfStock: nextStock <= 0,
+            ...productStamp()
         });
         product.stock = nextStock;
         product.isOutOfStock = nextStock <= 0;
@@ -4656,11 +5255,13 @@ async function consumeStockWithAutoBox(product, qtyNeeded) {
             const batch = db.batch();
             batch.update(db.collection("products").doc(boxDocId), {
                 stock: nextBoxStock,
-                isOutOfStock: nextBoxStock <= 0
+                isOutOfStock: nextBoxStock <= 0,
+                ...productStamp()
             });
             batch.update(db.collection("products").doc(docId), {
                 stock: nextPieceStock,
-                isOutOfStock: nextPieceStock <= 0
+                isOutOfStock: nextPieceStock <= 0,
+                ...productStamp()
             });
             await batch.commit();
 
@@ -4786,7 +5387,7 @@ function displayProducts(productsList) {
         const card = document.createElement('div');
         card.className = `product-card ${outOfStockClass}`;
         card.innerHTML = `
-            ${badgeHTML} <img src="${product.image}" onerror="this.src='https://via.placeholder.com/150'">
+            ${badgeHTML} <img src="${productImageSrc(product)}" loading="lazy" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}';this.classList.add('img-fallback')" class="${productImageSrc(product) === PRODUCT_FALLBACK_IMG ? 'img-fallback' : ''}">
             ${adminButtons}
             <h3>${product.name}</h3>
             <div class="price-container">
@@ -4874,14 +5475,8 @@ async function addToCart(productId) {
 
     if (qtyInput) qtyInput.value = 1;
 
-    try {
-        const deducted = await consumeStockWithAutoBox(product, chosenQuantity);
-        if (!deducted) {
-            alert("تعذر خصم الكمية من المخزن.");
-        }
-    } catch (error) {
-        console.error("خطأ في تحديث المخزن:", error);
-    }
+    // 🔐 ما منخصم من المخزن من متصفح الزبون (القواعد بتمنعه، وكان أي حدا يقدر يصفّر المخزون)
+    // الخصم بيصير لما الإدارة تضغط "✅ تأكيد وخصم" على الطلب (confirmWebOrder)
 
     updateRewardProgress();
 }

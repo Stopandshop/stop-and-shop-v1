@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="auth-gate.js"></script>
     <link rel="icon" type="image/jpeg" href="logo.jpg">
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
     <style>
@@ -297,7 +299,11 @@ async function loadData(range, btn) {
         if(tbody) tbody.innerHTML = '';
 
         // 1. جلب مبيعات الكاشير من مجموعة (sales) وضبط شرط النطاق
-        const salesSnap = await db.collection("sales").get();
+        // نجلب فقط مبيعات الفترة المختارة بدل كل المبيعات (توفير كبير في حصة Firebase)
+        const salesSnap = await db.collection("sales")
+            .where("time", ">=", startTime)
+            .where("time", "<=", endTime)
+            .get();
         salesSnap.forEach(doc => {
             const data = doc.data();
             if (data && data.time) {
@@ -372,7 +378,10 @@ async function loadData(range, btn) {
         });
 
         // 3. جلب المصاريف من مجموعة (expenses) وضبط شرط النطاق
-        const expSnap = await db.collection("expenses").get();
+        const expSnap = await db.collection("expenses")
+            .where("time", ">=", startTime)
+            .where("time", "<=", endTime)
+            .get();
         expSnap.forEach(doc => {
             const data = doc.data();
             if (data && data.time) {
@@ -497,10 +506,17 @@ function closePasswordModal() {
 }
 
 // دالة التحقق من كلمة المرور المكتوبة
-function submitPassword() {
+async function submitPassword() {
     const passwordInput = document.getElementById('modal-password-input').value;
-    
-    if (passwordInput === "2004") {
+    let ok = false;
+    try {
+        if (window.AuthGate) {
+            await AuthGate.require({ title: 'المالية — Stop & Shop' });
+            ok = await AuthGate.checkPin('finance', passwordInput, 'المالية');
+        }
+    } catch (e) { ok = false; }
+
+    if (ok) {
         document.getElementById('password-modal').style.display = 'none';
         window.location.href = pendingTargetPage;
     } else {
@@ -511,7 +527,11 @@ function submitPassword() {
 }
 
     // تشغيل تلقائي عند فتح الصفحة لأول مرة لحساب مبيعات اليوم الحالي
-    window.onload = () => loadData('day');
+    // 🔐 المالية حساسة: لازم حساب المتجر مسجّل قبل تحميل أي رقم
+    window.onload = () => {
+        if (!window.AuthGate) { alert('ملف auth-gate.js ناقص'); return; }
+        AuthGate.require({ title: 'المالية — Stop & Shop' }).then(() => loadData('day'));
+    };
 </script>
 </body>
 </html>

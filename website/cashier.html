@@ -12,6 +12,9 @@
     <!-- مكتبات النظام الأساسية -->
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="product-sync.js"></script>
+    <script src="auth-gate.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     
@@ -724,7 +727,12 @@
     </button>
 
     <button class="btn-action btn-shift" onclick="openShiftSummaryModal()">
-        <i class="fas fa-clipboard-check"></i> ملخص الوردية
+        <i class="fas fa-clipboard-check"></i> إغلاق اليوم / الوردية
+    </button>
+
+    <button class="btn-action" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: white;" onclick="openInventoryPage()">
+        <i class="fas fa-boxes-stacked"></i> الجردة والمخزون
+        <span id="low-stock-badge" style="display:none; background:#fff; color:#ea580c; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
     </button>
 
     <button class="btn-action btn-refund" onclick="openRefundModal()">
@@ -833,6 +841,8 @@
         </button>
 
         <span id="connection-status-text"><i class="fas fa-circle" id="connection-dot" style="color: var(--success); font-size: 8px; margin-left: 5px;"></i> متصل وسحابي</span>
+
+        <span id="products-sync-status" onclick="showProductSyncInfo()" title="حالة تحميل المنتجات — اضغط للتفاصيل" style="cursor:pointer; font-size:.78rem; font-weight:bold; color:#64748b; white-space:nowrap;">📦 جاري التحميل...</span>
     </div>
 </div>
 
@@ -993,11 +1003,28 @@
 
 <!-- 📊 نافذة ملخص نهاية الوردية -->
 <div id="shiftSummaryModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content" style="max-width: 440px; font-family: 'Cairo'; text-align: right;">
-        <h3 style="margin-top: 0; color: #0f766e;"><i class="fas fa-clipboard-check"></i> ملخص وردية الكاشير</h3>
-        <div id="shift-summary-body" style="background: #f8fafc; padding: 14px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 14px; line-height: 1.9;"></div>
-        <div style="display: flex; gap: 8px;">
-            <button type="button" onclick="printShiftSummary()" class="btn-confirm-pay" style="flex: 1; background: #0f766e;"><i class="fas fa-print"></i> طباعة الملخص</button>
+    <div class="modal-content" style="max-width: 520px; max-height: 92vh; overflow-y: auto; font-family: 'Cairo'; text-align: right;">
+        <h3 style="margin-top: 0; color: #0f766e;"><i class="fas fa-clipboard-check"></i> إغلاق اليوم / ملخص الوردية</h3>
+        <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; align-items:center; font-size:.84rem; font-weight:bold;">
+            <label>التاريخ: <input type="date" id="shift-date" onchange="renderShiftSummary()" style="padding:5px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';"></label>
+            <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" id="shift-all-emps" onchange="renderShiftSummary()"> كل الموظفين على هذا الجهاز</label>
+        </div>
+        <div id="shift-summary-body" style="background: #f8fafc; padding: 14px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 12px; line-height: 1.9;"></div>
+
+        <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:12px; margin-bottom:12px;">
+            <div style="font-weight:900; color:#92400e; margin-bottom:6px;"><i class="fas fa-cash-register"></i> عدّ الصندوق (الكاش فقط)</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:.82rem; font-weight:bold;">
+                <label>رصيد البداية $<input type="number" id="drawer-open-usd" step="0.01" min="0" value="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #e4e7eb;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
+                <label>رصيد البداية ل.ل<input type="number" id="drawer-open-lbp" step="1000" min="0" value="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #e4e7eb;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
+                <label>المعدود بالصندوق $<input type="number" id="drawer-count-usd" step="0.01" min="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #f59e0b;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
+                <label>المعدود بالصندوق ل.ل<input type="number" id="drawer-count-lbp" step="1000" min="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #f59e0b;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
+            </div>
+            <div id="drawer-diff" style="margin-top:8px; font-weight:900; font-size:.95rem;"></div>
+        </div>
+
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" onclick="closeDayAndSave()" class="btn-confirm-pay" style="flex: 2; background: #b45309;"><i class="fas fa-lock"></i> إغلاق اليوم وحفظه</button>
+            <button type="button" onclick="printShiftSummary()" class="btn-confirm-pay" style="flex: 1; background: #0f766e;"><i class="fas fa-print"></i> طباعة</button>
             <button type="button" onclick="closeShiftSummaryModal()" class="btn-cancel-pay" style="flex: 1;">إغلاق</button>
         </div>
     </div>
@@ -1224,6 +1251,44 @@
     </div>
 </div>
 
+<!-- ✨ نافذة إضافة منتج جديد عند مسح باركود غير مسجّل -->
+<div id="newProductModal" class="modal-overlay" style="display: none;">
+    <div class="modal-content" style="max-width: 460px; font-family: 'Cairo'; text-align: right;">
+        <h3 style="margin-top: 0; color: #16a34a;"><i class="fas fa-plus-circle"></i> منتج غير مسجّل — إضافته الآن</h3>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <label style="grid-column: 1 / -1; font-weight: bold; font-size: .84rem;">الباركود
+                <input type="text" id="np-barcode" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;">
+            </label>
+            <label style="grid-column: 1 / -1; font-weight: bold; font-size: .84rem;">اسم المنتج *
+                <input type="text" id="np-name" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;">
+            </label>
+            <label style="font-weight: bold; font-size: .84rem;">سعر البيع *
+                <input type="number" id="np-price" step="0.01" min="0" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;">
+            </label>
+            <label style="font-weight: bold; font-size: .84rem;">العملة
+                <select id="np-currency" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;"><option value="usd">$ دولار</option><option value="lbp">ل.ل ليرة</option></select>
+            </label>
+            <label style="font-weight: bold; font-size: .84rem;">سعر الكلفة ($)
+                <input type="number" id="np-cost" step="0.01" min="0" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;">
+            </label>
+            <label style="font-weight: bold; font-size: .84rem;">الكمية الموجودة
+                <input type="number" id="np-stock" step="1" min="0" value="1" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;">
+            </label>
+            <label style="grid-column: 1 / -1; font-weight: bold; font-size: .84rem;">الصنف / القسم
+                <input type="text" id="np-category" list="np-categories" style="width:100%;padding:8px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;">
+                <datalist id="np-categories"></datalist>
+            </label>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-size:.85rem;font-weight:bold;">
+            <input type="checkbox" id="np-add-to-cart" checked> أضفه للفاتورة الحالية بعد الحفظ
+        </label>
+        <div style="display: flex; gap: 8px; margin-top: 12px;">
+            <button type="button" onclick="saveNewProductFromCashier()" class="btn-confirm-pay" style="flex: 2; background: #16a34a;"><i class="fas fa-save"></i> حفظ ونزّله عالفاتورة (Enter)</button>
+            <button type="button" onclick="closeNewProductModal()" class="btn-cancel-pay" style="flex: 1;">إلغاء (Esc)</button>
+        </div>
+    </div>
+</div>
+
 <!-- 🔔 حاوية التنبيهات المنبثقة الأنيقة -->
 <div id="toast-container" style="position: fixed; bottom: 20px; left: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 10px;"></div>
 
@@ -1241,7 +1306,7 @@
     if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
     try {
-        db.settings({ experimentalForceLongPolling: true, merge: true });
+        //db.settings({ experimentalForceLongPolling: true, merge: true });
     } catch (e) {
         console.warn("تعذر تطبيق إعدادات Long Polling:", e);
     }
@@ -1504,11 +1569,19 @@
         setTimeout(() => passInput?.focus(), 80);
     }
 
-    function unlockPOS() {
+    let unlockPOSBusy = false;
+    async function unlockPOS() {
+        if (unlockPOSBusy) return;
         const passInput = document.getElementById('lock-screen-pass');
         const entered = (passInput?.value || '').trim();
-        const savedPass = localStorage.getItem('pos_lock_pin') || '1234';
-        if (entered === savedPass || entered === '1234') {
+        if (!entered) return;
+        // 🔐 رمز القفل محفوظ مشفّر بـ Firebase (بيشتغل بلا إنترنت من النسخة المحفوظة على الجهاز)
+        let ok = false;
+        unlockPOSBusy = true;
+        try { ok = !!(window.AuthGate && await AuthGate.checkPin('lock', entered, 'قفل شاشة الكاشير')); }
+        catch (e) { ok = false; }
+        finally { unlockPOSBusy = false; }
+        if (ok) {
             document.getElementById('lock-screen-modal').style.display = 'none';
             if (passInput) passInput.value = '';
             showToast('🔓 تم فتح الشاشة', 'success');
@@ -1537,11 +1610,11 @@
         focusBarcodeInput();
     }
 
-    function checkAndShowDashboard() {
+    async function checkAndShowDashboard() {
         const input = document.getElementById('adminLoginInput');
         const code = (input?.value || '').trim();
-        const adminPin = localStorage.getItem('admin_pin') || '9999';
-        if (code === adminPin || code === '9999' || code === '1234') {
+        // 🔑 الرمز محفوظ مشفّر بـ Firebase (مش مكتوب بالكود)
+        if (await AuthGate.checkPin('dashboard', code, 'لوحة إدارة الكاشير')) {
             closeAdminPassModal();
             if (typeof window.openAdminDashboard === 'function') {
                 window.openAdminDashboard();
@@ -1665,7 +1738,7 @@
 
     // --- أرشيف اليوم، الأرشيف الشهري، ومراجعة الفواتير ---
     async function showDailyReview() {
-        if (!verifyReportsArchivePin()) return;
+        if (!(await verifyReportsArchivePin())) return;
         document.getElementById('daily-archive-modal')?.remove();
         const modal = document.createElement('div');
         modal.id = 'daily-archive-modal';
@@ -1718,7 +1791,7 @@
     }
 
     async function showMonthlyReview() {
-        if (!verifyReportsArchivePin()) return;
+        if (!(await verifyReportsArchivePin())) return;
         document.getElementById('archive-modal')?.remove();
         const modal = document.createElement('div');
         modal.id = 'archive-modal';
@@ -1984,7 +2057,7 @@
 
     // --- 📈 مركز التقارير الشاملة ---
     async function openReportsCenterModal() {
-        if (!verifyReportsArchivePin()) return;
+        if (!(await verifyReportsArchivePin())) return;
         const modal = document.getElementById('reportsCenterModal');
         if (!modal) return;
         modal.style.display = 'flex';
@@ -2297,47 +2370,165 @@
     function recordShiftSale(entry) {
         const list = getShiftEntries();
         list.push(entry);
-        localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(list.slice(-300)));
+        // نحتفظ بآخر 7 أيام (كان 300 فاتورة فقط، وهذا قد لا يكفي ليوم واحد مزدحم)
+        const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        const kept = list.filter(e => !e.date || new Date(e.date).getTime() >= weekAgo).slice(-5000);
+        try { localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(kept)); } catch (e) { console.warn('shift log full', e); }
     }
 
-    function openShiftSummaryModal() {
-        if (!verifyReportsArchivePin()) return;
-        const modal = document.getElementById('shiftSummaryModal');
-        const body = document.getElementById('shift-summary-body');
-        if (!modal || !body) return;
+    // تاريخ محلي (بتوقيت لبنان) بدل UTC، حتى لا تنتقل مبيعات ما بعد منتصف الليل لليوم السابق
+    function localDateKey(d) {
+        const x = d instanceof Date ? d : new Date(d);
+        if (isNaN(x)) return '';
+        return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    }
 
-        const todayStr = new Date().toISOString().slice(0, 10);
+    let lastShiftStats = null;
+
+    function computeShiftStats(dateKey, allEmployees) {
         const entries = getShiftEntries().filter(e =>
-            e.employee === currentEmployee &&
-            (e.date || '').slice(0, 10) === todayStr &&
-            !e.isRefund
+            (allEmployees || e.employee === currentEmployee) && localDateKey(e.date) === dateKey
         );
-
-        let cashUSD = 0, wishUSD = 0, wholesaleUSD = 0, totalUSD = 0, totalLBP = 0;
-        entries.forEach(item => {
-            const usd = Number(item.totalUSD) || 0;
-            const lbp = Number(item.totalLBP) || 0;
-            totalUSD += usd;
-            totalLBP += lbp;
-            const method = (item.method || '').toLowerCase();
-            if (item.saleType === 'wholesale' || method.includes('wholesale')) wholesaleUSD += usd;
-            else if (method.includes('wish')) wishUSD += usd;
-            else cashUSD += usd;
+        const s = {
+            dateKey, employee: allEmployees ? 'كل الموظفين' : currentEmployee,
+            invoices: 0, refundsCount: 0, items: 0,
+            cashUSD: 0, wishUSD: 0, wholesaleUSD: 0, discountUSD: 0,
+            refundsUSD: 0, cashRefundsUSD: 0, grossUSD: 0, grossLBP: 0, netUSD: 0,
+            firstAt: null, lastAt: null
+        };
+        entries.forEach(e => {
+            const usd = Number(e.totalUSD) || 0;
+            const method = String(e.method || '').toLowerCase();
+            const t = new Date(e.date);
+            if (!s.firstAt || t < s.firstAt) s.firstAt = t;
+            if (!s.lastAt || t > s.lastAt) s.lastAt = t;
+            if (e.isRefund || usd < 0) {
+                s.refundsCount++;
+                s.refundsUSD += Math.abs(usd);
+                if (!method.includes('wish')) s.cashRefundsUSD += Math.abs(usd);
+                return;
+            }
+            s.invoices++;
+            s.items += Number(e.itemsCount) || 0;
+            s.discountUSD += Number(e.discountUSD) || 0;
+            s.grossUSD += usd;
+            s.grossLBP += Number(e.totalLBP) || 0;
+            if (method.includes('wish')) s.wishUSD += usd;
+            else s.cashUSD += usd; // الكاش يشمل جملة الكاش لأنه يدخل الصندوق
+            if (e.saleType === 'wholesale' || method.includes('wholesale')) s.wholesaleUSD += usd;
         });
+        s.netUSD = s.grossUSD - s.refundsUSD;
+        s.expectedCashUSD = s.cashUSD - s.cashRefundsUSD;
+        return s;
+    }
+
+    async function openShiftSummaryModal() {
+        if (!(await verifyReportsArchivePin())) return;
+        const modal = document.getElementById('shiftSummaryModal');
+        if (!modal) return;
+        const todayKey = localDateKey(new Date());
+        document.getElementById('shift-date').value = todayKey;
+        const opening = JSON.parse(localStorage.getItem('stopshop_drawer_open_' + todayKey) || '{}');
+        document.getElementById('drawer-open-usd').value = opening.usd ?? 0;
+        document.getElementById('drawer-open-lbp').value = opening.lbp ?? 0;
+        document.getElementById('drawer-count-usd').value = '';
+        document.getElementById('drawer-count-lbp').value = '';
+        renderShiftSummary();
+        modal.style.display = 'flex';
+    }
+
+    function renderShiftSummary() {
+        const body = document.getElementById('shift-summary-body');
+        if (!body) return;
+        const dateKey = document.getElementById('shift-date').value || localDateKey(new Date());
+        const all = document.getElementById('shift-all-emps').checked;
+        const s = computeShiftStats(dateKey, all);
+        lastShiftStats = s;
+        const avg = s.invoices ? s.grossUSD / s.invoices : 0;
+        const timeFmt = d => d ? d.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' }) : '-';
+        const queueCount = getOfflineQueue().length;
 
         body.innerHTML = `
-            <div><b>الموظف:</b> ${currentEmployee}</div>
-            <div><b>التاريخ:</b> ${new Date().toLocaleDateString('ar-LB')}</div>
-            <div><b>عدد الفواتير:</b> ${entries.length} فاتورة</div>
+            <div><b>الموظف:</b> ${escapeQuickHtml(s.employee)}</div>
+            <div><b>التاريخ:</b> ${new Date(dateKey + 'T12:00:00').toLocaleDateString('ar-LB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</div>
+            <div><b>من / إلى:</b> ${timeFmt(s.firstAt)} — ${timeFmt(s.lastAt)}</div>
             <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
-            <div><b>نقداً (Cash):</b> $${cashUSD.toFixed(2)}</div>
-            <div><b>Wish Money:</b> $${wishUSD.toFixed(2)}</div>
-            <div><b>مبيعات الجملة:</b> $${wholesaleUSD.toFixed(2)}</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;">
+                <div><b>عدد الفواتير:</b> ${s.invoices}</div>
+                <div><b>عدد القطع:</b> ${s.items}</div>
+                <div><b>متوسط الفاتورة:</b> $${avg.toFixed(2)}</div>
+                <div><b>الخصومات:</b> $${s.discountUSD.toFixed(2)}</div>
+            </div>
             <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
-            <div style="color:#0f766e;font-size:1.05rem;"><b>إجمالي الوردية ($):</b> $${totalUSD.toFixed(2)}</div>
-            <div style="color:#be123c;font-size:1.05rem;"><b>إجمالي الوردية (ل.ل):</b> ${totalLBP.toLocaleString()} L.L</div>
+            <div><b>💵 نقداً (Cash):</b> $${s.cashUSD.toFixed(2)}</div>
+            <div><b>📱 Wish Money:</b> $${s.wishUSD.toFixed(2)}</div>
+            <div style="color:#64748b;font-size:.85rem;">(منها مبيعات جملة: $${s.wholesaleUSD.toFixed(2)})</div>
+            <div style="color:#be123c;"><b>↩️ الإرجاعات:</b> ${s.refundsCount} — $${s.refundsUSD.toFixed(2)}</div>
+            <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
+            <div style="color:#0f766e;font-size:1.1rem;"><b>صافي المبيعات:</b> $${s.netUSD.toFixed(2)}</div>
+            <div style="color:#334155;"><b>الإجمالي بالليرة:</b> ${s.grossLBP.toLocaleString()} L.L</div>
+            ${queueCount ? `<div style="margin-top:6px;color:#b45309;font-weight:bold;">⚠️ يوجد ${queueCount} فاتورة لم تُرفع للسحابة بعد</div>` : ''}
         `;
-        modal.style.display = 'flex';
+        updateDrawerDiff();
+    }
+
+    function updateDrawerDiff() {
+        const el = document.getElementById('drawer-diff');
+        if (!el || !lastShiftStats) return;
+        const r = (typeof rate !== 'undefined' && rate > 0) ? rate : 90000;
+        const openUSD = parseFloat(document.getElementById('drawer-open-usd').value) || 0;
+        const openLBP = parseFloat(document.getElementById('drawer-open-lbp').value) || 0;
+        const cUSDraw = document.getElementById('drawer-count-usd').value;
+        const cLBPraw = document.getElementById('drawer-count-lbp').value;
+        const dateKey = lastShiftStats.dateKey;
+        localStorage.setItem('stopshop_drawer_open_' + dateKey, JSON.stringify({ usd: openUSD, lbp: openLBP }));
+
+        const expected = openUSD + openLBP / r + lastShiftStats.expectedCashUSD;
+        if (cUSDraw === '' && cLBPraw === '') {
+            el.innerHTML = `<span style="color:#92400e;">المتوقع بالصندوق: $${expected.toFixed(2)} (${Math.round(expected * r).toLocaleString()} ل.ل)</span>`;
+            lastShiftStats.drawer = { openUSD, openLBP, expected, counted: null, diff: null, rate: r };
+            return;
+        }
+        const counted = (parseFloat(cUSDraw) || 0) + (parseFloat(cLBPraw) || 0) / r;
+        const diff = counted - expected;
+        const color = Math.abs(diff) < 0.5 ? '#16a34a' : diff > 0 ? '#2563eb' : '#dc2626';
+        const label = Math.abs(diff) < 0.5 ? '✓ الصندوق مطابق' : diff > 0 ? 'زيادة بالصندوق' : 'نقص بالصندوق';
+        el.innerHTML = `
+            <div>المتوقع: $${expected.toFixed(2)} — المعدود: $${counted.toFixed(2)}</div>
+            <div style="color:${color};font-size:1.1rem;">${label}: ${diff >= 0 ? '+' : '-'}$${Math.abs(diff).toFixed(2)} (${Math.round(Math.abs(diff) * r).toLocaleString()} ل.ل)</div>`;
+        lastShiftStats.drawer = { openUSD, openLBP, countUSD: parseFloat(cUSDraw) || 0, countLBP: parseFloat(cLBPraw) || 0, expected, counted, diff, rate: r };
+    }
+
+    async function closeDayAndSave() {
+        if (!lastShiftStats) return;
+        updateDrawerDiff();
+        const s = lastShiftStats;
+        if (!s.drawer || s.drawer.counted === null) {
+            if (!confirm('ما عبّيت المعدود بالصندوق. بدك تحفظ الإغلاق بدون عدّ الصندوق؟')) return;
+        }
+        const deviceShort = String(POS_DEVICE_ID).replace(/[^A-Za-z0-9]/g, '').slice(-6);
+        const docId = `${s.dateKey}_${deviceShort}_${String(s.employee).replace(/[^\w\u0600-\u06FF]+/g, '_')}`;
+        const record = {
+            date: s.dateKey, employee: s.employee, posDeviceId: POS_DEVICE_ID,
+            invoices: s.invoices, items: s.items, refundsCount: s.refundsCount,
+            cashUSD: +s.cashUSD.toFixed(2), wishUSD: +s.wishUSD.toFixed(2), wholesaleUSD: +s.wholesaleUSD.toFixed(2),
+            discountUSD: +s.discountUSD.toFixed(2), refundsUSD: +s.refundsUSD.toFixed(2),
+            grossUSD: +s.grossUSD.toFixed(2), grossLBP: s.grossLBP, netUSD: +s.netUSD.toFixed(2),
+            drawer: s.drawer || null, pendingUploads: getOfflineQueue().length,
+            closedAt: new Date().toISOString()
+        };
+        // نحفظ نسخة محلية دائماً
+        const local = JSON.parse(localStorage.getItem('stopshop_day_closings_v1') || '[]').filter(x => x.id !== docId);
+        local.push({ id: docId, ...record });
+        localStorage.setItem('stopshop_day_closings_v1', JSON.stringify(local.slice(-60)));
+        try {
+            if (!navigator.onLine) throw new Error('offline');
+            await db.collection('day_closings').doc(docId).set({ ...record, savedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+            showToast('🔒 تم إغلاق اليوم وحفظه بالسحابة', 'success');
+        } catch (e) {
+            showToast('🔒 تم حفظ الإغلاق على الجهاز (تعذر رفعه للسحابة الآن)', 'warning');
+        }
+        printShiftSummary();
     }
 
     function closeShiftSummaryModal() {
@@ -2347,7 +2538,9 @@
     }
 
     function printShiftSummary() {
-        const content = document.getElementById('shift-summary-body')?.innerHTML || '';
+        const content = (document.getElementById('shift-summary-body')?.innerHTML || '') +
+            '<hr style="border:none;border-top:1px dashed #000;margin:8px 0;">' +
+            '<div><b>عدّ الصندوق:</b></div>' + (document.getElementById('drawer-diff')?.innerHTML || '');
         const win = window.open('', '_blank', 'width=400,height=600');
         if (!win) return;
         win.document.write(`
@@ -2391,6 +2584,7 @@
                     <div>
                         <div style="font-weight:800;">#${p.invoiceNumber || ('فاتورة ' + (idx + 1))} <span style="font-size:0.76rem;color:#64748b;">(${timeStr})</span></div>
                         <div style="font-size:0.84rem;color:#0f766e;font-weight:700;">$${Number(p.totalUSD || 0).toFixed(2)} — ${Number(p.totalLBP || 0).toLocaleString()} L.L</div>
+                        ${rec.lastError ? `<div style="font-size:0.76rem;color:#b91c1c;font-weight:700;margin-top:4px;">⚠️ سبب الفشل: ${String(rec.lastError).replace(/[&<>"']/g, '')}</div>` : ''}
                     </div>
                     <button type="button" onclick="removeQueuedInvoice('${rec.id}')" style="background:#fee2e2;color:#b91c1c;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.78rem;">حذف</button>
                 </div>
@@ -2510,12 +2704,23 @@
                     await prodRef.update({
                         stock: nextStock,
                         isOutOfStock: nextStock <= 0,
-                        soldCount: firebase.firestore.FieldValue.increment(-(Number(item.qty) || 1))
+                        soldCount: firebase.firestore.FieldValue.increment(-(Number(item.qty) || 1)),
+                        ...ProductSync.stamp()
                     });
                 }
             }
 
             await batch.commit();
+            recordShiftSale({
+                invoiceNumber: 'RET-' + serial,
+                employee: currentEmployee,
+                isRefund: true,
+                method: (sale.paymentMeta && sale.paymentMeta.method) || 'Cash',
+                saleType: sale.saleType || 'retail',
+                totalUSD: -(Number(sale.totalUSD) || 0),
+                totalLBP: -(Number(sale.totalLBP) || 0),
+                date: new Date().toISOString()
+            });
             showToast(`↩️ تم إرجاع الفاتورة #${serial} وتحديث المخزون`, 'success');
             searchInvoicesForRefund();
         } catch (err) {
@@ -2541,11 +2746,13 @@
             throw error;
         }
         updateConnectionAndQueueUI();
+        if (typeof schedulePosStatus === 'function') schedulePosStatus();
     }
 
     function applyLocalStockAdjustment(items) {
     if (!Array.isArray(products)) return;
     let changed = false;
+    const touched = [];
 
     items.forEach(item => {
         if (item.isManual) return;
@@ -2578,6 +2785,7 @@
                     nextPieceStock = Math.max(0, currentStock + (boxesToDeduct * perBox) - qty);
                     linkedBox.stock = nextBoxStock;
                     linkedBox.isOutOfStock = nextBoxStock <= 0;
+                    touched.push(linkedBox);
                 }
             }
 
@@ -2589,12 +2797,14 @@
         }
 
         prod.soldCount = (Number(prod.soldCount) || 0) + qty;
+        touched.push(prod);
         changed = true;
     });
 
     if (changed) {
         rebuildProductIndexes();
-        localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+        // نحفظ المنتجات المعدّلة فقط في IndexedDB (بدل كتابة 15,000 منتج في localStorage)
+        if (window.ProductSync) ProductSync.putLocal(touched);
     }
 }
 
@@ -2639,7 +2849,10 @@
         // نستخدم معرّف مستند Firestore أولاً، ثم نبحث بالباركود للفاتورة القديمة.
         let productSnap = null;
         const directId = productId || barcode;
-        if (directId) {
+        // توفير قراءة: إذا المنتج معروف محلياً بنفس معرّف المستند، المعاملة نفسها رح تقرأه وتتأكد منه
+        const localHit = directId && Array.isArray(products) ? products.find(p => String(p.id) === String(directId)) : null;
+        if (localHit) productSnap = { id: String(directId), data: () => localHit };
+        if (!productSnap && directId) {
             const directSnap = await db.collection('products').doc(directId).get();
             if (directSnap.exists) productSnap = directSnap;
         }
@@ -2698,6 +2911,11 @@
         const boxSnaps = await Promise.all(boxRefs.map(ref => transaction.get(ref)));
         const boxSnapById = new Map(uniqueBoxIds.map((id, i) => [id, boxSnaps[i]]));
 
+        // 🏆 رصيد الزبون الحالي (لتحديث النسخة العامة loyalty_public بنفس الرقم بالضبط)
+        const loyaltyPhoneOk = !!(customerPhoneVal && pointsToSave > 0 && !String(customerPhoneVal).includes('/'));
+        const loyaltyUserRef = loyaltyPhoneOk ? db.collection('users').doc(customerPhoneVal) : null;
+        const loyaltyUserSnap = loyaltyUserRef ? await transaction.get(loyaltyUserRef) : null;
+
         // كل القراءات تسبق الكتابات داخل Firestore Transaction.
         transaction.set(saleRef, {
             ...invoicePayload,
@@ -2751,7 +2969,9 @@
                     }
                 }
             }
-            if (item.qty > availableAtSync) {
+            const uncountedSinceReset = !!(window.ProductSync && ProductSync.isUncountedSinceReset &&
+                ProductSync.isUncountedSinceReset({ lastCountedAt: data.lastCountedAt }));
+            if (item.qty > availableAtSync && !uncountedSinceReset) {
                 inventoryConflicts.push({
                     productId: item.targetDocId,
                     productName: item.name || data.name || '',
@@ -2765,13 +2985,15 @@
             if (boxUpdate) {
                 transaction.update(boxUpdate.ref, {
                     stock: boxUpdate.stock,
-                    isOutOfStock: boxUpdate.stock <= 0
+                    isOutOfStock: boxUpdate.stock <= 0,
+                    ...ProductSync.stamp()
                 });
             }
             transaction.update(ref, {
                 stock: nextPieceStock,
                 isOutOfStock: nextPieceStock <= 0,
-                soldCount: (Number(data.soldCount) || 0) + item.qty
+                soldCount: (Number(data.soldCount) || 0) + item.qty,
+                ...ProductSync.stamp()
             });
         }
 
@@ -2809,8 +3031,21 @@
                 ...updatedPurchasedProducts
             };
             if (pointsToSave > 0) {
-                userPayload.totalPoints = firebase.firestore.FieldValue.increment(pointsToSave);
-                userPayload.points = firebase.firestore.FieldValue.increment(pointsToSave);
+                if (loyaltyUserSnap) {
+                    // رقم واحد موحّد لـ points و totalPoints + نسخة عامة صغيرة للزبون (بلا سجل مشتريات)
+                    const ud = loyaltyUserSnap.exists ? (loyaltyUserSnap.data() || {}) : {};
+                    const prev = Math.max(0, Number(ud.totalPoints !== undefined ? ud.totalPoints : ud.points) || 0);
+                    const nextPts = prev + pointsToSave;
+                    userPayload.totalPoints = nextPts;
+                    userPayload.points = nextPts;
+                    transaction.set(db.collection('loyalty_public').doc(customerPhoneVal), {
+                        points: nextPts,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                } else {
+                    userPayload.totalPoints = firebase.firestore.FieldValue.increment(pointsToSave);
+                    userPayload.points = firebase.firestore.FieldValue.increment(pointsToSave);
+                }
             }
             if (invoicePayload.wholesaleCustomer) {
                 userPayload.accountType = 'wholesale';
@@ -2823,22 +3058,19 @@
 
     async function refreshProductsFromCloud() {
         if (!navigator.onLine) return;
-        try {
-            const snap = await db.collection("products").get();
-            const prevCount = products.length;
-            products = snap.docs.map(doc => ({ ...doc.data(), id: doc.id, firestoreDocId: doc.id }));
-            rebuildProductIndexes();
-            localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
-            if (products.length !== prevCount) {
-                showToast(`📦 تم تحديث الأصناف (${products.length} صنف)`, 'info');
-            }
-        } catch (err) {
-            console.warn("تعذر تحديث قائمة الأصناف:", err);
-        }
+        // المستمع المباشر (fetchProducts) يحدّث الأصناف تلقائياً ولا يقرأ إلا المنتجات المتغيرة؛
+        // تنزيل الكل مرة ثانية كان يضاعف استهلاك حصة Firebase بلا فائدة.
+        if (productsListenerActive || productsUnsubscribe) return;
+        fetchProducts(); // المستمع كان متوقفاً (خطأ سابق) فنعيد تشغيله مرة واحدة
+    }
+
+    function isStoreAuthed() {
+        return !!(window.AuthGate && AuthGate.isSignedIn());
     }
 
     async function syncOfflineQueueAndProducts(showFeedbackIfEmpty = false) {
         updateConnectionAndQueueUI();
+        if (!isStoreAuthed()) return; // قبل تسجيل دخول المتجر القواعد ترفض الكتابة
         if (!navigator.onLine) {
             showToast('⚠️ لا يوجد اتصال بالإنترنت حالياً، الفواتير محفوظة محلياً', 'warning');
             return;
@@ -2858,32 +3090,137 @@
         isSyncingQueue = true;
         updateConnectionAndQueueUI();
 
-        const remaining = [];
+        const syncedIds = new Set();
+        const errorsById = new Map();
         let syncedCount = 0;
 
-        for (const record of queue) {
-            try {
-                await commitSingleQueuedRecord(record);
-                syncedCount++;
-            } catch (err) {
-                console.error("فشل مزامنة سجل أوفلاين:", err);
-                remaining.push(record);
+        // مهلة لكل فاتورة حتى لا تعلق المزامنة للأبد إذا كانت الشبكة متصلة بلا إنترنت فعلي
+        const withTimeout = (promise, ms) => Promise.race([
+            promise,
+            new Promise((_, reject) => setTimeout(() => reject(new Error('انتهت مهلة الاتصال بالسحابة')), ms))
+        ]);
+
+        try {
+            for (const record of queue) {
+                try {
+                    await withTimeout(commitSingleQueuedRecord(record), 25000);
+                    syncedIds.add(record.id);
+                    syncedCount++;
+                } catch (err) {
+                    console.error("فشل مزامنة سجل أوفلاين:", err);
+                    errorsById.set(record.id, (err && err.message) ? err.message : String(err));
+                }
+            }
+        } finally {
+            isSyncingQueue = false;
+            // نعيد قراءة الطابور الحالي حتى لا نمسح فواتير أضيفت أثناء المزامنة
+            const latest = getOfflineQueue()
+                .filter(r => !syncedIds.has(r.id))
+                .map(r => errorsById.has(r.id)
+                    ? { ...r, lastError: errorsById.get(r.id), lastTriedAt: new Date().toISOString() }
+                    : r);
+            try { setOfflineQueue(latest); } catch (e) {}
+            if (document.getElementById('offlineQueueModal')?.style.display === 'flex') {
+                renderOfflineQueueModal();
             }
         }
 
-        isSyncingQueue = false;
-        setOfflineQueue(remaining);
-        await refreshProductsFromCloud();
-        await syncWholesaleCustomersFromCloud();
+        // 429 / quota = تجاوز حصة Firebase: نوقف المحاولات التلقائية 15 دقيقة لعدم استهلاك الحصة أكثر
+        const quotaHit = [...errorsById.values()].some(m => /429|quota|resource.?exhausted/i.test(m));
+        if (quotaHit) syncBackoffUntil = Date.now() + 15 * 60 * 1000;
 
+        // تنزيل كل الأصناف مكلف جداً (قراءة لكل منتج)، فلا نفعله إلا عند نجاح رفع فاتورة
         if (syncedCount > 0) {
+            await refreshProductsFromCloud();
+            await syncWholesaleCustomersFromCloud();
             showToast(`☁️ تمت مزامنة ${syncedCount} فاتورة وتنزيل الأصناف الجديدة`, 'success');
         }
+        if (quotaHit && showFeedbackIfEmpty) {
+            showToast('⛔ تم تجاوز الحصة اليومية لـ Firebase (429). الفواتير محفوظة على الجهاز وستُرفع تلقائياً لاحقاً.', 'error');
+        }
+        if (errorsById.size > 0 && (showFeedbackIfEmpty || syncedCount > 0)) {
+            const firstErr = errorsById.values().next().value;
+            showToast(`⚠️ تعذرت مزامنة ${errorsById.size} فاتورة: ${firstErr}`, 'error');
+        }
     }
+
+    // إعادة محاولة تلقائية كل 30 ثانية: navigator.onLine قد يبقى true عند انقطاع الإنترنت
+    // عن الراوتر، فلا يُطلق حدث 'online' عند عودته وتبقى الفاتورة عالقة.
+    var syncBackoffUntil = 0;
+    setInterval(() => {
+        if (Date.now() < syncBackoffUntil) return;
+        if (navigator.onLine && !isSyncingQueue && getOfflineQueue().length > 0) {
+            syncOfflineQueueAndProducts(false);
+        }
+    }, 60000);
+
+    document.addEventListener('visibilitychange', () => {
+        if (Date.now() < syncBackoffUntil) return;
+        if (document.visibilityState === 'visible' && navigator.onLine && !isSyncingQueue && getOfflineQueue().length > 0) {
+            syncOfflineQueueAndProducts(false);
+        }
+    });
+
+    // ================= 🛡️ حالة جهاز الكاشير لصفحة الجردة =================
+    // ننشر عدد الفواتير غير المرفوعة ومنتجاتها + نبضة "متصل" كل 5 دقائق،
+    // حتى تحذّر صفحة الجردة من الخصم المزدوج إذا جُرد منتج له مبيعات معلّقة.
+    function getPendingQueueSummary() {
+        const pendingItems = {};
+        getOfflineQueue().forEach(rec => {
+            (rec.invoicePayload?.items || []).forEach(it => {
+                if (it.isManual) return;
+                const key = String(it.productId || it.barcode || '').trim();
+                if (!key) return;
+                if (!pendingItems[key]) pendingItems[key] = { qty: 0, barcode: String(it.barcode || ''), name: String(it.name || '') };
+                pendingItems[key].qty += Number(it.qty) || 1;
+            });
+        });
+        return { pendingCount: getOfflineQueue().length, pendingItems };
+    }
+
+    let lastPosStatusSig = '';
+    let lastPosStatusAt = 0;
+    let posStatusTimer = null;
+    async function publishPosStatus(force = false) {
+        if (!navigator.onLine || !isStoreAuthed()) return;
+        const summary = getPendingQueueSummary();
+        const sig = JSON.stringify(summary);
+        const heartbeatDue = Date.now() - lastPosStatusAt > 5 * 60 * 1000;
+        if (!force && sig === lastPosStatusSig && !heartbeatDue) return;
+        try {
+            await db.collection('pos_status').doc(POS_DEVICE_ID).set({
+                deviceId: POS_DEVICE_ID,
+                employee: currentEmployee || '',
+                pendingCount: summary.pendingCount,
+                pendingItems: summary.pendingItems,
+                lastSeen: firebase.firestore.FieldValue.serverTimestamp(),
+                lastSeenMs: Date.now(),
+                closed: false
+            });
+            lastPosStatusSig = sig;
+            lastPosStatusAt = Date.now();
+        } catch (e) {
+            console.warn('تعذر نشر حالة الكاشير:', e);
+        }
+    }
+    function schedulePosStatus() {
+        clearTimeout(posStatusTimer);
+        posStatusTimer = setTimeout(() => publishPosStatus(false), 2000);
+    }
+    setInterval(() => publishPosStatus(false), 60 * 1000);
+    window.addEventListener('online', () => setTimeout(() => publishPosStatus(true), 3000));
+    window.addEventListener('beforeunload', () => {
+        // إغلاق الكاشير بشكل طبيعي: لا داعي لتحذير الجردة منه طالما لا فواتير معلّقة
+        if (navigator.onLine && isStoreAuthed() && getOfflineQueue().length === 0) {
+            try { db.collection('pos_status').doc(POS_DEVICE_ID).set({ closed: true, pendingCount: 0, pendingItems: {}, lastSeenMs: Date.now() }, { merge: true }); } catch (e) {}
+        }
+    });
+    setTimeout(() => publishPosStatus(true), 4000);
 
     window.addEventListener('online', () => {
         updateConnectionAndQueueUI();
         showToast('🌐 عاد الاتصال بالإنترنت — جاري مزامنة الفواتير وتنزيل الأصناف...', 'info');
+        if (!isStoreAuthed()) return;
         syncOfflineQueueAndProducts(false);
         startEmployeeCartSyncListener();
     });
@@ -3364,6 +3701,8 @@
 
     function getTotalAvailablePieces(product) {
         if (!product) return 0;
+        // بعد تصفير المخزون: الصنف اللي ما انجرد بعد مخزونه "مش معروف" — منبيعه عادي
+        if (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(product)) return Infinity;
         const ownStock = Math.max(0, Number(product.stock) || 0);
         if (product.unitType === 'box' || product.isManual) return ownStock;
 
@@ -3389,6 +3728,7 @@
             document.getElementById('calcModal')?.style.display === 'flex' ||
             document.getElementById('wishPayModal')?.style.display === 'flex' ||
             document.getElementById('quickItemModal')?.style.display === 'flex' ||
+            document.getElementById('newProductModal')?.style.display === 'flex' ||
             document.getElementById('wholesaleModal')?.style.display === 'flex' ||
             document.getElementById('offlineQueueModal')?.style.display === 'flex' ||
             document.getElementById('shiftSummaryModal')?.style.display === 'flex' ||
@@ -3449,7 +3789,9 @@
         }
         container.innerHTML = quickProducts.map(p => {
             const safeId = escapeQuickHtml(String(p.id || ''));
-            const stock = Math.max(0, Number(p.stock) || 0);
+            // صنف ما انجرد بعد التصفير منعتبره متوفر
+            const stock = (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p))
+                ? 1 : Math.max(0, Number(p.stock) || 0);
             const price = Number(p.price) || 0;
             return `<button type="button" onclick="addQuickCatalogProduct('${safeId}')" ${stock <= 0 ? 'disabled' : ''} style="border:1px solid #e4e7eb;border-radius:10px;padding:11px 7px;background:${stock > 0 ? '#fff' : '#f1f2f6'};font-family:'Cairo';cursor:${stock > 0 ? 'pointer' : 'not-allowed'};opacity:${stock > 0 ? '1' : '.6'};">
                 <strong style="display:block;color:#2d3436;font-size:.9rem;">${escapeQuickHtml(p.name || 'منتج سريع')}</strong>
@@ -3519,13 +3861,14 @@
                 soldCount: 0, isOutOfStock: stock <= 0, unitType: 'piece',
                 quickProduct: true, active: true,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                ...ProductSync.stamp()
             };
             await productRef.set(productData);
-            const savedProduct = { ...productData, id: productRef.id, createdAt: Date.now() };
+            const savedProduct = { ...productData, id: productRef.id, createdAt: Date.now(), updatedAt: Date.now(), syncAt: Date.now() };
             products = [...(Array.isArray(products) ? products.filter(p => p.id !== productRef.id) : []), savedProduct];
             rebuildProductIndexes();
-            localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
+            ProductSync.putLocal(savedProduct);
             addQuickCatalogProduct(productRef.id);
             document.getElementById('quick-item-name').value = '';
             document.getElementById('quick-item-barcode').value = '';
@@ -3537,6 +3880,119 @@
             console.error('Quick product save failed:', error);
             showToast('تعذر حفظ المنتج السريع: ' + (error.message || 'خطأ غير معروف'), 'error');
         }
+    }
+
+    // ================= ✨ إضافة منتج جديد من الكاشير مباشرة =================
+    function openNewProductModal(barcode = '', name = '') {
+        const modal = document.getElementById('newProductModal');
+        if (!modal) return;
+        // المنتجات لسا عم تتحمّل: ما منعتبر الباركود غير مسجّل
+        if (!Array.isArray(products) || products.length === 0) {
+            showToast('⏳ المنتجات لسا عم تتحمّل، امسح مرة تانية بعد ثانية', 'warning');
+            return;
+        }
+        document.getElementById('np-barcode').value = barcode;
+        document.getElementById('np-name').value = name;
+        document.getElementById('np-price').value = '';
+        document.getElementById('np-cost').value = '';
+        document.getElementById('np-stock').value = '1';
+        document.getElementById('np-category').value = '';
+        const cats = [...new Set((products || []).map(p => String(p.category || '').trim()).filter(Boolean))].sort();
+        document.getElementById('np-categories').innerHTML = cats.map(c => `<option value="${escapeQuickHtml(c)}">`).join('');
+        const addCb = document.getElementById('np-add-to-cart');
+        if (addCb) addCb.checked = true; // الصنف الجديد بينزل عالفاتورة دغري
+        modal.style.display = 'flex';
+        // إذا الاسم مكتوب، منبلّش من السعر (أسرع للكاشير)
+        setTimeout(() => document.getElementById(name ? 'np-price' : 'np-name').focus(), 80);
+    }
+
+    function closeNewProductModal() {
+        const modal = document.getElementById('newProductModal');
+        if (modal) modal.style.display = 'none';
+        focusBarcodeInput();
+    }
+
+    document.getElementById('newProductModal')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') {
+            e.preventDefault();
+            e.stopPropagation();
+            saveNewProductFromCashier();
+        }
+    });
+
+    let isSavingNewProduct = false;
+    async function saveNewProductFromCashier() {
+        if (isSavingNewProduct) return;
+        const barcode = normalizeBarcodeValue(document.getElementById('np-barcode').value).replace(/\s+/g, '');
+        const name = document.getElementById('np-name').value.trim();
+        const rawPrice = parseFloat(document.getElementById('np-price').value);
+        const currency = document.getElementById('np-currency').value;
+        const cost = Math.max(0, parseFloat(document.getElementById('np-cost').value) || 0);
+        const category = document.getElementById('np-category').value.trim();
+        const addToCart = document.getElementById('np-add-to-cart').checked;
+        // الصنف بإيد الكاشير وعم ينباع: أقل شي قطعة وحدة بالمخزون حتى ينزل عالفاتورة
+        let stock = Math.max(0, parseInt(document.getElementById('np-stock').value, 10) || 0);
+        if (addToCart && stock < 1) stock = 1;
+
+        if (!name) { showToast('اكتب اسم المنتج', 'warning'); document.getElementById('np-name').focus(); return; }
+        if (!Number.isFinite(rawPrice) || rawPrice <= 0) { showToast('اكتب سعر بيع صحيح', 'warning'); document.getElementById('np-price').focus(); return; }
+        if (!navigator.onLine) { showToast('يلزم إنترنت لإضافة منتج جديد ومشاركته مع باقي الأجهزة', 'warning'); return; }
+        if (barcode && findMatchingProduct(barcode)) { showToast('هذا الباركود مسجّل لمنتج آخر', 'error'); return; }
+
+        const activeRate = (typeof sellingRate !== 'undefined' && sellingRate > 0) ? sellingRate : ((typeof rate !== 'undefined' && rate > 0) ? rate : 90000);
+        const priceUSD = Math.round((currency === 'lbp' ? rawPrice / activeRate : rawPrice) * 100) / 100;
+        const docId = barcode || ('product_' + Date.now()); // نفس طريقة لوحة الإدارة: المعرّف = الباركود
+
+        isSavingNewProduct = true;
+        try {
+            const ref = db.collection('products').doc(docId);
+            const existing = await ref.get();
+            if (existing.exists) { showToast('يوجد منتج بنفس الباركود في السحابة', 'error'); return; }
+            const data = {
+                id: docId, name, barcode, price: priceUSD,
+                priceLBP: Math.round((priceUSD * activeRate) / 500) * 500,
+                cost, category, stock, isOutOfStock: stock <= 0,
+                unitType: 'piece', linkedPieceId: '', piecesPerBox: 0, soldCount: 0,
+                image: '', oldPrice: null, createdAt: Date.now(),
+                createdBy: currentEmployee || '',
+                ...ProductSync.stamp()
+            };
+            await ref.set(data);
+            const localCopy = { ...data, syncAt: Date.now() };
+            if (!products.some(p => p.id === docId)) products.push(localCopy);
+            rebuildProductIndexes();
+            ProductSync.putLocal(localCopy);
+            document.getElementById('newProductModal').style.display = 'none';
+            showToast(`✨ تمت إضافة "${name}"`, 'success');
+            if (addToCart && stock > 0) addProduct(barcode || name);
+            else focusBarcodeInput();
+        } catch (err) {
+            showToast('تعذر حفظ المنتج: ' + (err.message || 'خطأ'), 'error');
+        } finally {
+            isSavingNewProduct = false;
+        }
+    }
+
+    // ================= 📦 الجردة وتنبيهات المخزون =================
+    function openInventoryPage() {
+        window.open('inventory.html', '_blank');
+    }
+
+    function updateLowStockBadge() {
+        const badge = document.getElementById('low-stock-badge');
+        if (!badge || !Array.isArray(products)) return;
+        let threshold = 3;
+        try { threshold = parseInt(JSON.parse(localStorage.getItem('stopshop_inventory_settings_v1') || '{}').threshold, 10); } catch (e) {}
+        if (!Number.isFinite(threshold)) threshold = 3;
+        const low = products.filter(p => {
+            if (p.active === false) return false;
+            if (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p)) return false; // لسا ما انجرد
+            const min = (p.minStock !== undefined && p.minStock !== null && p.minStock !== '') ? Number(p.minStock) : threshold;
+            return (Number(p.stock) || 0) <= min;
+        }).length;
+        badge.textContent = low;
+        badge.style.display = low > 0 ? 'inline-block' : 'none';
+        badge.title = `${low} صنف مخزونه منخفض أو نفد`;
     }
 
     function openWishModalWithCurrentAmount() {
@@ -3616,18 +4072,86 @@
     }
 
     // --- 3. إدارة المنتجات والسلة ---
+    var productsListenerActive = false;
+    var productsUnsubscribe = null;
+    var productsRetryTimer = null;
+
+    // المنتجات تأتي من ProductSync: نسخة محلية في IndexedDB + تحديث بالفرق فقط.
+    // فتح الكاشير لم يعد يكلّف 15,000 قراءة، بل فقط عدد المنتجات التي تغيّرت.
     function fetchProducts() {
-        db.collection("products").onSnapshot(snap => {
-            products = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-            rebuildProductIndexes();
-            localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify(products));
-            if (document.getElementById('quickItemModal')?.style.display === 'flex') renderQuickProductsCatalog();
-        }, (err) => {
-            console.warn("قراءة الأصناف من الذاكرة المحلية بسبب وضع الأوفلاين:", err);
-            const cached = JSON.parse(localStorage.getItem(PRODUCTS_CACHE_KEY) || '[]');
-            if (cached.length > 0) products = cached;
-            rebuildProductIndexes();
+        if (productsUnsubscribe) return;
+        productsUnsubscribe = true;
+        if (!window.ProductSync) {
+            console.error('product-sync.js غير محمّل');
+            const el = document.getElementById('products-sync-status');
+            if (el) { el.textContent = '❌ ملف المزامنة ناقص'; el.style.color = '#dc2626'; }
+            showToast('❌ ملف product-sync.js غير موجود بجانب الكاشير — المنتجات لن تتحدّث', 'error');
+            return;
+        }
+        ProductSync.start(db, {
+            onProducts: (list) => {
+                products = list;
+                rebuildProductIndexes();
+                updateLowStockBadge();
+                renderProductSyncStatus();
+                if (document.getElementById('quickItemModal')?.style.display === 'flex') renderQuickProductsCatalog();
+            },
+            onStatus: (s, info) => {
+                productsListenerActive = (s === 'live');
+                if (s === 'full-sync') showToast('📦 أول تشغيل على هذا الجهاز: جاري تنزيل كل المنتجات مرة واحدة...', 'info');
+                if (s === 'error') {
+                    const msg = String(info?.message || info || '');
+                    showToast(/429|quota|exhausted/i.test(msg)
+                        ? '⛔ حصة Firebase خالصة — المنتجات من النسخة المحفوظة'
+                        : '⚠️ تعذر تحديث المنتجات من السحابة: ' + msg.slice(0, 80), 'warning');
+                }
+                renderProductSyncStatus();
+            }
         });
+        // 🌐 الكاشير بيبني "كتالوج الموقع" تلقائياً (كل نص ساعة إذا في تغييرات): الزوار بيقرأوا ~8 مستندات بدل 15,000
+        if (typeof ProductSync.autoWebCatalog === 'function') {
+            ProductSync.autoWebCatalog({ canRun: () => isStoreAuthed() });
+        }
+        // تحديث المؤشر دورياً
+        setInterval(renderProductSyncStatus, 15000);
+    }
+
+    function renderProductSyncStatus() {
+        const el = document.getElementById('products-sync-status');
+        if (!el || !window.ProductSync) return;
+        const i = ProductSync.info();
+        const n = (i.count || 0).toLocaleString();
+        let text, color;
+        if (i.status === 'full-sync') { text = `📥 تنزيل أول مرة...`; color = '#2563eb'; }
+        else if (i.status === 'error') { text = `⚠️ ${n} صنف (غير محدّث)`; color = '#dc2626'; }
+        else if (i.live && i.localDb !== 'ok') { text = `🟠 ${n} صنف (بدون حفظ محلي)`; color = '#ea580c'; }
+        else if (i.live) { text = `📦 ${n} صنف ✓`; color = '#16a34a'; }
+        else { text = `📦 ${n} صنف...`; color = '#64748b'; }
+        el.textContent = text;
+        el.style.color = color;
+    }
+
+    function showProductSyncInfo() {
+        if (!window.ProductSync) { alert('ملف product-sync.js غير محمّل! تأكد أنه موجود بنفس مجلد الكاشير.'); return; }
+        const i = ProductSync.info();
+        const dbText = { ok: 'شغّالة ✓', broken: 'لا تعمل ✗ (كل فتحة رح تنزّل كل المنتجات)', 'save-failed': 'فشل الحفظ ✗' }[i.localDb] || i.localDb;
+        const wm = ProductSync.webCatalogMeta;
+        const webText = wm === undefined ? '...' : (wm
+            ? `${(wm.count || 0).toLocaleString()} صنف، آخر تحديث ${new Date(ProductSync.toMillis(wm.builtAt) || wm.builtAtMs).toLocaleString('ar-LB')}`
+            : 'لسا ما انبنى (بينبنى لحاله خلال دقايق)');
+        if (confirm(
+            `حالة المنتجات\n\n` +
+            `عدد الأصناف: ${(i.count || 0).toLocaleString()}\n` +
+            `الحالة: ${i.status}${i.live ? ' (متصل مباشر)' : ''}\n` +
+            `الذاكرة المحلية: ${dbText}\n` +
+            `آخر مزامنة: ${i.lastSync ? i.lastSync.toLocaleString('ar-LB') : '—'}\n\n` +
+            `🌐 كتالوج الموقع: ${webText}\n\n` +
+            `بدك تحدّث كتالوج الموقع هلق؟ (OK = نعم)`
+        )) {
+            ProductSync.buildWebCatalog()
+                .then(r => showToast(`✅ كتالوج الموقع تحدّث: ${r.count.toLocaleString()} صنف`, 'success'))
+                .catch(e => showToast('❌ ' + (e.message || e), 'error'));
+        }
     }
 
     let lastAddedIndex = -1;
@@ -3703,6 +4227,39 @@
     function clearBarcodeInput() {
         const input = document.getElementById('barcode-input');
         if (input) input.value = '';
+    }
+
+    // حساب مجاميع الفاتورة الحالية (كانت هذه الدالة مفقودة فتوقف renderCart عند أول منتج)
+    function getCurrentInvoiceTotals() {
+        const activeRate = (typeof rate !== 'undefined' && Number(rate) > 0) ? Number(rate) : 90000;
+        const discountPercent = Math.max(0, Math.min(100, parseFloat(document.getElementById('discount-val')?.value) || 0));
+        const fixedDiscountRaw = Math.max(0, parseFloat(document.getElementById('fixed-discount-val')?.value) || 0);
+        const fixedCurrency = document.getElementById('fixed-discount-currency')?.value || 'usd';
+
+        const subtotal = (Array.isArray(cart) ? cart : []).reduce(
+            (sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
+
+        const percentDiscountUSD = subtotal * (discountPercent / 100);
+        const fixedDiscountUSD = fixedCurrency === 'lbp' ? fixedDiscountRaw / activeRate : fixedDiscountRaw;
+        const totalDiscountUSD = Math.min(subtotal, percentDiscountUSD + fixedDiscountUSD);
+
+        const totalUSD = Math.max(0, subtotal - totalDiscountUSD);
+        const totalLBP = Math.round((totalUSD * activeRate) / 500) * 500;
+
+        return { subtotal, discountPercent, fixedDiscountRaw, fixedCurrency, percentDiscountUSD, fixedDiscountUSD, totalDiscountUSD, totalUSD, totalLBP };
+    }
+
+    // تحديث مبلغ نافذة Wish Money (كانت مفقودة فتوقف renderCart قبل مسح حقل الباركود)
+    function syncWishPaymentDisplay() {
+        try {
+            const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+            const usdEl = document.getElementById('wish-usd-amount');
+            const lbpEl = document.getElementById('wish-lbp-amount');
+            if (usdEl) usdEl.innerText = '$' + totalUSD.toFixed(2);
+            if (lbpEl) lbpEl.innerText = totalLBP.toLocaleString();
+        } catch (e) {
+            console.warn('تعذر تحديث مبلغ Wish:', e);
+        }
     }
 
     function renderCart(shouldFocusBarcode = true) {
@@ -4115,6 +4672,8 @@
             method: paymentMetaObj.method || 'Cash',
             totalUSD,
             totalLBP,
+            discountUSD: totalDiscountUSD,
+            itemsCount: currentCartCopy.reduce((s, i) => s + (Number(i.qty) || 1), 0),
             date: new Date().toISOString()
         });
 
@@ -4371,6 +4930,7 @@
                 document.getElementById('calcModal').style.display = 'none';
                 document.getElementById('wishPayModal').style.display = 'none';
                 document.getElementById('quickItemModal').style.display = 'none';
+                document.getElementById('newProductModal').style.display = 'none';
                 document.getElementById('wholesaleModal').style.display = 'none';
                 document.getElementById('offlineQueueModal').style.display = 'none';
                 document.getElementById('shiftSummaryModal').style.display = 'none';
@@ -4688,7 +5248,13 @@
     }
 
     // --- 7. التهيئة ومستمع حقل الباركود ---
-    window.onload = () => { 
+    // 🔐 تسجيل دخول حساب المتجر أولاً (مرة وحدة على الجهاز)، بعدين تشغيل الكاشير
+    window.onload = () => {
+        if (!window.AuthGate) { alert('ملف auth-gate.js ناقص بجانب الكاشير'); return; }
+        AuthGate.require({ title: 'الكاشير — Stop & Shop' }).then(startCashierApp);
+    };
+
+    function startCashierApp() {
         startRateListener();
         rebuildProductIndexes();
         fetchProducts(); 
@@ -4702,7 +5268,7 @@
         }
         if (!localStorage.getItem('emp_name')) loginSystem(); 
         setTimeout(focusBarcodeInput, 200);
-    };
+    }
 
     let barcodeTimeout;
     const barcodeElem = document.getElementById('barcode-input');
@@ -4741,26 +5307,53 @@
                 }
 
                 e.stopPropagation();
-                const match = findMatchingProduct(val);
-                if (match) {
-                    addProduct(match.barcode || match.name);
-                } else {
-                    notifyUnknownBarcode(val);
+                clearTimeout(staleBarcodeTimeout);
+                try {
+                    const match = findMatchingProduct(val);
+                    if (match) {
+                        addProduct(match.barcode || match.name);
+                    } else {
+                        notifyUnknownBarcode(val);
+                        // صنف غير مسجّل: نفتح نافذة إضافته فوراً (بالباركود أو بالاسم اللي انكتب)
+                        const compactVal = val.replace(/\s+/g, '');
+                        if (/^[0-9A-Za-z\-_]+$/.test(compactVal) && /\d/.test(compactVal) && compactVal.length >= 4) {
+                            setTimeout(() => openNewProductModal(compactVal), 50);
+                        } else if (val.trim().length >= 2 && /[^\d\s.,]/.test(val)) {
+                            setTimeout(() => openNewProductModal('', val.trim()), 50);
+                        }
+                    }
+                } catch (err) {
+                    console.error('خطأ أثناء إضافة المنتج:', err);
+                } finally {
+                    // يُمسح الحقل دائماً حتى لو حدث خطأ، كي لا يُلصق الباركود التالي بالقديم
+                    barcodeElem.value = '';
+                    focusBarcodeInput();
                 }
-                barcodeElem.value = '';
-                focusBarcodeInput();
             }
         });
-    }
- const REPORTS_ARCHIVE_PIN = "1632004";
 
-function verifyReportsArchivePin() {
+        // مسح أي رقم عالق في الحقل (مثل "111") لم يطابق أي منتج بعد ثانيتين ونصف من التوقف
+        let staleBarcodeTimeout;
+        barcodeElem.addEventListener('input', () => {
+            clearTimeout(staleBarcodeTimeout);
+            staleBarcodeTimeout = setTimeout(() => {
+                const leftover = normalizeBarcodeValue(barcodeElem.value);
+                if (!leftover || !/^\d+$/.test(leftover.replace(/\s+/g, ''))) return;
+                if (findMatchingProduct(leftover)) return;
+                notifyUnknownBarcode(leftover);
+                barcodeElem.value = '';
+                focusBarcodeInput();
+            }, 2500);
+        });
+    }
+// 🔑 رمز التقارير محفوظ مشفّر بـ Firebase (secure/pins) — مش مكتوب بالكود
+async function verifyReportsArchivePin() {
     const entered = prompt("أدخل الرمز السري للوصول إلى التقارير والأرشيف والوردية:");
     if (entered === null) {
         focusBarcodeInput();
         return false;
     }
-    if (entered.trim() === REPORTS_ARCHIVE_PIN) {
+    if (await AuthGate.checkPin('reports', entered, 'التقارير والأرشيف')) {
         return true;
     }
     showToast("❌ الرمز السري غير صحيح", "error");
@@ -4775,10 +5368,13 @@ function verifyReportsArchivePin() {
     let barcodeIndexMap = new Map();
     let linkedBoxIndexMap = new Map();
     let lastIndexedCount = -1;
+    let lastIndexedRef = null;
 
     function rebuildFastProductIndex() {
         if (!Array.isArray(products)) return;
-        if (products.length === lastIndexedCount && barcodeIndexMap.size > 0) return;
+        // نعيد البناء عند تغيّر المصفوفة نفسها (وليس فقط عددها)، وإلا يبقى الفهرس على نسخ قديمة من المخزون
+        if (products === lastIndexedRef && products.length === lastIndexedCount && barcodeIndexMap.size > 0) return;
+        lastIndexedRef = products;
 
         barcodeIndexMap.clear();
         linkedBoxIndexMap.clear();

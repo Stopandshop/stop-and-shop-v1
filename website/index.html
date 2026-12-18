@@ -29,6 +29,14 @@
     <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
+    <script src="./auth-gate.js"></script>
+    <style>
+        /* لوغو المحل مكان صورة الصنف إذا ما في صورة */
+        .product-card img.img-fallback { object-fit: contain !important; padding: 18px; box-sizing: border-box; opacity: .55; background: #f8f9fb; }
+    </style>
+    <script src="./product-sync.js"></script>
+    <script src="./web-catalog.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2/dist/quagga.min.js"></script>
     <script src="./index.js"></script>
@@ -148,6 +156,24 @@
     <!-- زر فتح كاشف الأسعار -->
 <button onclick="openPriceChecker()" class="btn-price-checker">
     🔍 فتح كاشف الأسعار
+</button>
+<!-- تحديث كتالوج الموقع الخفيف يدوياً (بيتحدّث لحاله كمان كل نص ساعة إذا في تغييرات) -->
+<button onclick="rebuildWebCatalogNow()" class="btn-price-checker" style="background:#8e44ad;">
+    🔄 تحديث كتالوج الموقع
+</button>
+<button onclick="fetchProductImagesByBarcode()" class="btn-price-checker" style="background:#16a34a;">
+    🖼️ جيب الصور بالباركود
+</button>
+<button onclick="reviewFetchedImages()" class="btn-price-checker" style="background:#0ea5e9;">
+    👀 شوف الصور اللي انجابت
+</button>
+<!-- 🔐 مرة وحدة بعد تحديث الحماية: نسخ أرصدة النقاط للنسخة العامة اللي الزبون بيقرأ منها -->
+<button onclick="syncLoyaltyPublicMirror()" class="btn-price-checker" style="background:#d97706;">
+    🏆 نسخ أرصدة النقاط للموقع
+</button>
+<!-- تغيير الرموز السرية (محفوظة مشفّرة بـ Firebase) -->
+<button onclick="changeStaffPinPrompt()" class="btn-price-checker" style="background:#475569;">
+    🔑 تغيير الرموز السرية
 </button>
             <h2 style="text-align: center; margin-bottom: 20px; border-bottom: 1px solid #34495e; padding-bottom: 10px;">
                 <i class="fas fa-chart-line"></i> لوحة تحكم Stop & Shop
@@ -582,12 +608,7 @@ async function confirmManualPoints() {
     if (!phone || isNaN(amount)) return alert("يرجى إدخال بيانات صحيحة");
     const points = Math.floor(amount / 5);
     try {
-        const db = firebase.firestore();
-        await db.collection("users").doc(phone).set({
-            phone: phone,
-            points: firebase.firestore.FieldValue.increment(points),
-            lastUpdate: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
+        await addLoyaltyPoints(phone.trim(), points); // users + النسخة العامة (index.js)
         alert("✅ تمت إضافة النقاط!");
         hideManualAddForm();
     } catch (e) { alert("خطأ في الاتصال"); }
@@ -654,7 +675,10 @@ function updateRateFromUI() {
     }
 }
 
-document.addEventListener("DOMContentLoaded", function() {
+// 🔐 جدول staff فيه رموز الموظفين: ما بيتقرأ إلا بعد دخول الإدارة (startAdminListeners في index.js)
+window.startStaffDisplayListener = function() {
+    if (window.__staffDisplayStarted) return;
+    window.__staffDisplayStarted = true;
     // 1. التحقق التلقائي المستمر من الموظف النشط حالياً في النظام
     if (typeof db !== "undefined") {
         db.collection("staff").orderBy("createdAt", "desc").limit(1).onSnapshot(snapshot => {
@@ -672,7 +696,7 @@ document.addEventListener("DOMContentLoaded", function() {
             console.log("استماع تلقائي لاسم الموظف النشط:", error);
         });
     }
-});
+};
 </script>
         
 <section class="controls">
@@ -847,6 +871,9 @@ document.addEventListener("DOMContentLoaded", function() {
     </datalist>
 
     <input type="text" id="new-image" placeholder="رابط الصورة">
+    <!-- 📷 تصوير الصنف بالكاميرا: الكود جاهز بـ index.js (captureProductPhoto) — مخفي لحد ما ينربط حساب صور (ImgBB) -->
+    <img id="new-image-preview" alt="" style="display:none;">
+    <span id="photo-upload-status" style="display:none;"></span>
     <button type="button" id="find-product-image-btn" onclick="findImageForCurrentProduct()" style="background:#c62828;color:#fff;border:0;border-radius:8px;padding:10px 14px;margin:8px 0;cursor:pointer;font-weight:bold;">
         <i class="fas fa-images"></i> ابحث عن صورة تلقائياً بالاسم أو الباركود
     </button>
@@ -1039,5 +1066,5 @@ document.addEventListener("DOMContentLoaded", function() {
     </div>
 </div>
 
-<script src="index.js?v=4.1"></script>
+<!-- index.js محمّل مرة وحدة فوق بالـ head (التحميل التاني كان يفشل ويضيّع وقت) -->
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>

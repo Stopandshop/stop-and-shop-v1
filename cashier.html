@@ -10,9 +10,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&display=swap" rel="stylesheet">
     
     <!-- مكتبات النظام الأساسية -->
-    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-firestore.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script src="product-sync.js"></script>
     <script src="auth-gate.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -1081,11 +1081,19 @@
 
 <!-- ➕ نافذة المنتجات السريعة الدائمة والمشتركة بين الموظفين -->
 <div id="quickItemModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content" style="max-width: 520px; max-height: 88vh; overflow-y: auto; font-family: 'Cairo';">
-        <h3 style="margin-top: 0; color: #e67e22;"><i class="fas fa-bolt"></i> المنتجات السريعة المشتركة</h3>
-        <p style="font-size:.82rem;color:#718093;margin-top:-5px;">اضغط على أي منتج لإضافته فوراً إلى الفاتورة. المنتجات محفوظة لجميع الموظفين.</p>
-        <div id="quick-products-catalog" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:12px 0;"></div>
-        <div style="border-top:1px solid #e4e7eb;padding-top:12px;margin-top:10px;">
+    <div class="modal-content" style="max-width: 760px; width: 94vw; max-height: 90vh; overflow-y: auto; font-family: 'Cairo';">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <h3 style="margin:0; color: #e67e22;"><i class="fas fa-bolt"></i> المنتجات السريعة</h3>
+            <button type="button" onclick="closeQuickItemModal()" style="background:#f1f5f9;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;">✕ إغلاق (Esc)</button>
+        </div>
+        <input type="text" id="quick-search" placeholder="🔍 دوّر على صنف (سريع أو أي صنف بالمحل) — Enter بيضيف أول نتيجة" autocomplete="off"
+            oninput="renderQuickProductsCatalog()" onkeydown="quickSearchKey(event)"
+            style="width:100%;padding:11px;border:2px solid #e67e22;border-radius:10px;font-family:'Cairo';font-size:1rem;box-sizing:border-box;margin:10px 0 4px;">
+        <p style="font-size:.78rem;color:#718093;margin:0 0 6px;">كبسة = عالفاتورة وبتسكّر • Ctrl+كبسة = بتضل مفتوحة لتزيد • ✏️ تعديل السعر • ⭐ تثبيت صنف عادي</p>
+        <div id="quick-products-catalog" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:8px 0;"></div>
+        <div id="quick-other-results"></div>
+        <button type="button" id="quick-new-toggle" onclick="toggleQuickNewForm()" style="width:100%;margin-top:8px;background:#fff7ed;border:2px dashed #e67e22;color:#c2410c;border-radius:10px;padding:9px;font-family:'Cairo';font-weight:bold;cursor:pointer;">➕ منتج سريع جديد</button>
+        <div id="quick-new-form" style="display:none;border-top:1px solid #e4e7eb;padding-top:12px;margin-top:10px;">
             <h4 style="margin:0 0 10px;color:#2d3436;">إضافة منتج سريع دائم</h4>
             <div style="text-align:right;margin-bottom:9px;">
                 <label style="font-weight:bold;font-size:.88rem;">اسم المنتج:</label>
@@ -1099,12 +1107,15 @@
                 <div style="flex:1;text-align:right;">
                     <label style="font-weight:bold;font-size:.88rem;">المخزون:</label>
                     <input type="number" id="quick-item-stock" value="0" min="0" step="1" style="width:100%;padding:9px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';box-sizing:border-box;margin-top:4px;">
+                    <label style="display:flex;align-items:center;gap:6px;font-size:.8rem;margin-top:5px;cursor:pointer;">
+                        <input type="checkbox" id="quick-item-untracked" checked> بلا عدّ مخزون (بيع دايماً)
+                    </label>
                 </div>
             </div>
             <div style="display:flex;gap:8px;margin-bottom:9px;">
                 <div style="flex:2;text-align:right;">
                     <label style="font-weight:bold;font-size:.88rem;">سعر البيع:</label>
-                    <input type="number" id="quick-item-price" placeholder="0.00" step="0.01" min="0.01" style="width:100%;padding:9px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';text-align:center;font-weight:bold;box-sizing:border-box;margin-top:4px;">
+                    <input type="number" id="quick-item-price" placeholder="0.00" step="0.01" min="0.01" onkeydown="if(event.key==='Enter'){event.preventDefault();confirmQuickItem();}" style="width:100%;padding:9px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';text-align:center;font-weight:bold;box-sizing:border-box;margin-top:4px;">
                 </div>
                 <div style="flex:1;text-align:right;">
                     <label style="font-weight:bold;font-size:.88rem;">العملة:</label>
@@ -1394,11 +1405,19 @@
         }
     }
 
-    async function syncCartToCloudForEmployee() {
+    // 💾 السلة بتنحفظ عالجهاز فوراً (ما بتضيع إذا سكّرت الصفحة)،
+    // وعلى Firebase بعد ثانيتين من آخر تغيير بس (بدل كتابة مع كل مسح باركود — توفير بالحصة)
+    let cartCloudTimer = null;
+    function syncCartToCloudForEmployee() {
         if (isApplyingRemoteCart) return;
         saveLocalEmployeeCart(currentEmployee);
+        clearTimeout(cartCloudTimer);
+        cartCloudTimer = setTimeout(() => { cartCloudTimer = null; pushCartToCloudNow(); }, 2000);
+    }
 
+    async function pushCartToCloudNow() {
         if (!navigator.onLine || typeof db === 'undefined') return;
+        if (window.AuthGate && !AuthGate.isSignedIn()) return;
         const docId = getEmployeeCartDocId(currentEmployee);
         const now = Date.now();
         lastCartSyncSentAt = now;
@@ -1450,6 +1469,8 @@
             if (!doc.exists) return;
             const data = doc.data() || {};
             if (Date.now() - lastCartSyncSentAt < 400) return;
+            // تغيير محلي لسا ما انبعت، أو نسخة رجعت من هالجهاز نفسه: ما منكتب فوق السلة الحالية
+            if (cartCloudTimer || doc.metadata.hasPendingWrites || data.updatedAt === lastCartSyncSentAt) return;
 
             const remoteItems = Array.isArray(data.items) ? data.items : [];
             const currentSerialized = JSON.stringify(cart.map(i => ({ n: i.name, q: i.qty, p: i.price, b: i.barcode })));
@@ -2272,26 +2293,54 @@
         }
 
         if (activeReportTab === 'low-stock') {
-            const lowList = (products || [])
-                .filter(p => p.stock !== undefined && Number(p.stock) <= 5)
-                .sort((a, b) => Number(a.stock) - Number(b.stock));
+            // 🛒 لائحة الطلبية: الأصناف اللي وصلت للحد الأدنى (حد الصنف نفسه أو الحد العام من الجردة)،
+            // مقسومة حسب آخر مورّد، والكمية المقترحة حسب المبيع بالفترة المختارة
+            const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            let threshold = 3;
+            try { threshold = parseInt(JSON.parse(localStorage.getItem('stopshop_inventory_settings_v1') || '{}').threshold, 10); } catch (e) {}
+            if (!Number.isFinite(threshold)) threshold = 3;
+
+            const soldQty = new Map();
+            sales.forEach(s => { if (s.isRefund) return; (s.items || []).forEach(it => {
+                const k = String(it.productId || it.barcode || it.name || '');
+                if (k) soldQty.set(k, (soldQty.get(k) || 0) + (Number(it.qty) || 0));
+            }); });
+
+            const lowList = (products || []).filter(p => {
+                if (p.active === false || p.isManual) return false;
+                if (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p)) return false;
+                const min = (p.minStock !== undefined && p.minStock !== null && p.minStock !== '') ? Number(p.minStock) : threshold;
+                return (Number(p.stock) || 0) <= min;
+            }).map(p => {
+                const st = Number(p.stock) || 0;
+                const min = (p.minStock !== undefined && p.minStock !== null && p.minStock !== '') ? Number(p.minStock) : threshold;
+                const sold = soldQty.get(String(p.id)) || soldQty.get(String(p.barcode || '')) || soldQty.get(String(p.name || '')) || 0;
+                const suggest = Math.max(1, Math.max(min * 2, sold) - st);
+                return { p, st, sold, suggest, supplier: String(p.lastSupplier || '').trim() || 'بدون مورّد محدد' };
+            }).sort((a, b) => a.supplier.localeCompare(b.supplier, 'ar') || a.st - b.st);
+
             lastExportableReport = {
-                filename: 'low_stock_reorder.csv',
-                headers: ['الباركود', 'الصنف', 'المخزون المتبقي', 'كمية مقترحة للطلب'],
-                rows: lowList.map(p => {
-                    const st = Number(p.stock) || 0;
-                    const suggest = Math.max(10, 15 - st);
-                    return [p.barcode || '', p.name || '', st, suggest];
-                })
+                filename: 'reorder_by_supplier.csv',
+                headers: ['المورّد', 'الباركود', 'الصنف', 'المخزون', 'المباع بالفترة', 'كمية مقترحة'],
+                rows: lowList.map(x => [x.supplier, x.p.barcode || '', x.p.name || '', x.st, x.sold, x.suggest])
             };
-            area.innerHTML = `<table class="report-table">
-                <thead><tr><th>الباركود</th><th>الصنف</th><th>المخزون المتبقي</th><th>كمية مقترحة للطلب</th></tr></thead>
-                <tbody>${lowList.length ? lowList.map(p => {
-                    const st = Number(p.stock) || 0;
-                    const suggest = Math.max(10, 15 - st);
-                    return `<tr><td>${p.barcode || '-'}</td><td><b>${p.name || '-'}</b></td><td style="color:#be123c;font-weight:bold;">${st}</td><td>+${suggest}</td></tr>`;
-                }).join('') : '<tr><td colspan="4" style="text-align:center;">لا توجد نواقص مخزون حالياً</td></tr>'}</tbody>
-            </table>`;
+
+            const groups = new Map();
+            lowList.forEach(x => { if (!groups.has(x.supplier)) groups.set(x.supplier, []); groups.get(x.supplier).push(x); });
+            window.__reorderGroups = groups;
+
+            area.innerHTML = lowList.length ? [...groups.entries()].map(([sup, list], gi) => `
+                <div style="margin-bottom:14px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+                    <div style="background:#f1f5f9;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                        <b>🚚 ${esc(sup)} — ${list.length} صنف</b>
+                        <button type="button" onclick="shareReorderGroup(${gi})" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:5px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">📲 بعت الطلبية واتساب</button>
+                    </div>
+                    <table class="report-table" style="margin:0;">
+                        <thead><tr><th>الباركود</th><th>الصنف</th><th>المخزون</th><th>مباع بالفترة</th><th>اطلب</th></tr></thead>
+                        <tbody>${list.map(x => `<tr><td>${esc(x.p.barcode || '-')}</td><td><b>${esc(x.p.name || '-')}</b></td><td style="color:#be123c;font-weight:bold;">${x.st}</td><td>${x.sold}</td><td style="font-weight:bold;">+${x.suggest}</td></tr>`).join('')}</tbody>
+                    </table>
+                </div>`).join('')
+                : '<p style="text-align:center;">لا توجد نواقص مخزون حالياً</p>';
             return;
         }
 
@@ -2637,7 +2686,7 @@
             const docs = [];
             snap.forEach(doc => {
                 const d = doc.data();
-                if (d.isRefund) return;
+                if (d.isRefund || d.refunded) return;
                 const matchText = `${d.invoiceNumber || ''} ${d.employee || ''} ${d.totalUSD || ''}`.toLowerCase();
                 if (!queryVal || matchText.includes(queryVal)) {
                     docs.push({ id: doc.id, data: d });
@@ -2651,15 +2700,24 @@
 
             listEl.innerHTML = docs.map(({ id, data }) => {
                 window.cachedRefundSales[id] = data;
-                const serial = data.invoiceNumber || id.slice(-6).toUpperCase();
+                const serial = escapeQuickHtml(data.invoiceNumber || id.slice(-6).toUpperCase());
                 const dateStr = data.time ? data.time.toDate().toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
+                const returned = data.returnedQty || {};
+                const anyReturned = Object.values(returned).some(v => Number(v) > 0);
+                const safeId = escapeQuickHtml(JSON.stringify(id));
                 return `
-                    <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                        <div>
-                            <div style="font-weight:800;">#${serial} <span style="font-size:0.78rem;color:#64748b;">(${dateStr})</span></div>
-                            <div style="font-size:0.84rem;color:#be123c;font-weight:700;">$${Number(data.totalUSD || 0).toFixed(2)} — ${(data.items || []).length} أصناف</div>
+                    <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#fff;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                            <div>
+                                <div style="font-weight:800;">#${serial} <span style="font-size:0.78rem;color:#64748b;">(${dateStr})</span></div>
+                                <div style="font-size:0.84rem;color:#be123c;font-weight:700;">$${Number(data.totalUSD || 0).toFixed(2)} — ${(data.items || []).length} أصناف${anyReturned ? ' <span style="color:#d97706;">(انرجع جزء منها)</span>' : ''}</div>
+                            </div>
+                            <div style="display:flex;gap:6px;">
+                                <button type="button" onclick="togglePartialRefund(${safeId})" style="background:#fff;color:#be123c;border:2px solid #be123c;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">↩️ إرجاع جزئي</button>
+                                <button type="button" onclick="executeInvoiceRefund(${safeId})" style="background:#be123c;color:#fff;border:none;border-radius:8px;padding:7px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">${anyReturned ? 'إرجاع الباقي' : 'إرجاع الفاتورة'}</button>
+                            </div>
                         </div>
-                        <button type="button" onclick="executeInvoiceRefund('${id}')" style="background:#be123c;color:#fff;border:none;border-radius:8px;padding:7px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">إرجاع الفاتورة</button>
+                        <div id="partial-refund-${escapeQuickHtml(id)}" style="display:none;margin-top:8px;border-top:1px dashed #e2e8f0;padding-top:8px;"></div>
                     </div>
                 `;
             }).join('');
@@ -2668,63 +2726,207 @@
         }
     }
 
+    // ↩️ لوحة الإرجاع الجزئي: كل صنف بالفاتورة مع خانة "كم بدك ترجّع"
+    function togglePartialRefund(docId) {
+        const box = document.getElementById('partial-refund-' + docId);
+        const sale = window.cachedRefundSales?.[docId];
+        if (!box || !sale) return;
+        if (box.style.display === 'block') { box.style.display = 'none'; return; }
+        const returned = sale.returnedQty || {};
+        const safeId = escapeQuickHtml(JSON.stringify(docId));
+        const rows = (sale.items || []).map((it, i) => {
+            const sold = Number(it.qty) || 1;
+            const left = Math.max(0, sold - (Number(returned[i]) || 0));
+            return `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;${left ? '' : 'opacity:.45;'}">
+                <div style="flex:1;font-size:.86rem;"><b>${escapeQuickHtml(it.name || 'صنف')}</b>
+                    <span style="color:#64748b;">— $${(Number(it.price) || 0).toFixed(2)} × ${sold}${left < sold ? ` (انرجع ${sold - left})` : ''}</span></div>
+                <button type="button" onclick="stepRefundQty(${safeId},${i},-1)" style="width:28px;height:28px;border:none;border-radius:8px;background:#f1f5f9;cursor:pointer;font-weight:900;" ${left ? '' : 'disabled'}>−</button>
+                <input type="number" id="rq-${escapeQuickHtml(docId)}-${i}" value="0" min="0" max="${left}" ${left ? '' : 'disabled'}
+                    style="width:52px;text-align:center;padding:4px;border:1px solid #cbd5e1;border-radius:8px;font-weight:bold;">
+                <button type="button" onclick="stepRefundQty(${safeId},${i},1)" style="width:28px;height:28px;border:none;border-radius:8px;background:#f1f5f9;cursor:pointer;font-weight:900;" ${left ? '' : 'disabled'}>+</button>
+                <small style="color:#94a3b8;width:48px;">من ${left}</small>
+            </div>`;
+        }).join('');
+        box.innerHTML = rows + `
+            <button type="button" onclick="confirmPartialRefund(${safeId})" style="width:100%;margin-top:8px;background:#be123c;color:#fff;border:none;border-radius:8px;padding:8px;cursor:pointer;font-family:'Cairo';font-weight:bold;">✅ رجّع الكميات المختارة</button>`;
+        box.style.display = 'block';
+    }
+
+    function stepRefundQty(docId, i, d) {
+        const el = document.getElementById(`rq-${docId}-${i}`);
+        if (!el || el.disabled) return;
+        const max = Number(el.max) || 0;
+        el.value = Math.max(0, Math.min(max, (parseInt(el.value, 10) || 0) + d));
+    }
+
+    function confirmPartialRefund(docId) {
+        const sale = window.cachedRefundSales?.[docId];
+        if (!sale) return;
+        const pick = {};
+        (sale.items || []).forEach((_, i) => {
+            const el = document.getElementById(`rq-${docId}-${i}`);
+            const v = el ? Math.max(0, Math.min(Number(el.max) || 0, parseInt(el.value, 10) || 0)) : 0;
+            if (v > 0) pick[i] = v;
+        });
+        if (!Object.keys(pick).length) { showToast('اختار كمية لصنف واحد على الأقل', 'warning'); return; }
+        processInvoiceRefund(docId, pick);
+    }
+
+    // إرجاع كامل = كل الكميات اللي بعد ما انرجعت
     async function executeInvoiceRefund(docId) {
         const sale = window.cachedRefundSales?.[docId];
         if (!sale) return;
+        const returned = sale.returnedQty || {};
+        const pick = {};
+        (sale.items || []).forEach((it, i) => {
+            const left = Math.max(0, (Number(it.qty) || 1) - (Number(returned[i]) || 0));
+            if (left > 0) pick[i] = left;
+        });
+        if (!Object.keys(pick).length) { showToast('كل أصناف هالفاتورة انرجعت من قبل', 'warning'); return; }
+        processInvoiceRefund(docId, pick);
+    }
+
+    // المحرّك الموحّد للإرجاع (كامل أو جزئي) — معاملة وحدة: يا كلّو يا ولا شي، وما في إرجاع مرتين
+    let refundBusy = false;
+    async function processInvoiceRefund(docId, pick) {
+        if (refundBusy) return;
+        const sale = window.cachedRefundSales?.[docId];
+        if (!sale) return;
         const serial = sale.invoiceNumber || docId.slice(-6).toUpperCase();
-        if (!confirm(`تأكيد إرجاع الفاتورة #${serial} بقيمة $${Number(sale.totalUSD || 0).toFixed(2)} وإعادة الكميات للمخزون؟`)) return;
+        const items = sale.items || [];
 
+        // قيمة المرتجع: سعر الصنف × الكمية، مع نفس نسبة الخصم اللي كانت عالفاتورة
+        const itemsGross = items.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
+        const saleUSD = Number(sale.totalUSD) || 0;
+        const ratio = itemsGross > 0 ? Math.min(1, saleUSD / itemsGross) : 1;
+        let refundGross = 0;
+        Object.entries(pick).forEach(([i, q]) => { refundGross += (Number(items[i]?.price) || 0) * q; });
+        const refundUSD = Math.round(refundGross * ratio * 100) / 100;
+        const refundLBP = saleUSD > 0 ? Math.round(((Number(sale.totalLBP) || 0) * (refundUSD / saleUSD)) / 500) * 500 : 0;
+
+        const lines = Object.entries(pick).map(([i, q]) => `• ${items[i]?.name || 'صنف'} × ${q}`).join('\n');
+        if (!confirm(`إرجاع من الفاتورة #${serial}:\n${lines}\n\nالمبلغ اللي بيرجع للزبون: $${refundUSD.toFixed(2)} (${refundLBP.toLocaleString()} L.L)\nوالكميات بترجع للمخزون. متأكد؟`)) return;
+
+        refundBusy = true;
         try {
-            const batch = db.batch();
-            const refundRef = db.collection("sales").doc();
-            batch.set(refundRef, {
-                invoiceNumber: 'RET-' + serial,
-                refundOf: serial,
-                isRefund: true,
-                items: sale.items || [],
-                employee: currentEmployee,
-                totalUSD: -(Number(sale.totalUSD) || 0),
-                totalLBP: -(Number(sale.totalLBP) || 0),
-                time: firebase.firestore.FieldValue.serverTimestamp()
-            });
-
-            for (const item of (sale.items || [])) {
-                if (item.isManual) continue;
+            // تحديد مستند كل صنف (قبل المعاملة، لأن البحث بالباركود ما بيصير جوّا المعاملة)
+            const prodRefByIndex = {};
+            for (const i of Object.keys(pick)) {
+                const item = items[i];
+                if (!item || item.isManual) continue;
                 const targetId = item.productId || item.id || item.barcode;
                 if (!targetId) continue;
-                let prodRef = db.collection("products").doc(String(targetId));
-                let snap = await prodRef.get();
-                // المنتجات السريعة لها معرّف Firestore ثابت حتى عندما يكون الباركود اختيارياً.
-                if (!snap.exists && item.barcode) {
+                let ref = db.collection("products").doc(String(targetId));
+                const s = await ref.get();
+                if (!s.exists && item.barcode) {
                     const matches = await db.collection("products").where("barcode", "==", String(item.barcode)).limit(2).get();
-                    if (matches.size === 1) { snap = matches.docs[0]; prodRef = snap.ref; }
-                }
-                if (snap.exists) {
-                    const nextStock = (Number(snap.data()?.stock) || 0) + (Number(item.qty) || 1);
-                    await prodRef.update({
-                        stock: nextStock,
-                        isOutOfStock: nextStock <= 0,
-                        soldCount: firebase.firestore.FieldValue.increment(-(Number(item.qty) || 1)),
-                        ...ProductSync.stamp()
-                    });
-                }
+                    if (matches.size === 1) ref = matches.docs[0].ref;
+                    else continue;
+                } else if (!s.exists) continue;
+                prodRefByIndex[i] = ref;
             }
 
-            await batch.commit();
+            const originalRef = db.collection("sales").doc(docId);
+            const result = await db.runTransaction(async tx => {
+                const fresh = await tx.get(originalRef);
+                if (!fresh.exists) throw new Error('الفاتورة مش موجودة');
+                const fd = fresh.data() || {};
+                if (fd.refunded) throw new Error('الفاتورة انرجعت كاملة من قبل');
+                const returnedQty = Object.assign({}, fd.returnedQty || {});
+                const freshItems = fd.items || items;
+                for (const [i, q] of Object.entries(pick)) {
+                    const left = (Number(freshItems[i]?.qty) || 1) - (Number(returnedQty[i]) || 0);
+                    if (q > left) throw new Error(`"${freshItems[i]?.name}" انرجع منو من قبل — حدّث القائمة`);
+                }
+
+                // تجميع حسب المستند (إذا نفس الصنف بأكتر من سطر)
+                const addByRef = new Map();
+                Object.entries(prodRefByIndex).forEach(([i, ref]) => {
+                    const prev = addByRef.get(ref.path);
+                    addByRef.set(ref.path, { ref, qty: (prev ? prev.qty : 0) + pick[i] });
+                });
+                const entries = [...addByRef.values()];
+                const snaps = await Promise.all(entries.map(e => tx.get(e.ref)));
+
+                // نقاط الزبون (قراءة قبل الكتابة)
+                const phone = String(fd.customerPhone || sale.customerPhone || '').trim();
+                const earned = parseInt(fd.pointsEarned, 10) || 0;
+                const alreadyBack = parseInt(fd.pointsReturned, 10) || 0;
+                let ptsBack = 0;
+                if (earned > 0 && saleUSD > 0) {
+                    const prevRefunded = Number(fd.refundedUSD) || 0;
+                    const targetTotal = Math.round(earned * Math.min(1, (prevRefunded + refundUSD) / saleUSD));
+                    ptsBack = Math.max(0, Math.min(earned - alreadyBack, targetTotal - alreadyBack));
+                }
+                const uRef = (phone && ptsBack > 0 && !phone.includes('/')) ? db.collection('users').doc(phone) : null;
+                const uSnap = uRef ? await tx.get(uRef) : null;
+
+                // ---- الكتابات ----
+                snaps.forEach((s, k) => {
+                    if (!s.exists) return;
+                    const d = s.data() || {};
+                    const next = Math.max(0, Number(d.stock) || 0) + entries[k].qty;
+                    tx.update(entries[k].ref, {
+                        stock: next,
+                        isOutOfStock: false,
+                        soldCount: Math.max(0, (Number(d.soldCount) || 0) - entries[k].qty),
+                        ...ProductSync.stamp()
+                    });
+                });
+
+                Object.entries(pick).forEach(([i, q]) => { returnedQty[i] = (Number(returnedQty[i]) || 0) + q; });
+                const fullyReturned = freshItems.every((it, i) => (Number(returnedQty[i]) || 0) >= (Number(it.qty) || 1));
+                tx.update(originalRef, {
+                    returnedQty,
+                    refundedUSD: Math.round(((Number(fd.refundedUSD) || 0) + refundUSD) * 100) / 100,
+                    pointsReturned: alreadyBack + (uSnap && uSnap.exists ? ptsBack : 0),
+                    refunded: fullyReturned,
+                    refundedAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                tx.set(db.collection("sales").doc(), {
+                    invoiceNumber: 'RET-' + serial + (fullyReturned && !Object.keys(fd.returnedQty || {}).length ? '' : '-' + Date.now().toString(36).toUpperCase().slice(-4)),
+                    refundOf: serial,
+                    isRefund: true,
+                    isPartial: !fullyReturned || Object.keys(fd.returnedQty || {}).length > 0,
+                    items: Object.entries(pick).map(([i, q]) => ({ ...freshItems[i], qty: q })),
+                    employee: currentEmployee,
+                    totalUSD: -refundUSD,
+                    totalLBP: -refundLBP,
+                    time: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                let pointsLeft = null;
+                if (uSnap && uSnap.exists) {
+                    const ud = uSnap.data() || {};
+                    const prev = Math.max(0, Number(ud.totalPoints !== undefined ? ud.totalPoints : ud.points) || 0);
+                    pointsLeft = Math.max(0, prev - ptsBack);
+                    tx.update(uRef, { points: pointsLeft, totalPoints: pointsLeft });
+                    tx.set(db.collection('loyalty_public').doc(phone), {
+                        points: pointsLeft, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                }
+                return { fullyReturned, ptsBack: pointsLeft !== null ? ptsBack : 0 };
+            });
+
             recordShiftSale({
                 invoiceNumber: 'RET-' + serial,
                 employee: currentEmployee,
                 isRefund: true,
                 method: (sale.paymentMeta && sale.paymentMeta.method) || 'Cash',
                 saleType: sale.saleType || 'retail',
-                totalUSD: -(Number(sale.totalUSD) || 0),
-                totalLBP: -(Number(sale.totalLBP) || 0),
+                totalUSD: -refundUSD,
+                totalLBP: -refundLBP,
                 date: new Date().toISOString()
             });
-            showToast(`↩️ تم إرجاع الفاتورة #${serial} وتحديث المخزون`, 'success');
+            const ptsMsg = result.ptsBack > 0 ? ` — انخصم ${result.ptsBack} نقطة` : '';
+            showToast(`↩️ رجع للزبون $${refundUSD.toFixed(2)} (${refundLBP.toLocaleString()} L.L)${result.fullyReturned ? ' — الفاتورة انرجعت كاملة' : ''}${ptsMsg}`, 'success');
             searchInvoicesForRefund();
         } catch (err) {
-            showToast('⚠️ تعذر إتمام الإرجاع حالياً، تأكد من الاتصال', 'error');
+            console.error('refund', err);
+            showToast('⚠️ ما تم الإرجاع: ' + (err && err.message ? err.message : 'تأكد من الاتصال'), 'error');
+        } finally {
+            refundBusy = false;
         }
     }
 
@@ -2971,7 +3173,7 @@
             }
             const uncountedSinceReset = !!(window.ProductSync && ProductSync.isUncountedSinceReset &&
                 ProductSync.isUncountedSinceReset({ lastCountedAt: data.lastCountedAt }));
-            if (item.qty > availableAtSync && !uncountedSinceReset) {
+            if (item.qty > availableAtSync && !uncountedSinceReset && data.trackStock !== false) {
                 inventoryConflicts.push({
                     productId: item.targetDocId,
                     productName: item.name || data.name || '',
@@ -2991,7 +3193,7 @@
             }
             transaction.update(ref, {
                 stock: nextPieceStock,
-                isOutOfStock: nextPieceStock <= 0,
+                isOutOfStock: nextPieceStock <= 0 && data.trackStock !== false,
                 soldCount: (Number(data.soldCount) || 0) + item.qty,
                 ...ProductSync.stamp()
             });
@@ -3113,6 +3315,15 @@
             }
         } finally {
             isSyncingQueue = false;
+            // ⚠️ خطأ داخلي معروف بمكتبة Firebase 8: بعده الاتصال بيضل خربان لحد ما تنعمل إعادة تحميل للصفحة.
+            // الفواتير محفوظة على الجهاز، فإعادة التحميل آمنة.
+            if ([...errorsById.values()].some(m => /INTERNAL ASSERTION FAILED/i.test(String(m)))) {
+                setTimeout(() => {
+                    if (confirm('⚠️ صار خطأ داخلي بالاتصال مع Firebase.\nالفواتير المحفوظة والفاتورة المفتوحة ما رح يضيعوا.\n\nبدك نعيد تحميل الصفحة هلق ليرجع الاتصال ويكمّل المزامنة؟')) {
+                        location.reload();
+                    }
+                }, 300);
+            }
             // نعيد قراءة الطابور الحالي حتى لا نمسح فواتير أضيفت أثناء المزامنة
             const latest = getOfflineQueue()
                 .filter(r => !syncedIds.has(r.id))
@@ -3703,6 +3914,8 @@
         if (!product) return 0;
         // بعد تصفير المخزون: الصنف اللي ما انجرد بعد مخزونه "مش معروف" — منبيعه عادي
         if (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(product)) return Infinity;
+        // منتج سريع "بلا عدّ مخزون" (خبز، كعك...) بيتباع دايماً
+        if (product.trackStock === false) return Infinity;
         const ownStock = Math.max(0, Number(product.stock) || 0);
         if (product.unitType === 'box' || product.isManual) return ownStock;
 
@@ -3779,26 +3992,105 @@
         return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     }
 
+    // ⚡ صنف بلا عدّ مخزون (خبز، كعك...) أو ما انجرد بعد التصفير = بيتباع دايماً
+    function isQuickUnlimited(p) {
+        if (!p) return false;
+        if (p.trackStock === false) return true;
+        return !!(window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p));
+    }
+    function quickAvailable(p) {
+        return isQuickUnlimited(p) ? Infinity : Math.max(0, Number(p.stock) || 0);
+    }
+    function cartQtyOf(p) {
+        const it = cart.find(c => String(c.id) === String(p.id) && !c.isManual);
+        return it ? (Number(it.qty) || 0) : 0;
+    }
+
+    let quickFirstResult = null;
     function renderQuickProductsCatalog() {
         const container = document.getElementById('quick-products-catalog');
+        const others = document.getElementById('quick-other-results');
         if (!container) return;
-        const quickProducts = (Array.isArray(products) ? products : []).filter(p => p && p.quickProduct === true && p.active !== false);
+        const q = String(document.getElementById('quick-search')?.value || '').trim().toLowerCase();
+        const all = Array.isArray(products) ? products : [];
+        const match = p => !q || String(p.name || '').toLowerCase().includes(q) || String(p.barcode || '').toLowerCase().includes(q);
+
+        // السريعة: الأكتر مبيعاً أول شي
+        const quickProducts = all
+            .filter(p => p && p.quickProduct === true && p.active !== false && match(p))
+            .sort((a, b) => (Number(b.soldCount) || 0) - (Number(a.soldCount) || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'ar'));
+
+        quickFirstResult = quickProducts[0] || null;
+
         if (!quickProducts.length) {
-            container.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:#718093;padding:14px;">لا توجد منتجات سريعة محفوظة بعد. أضف أول منتج من النموذج أدناه.</div>';
-            return;
+            container.innerHTML = q
+                ? '<div style="grid-column:1/-1;text-align:center;color:#718093;padding:8px;">ما في صنف سريع بهالاسم</div>'
+                : '<div style="grid-column:1/-1;text-align:center;color:#718093;padding:14px;">لا توجد منتجات سريعة بعد. دوّر على صنف وكبسة ⭐ لتثبيته، أو أضف منتج جديد.</div>';
+        } else {
+            container.innerHTML = quickProducts.map(p => {
+                const id = escapeQuickHtml(JSON.stringify(String(p.id || '')));
+                const avail = quickAvailable(p);
+                const inCart = cartQtyOf(p);
+                const ok = avail > inCart;
+                const price = Number(p.price) || 0;
+                return `<div style="position:relative;">
+                    <button type="button" onclick="addQuickCatalogProduct(${id})" ${ok ? '' : 'disabled'} style="width:100%;min-height:92px;border:2px solid ${inCart ? '#e67e22' : '#e4e7eb'};border-radius:12px;padding:10px 6px;background:${ok ? (inCart ? '#fff7ed' : '#fff') : '#f1f2f6'};font-family:'Cairo';cursor:${ok ? 'pointer' : 'not-allowed'};opacity:${ok ? '1' : '.55'};">
+                        <strong style="display:block;color:#2d3436;font-size:.92rem;line-height:1.3;">${escapeQuickHtml(p.name || 'منتج سريع')}</strong>
+                        <span style="display:block;color:#e67e22;font-weight:800;font-size:1.05rem;margin-top:4px;">$${price.toFixed(2)}</span>
+                        <small style="display:block;color:#718093;margin-top:2px;">${avail === Infinity ? '∞ دايماً متوفر' : 'المخزون: ' + avail}</small>
+                    </button>
+                    ${inCart ? `<span style="position:absolute;top:-7px;left:-7px;background:#e67e22;color:#fff;border-radius:999px;min-width:24px;height:24px;line-height:24px;text-align:center;font-weight:800;font-size:.8rem;box-shadow:0 2px 6px rgba(0,0,0,.2);">${inCart}</span>
+                        <button type="button" title="نقّص وحدة" onclick="removeOneQuickProduct(${id})" style="position:absolute;bottom:4px;left:4px;border:none;background:#fee2e2;color:#b91c1c;border-radius:8px;width:26px;height:24px;cursor:pointer;font-weight:900;">−</button>` : ''}
+                    <button type="button" title="تعديل السعر" onclick="editQuickProduct(${id})" style="position:absolute;top:4px;right:4px;border:none;background:transparent;cursor:pointer;font-size:.8rem;opacity:.6;">✏️</button>
+                </div>`;
+            }).join('');
         }
-        container.innerHTML = quickProducts.map(p => {
-            const safeId = escapeQuickHtml(String(p.id || ''));
-            // صنف ما انجرد بعد التصفير منعتبره متوفر
-            const stock = (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p))
-                ? 1 : Math.max(0, Number(p.stock) || 0);
-            const price = Number(p.price) || 0;
-            return `<button type="button" onclick="addQuickCatalogProduct('${safeId}')" ${stock <= 0 ? 'disabled' : ''} style="border:1px solid #e4e7eb;border-radius:10px;padding:11px 7px;background:${stock > 0 ? '#fff' : '#f1f2f6'};font-family:'Cairo';cursor:${stock > 0 ? 'pointer' : 'not-allowed'};opacity:${stock > 0 ? '1' : '.6'};">
-                <strong style="display:block;color:#2d3436;font-size:.9rem;">${escapeQuickHtml(p.name || 'منتج سريع')}</strong>
-                <span style="display:block;color:#e67e22;font-weight:bold;margin-top:4px;">$${price.toFixed(2)}</span>
-                <small style="display:block;color:#718093;margin-top:3px;">المخزون: ${stock}</small>
-            </button>`;
-        }).join('');
+
+        // أصناف عادية من المحل (إذا عم تدوّر)
+        if (others) {
+            if (q.length >= 2) {
+                const regular = all.filter(p => p && p.quickProduct !== true && p.active !== false && match(p)).slice(0, 8);
+                if (!quickFirstResult && regular[0]) quickFirstResult = regular[0];
+                others.innerHTML = regular.length ? `<div style="font-size:.8rem;color:#64748b;font-weight:bold;margin:6px 0 4px;">أصناف تانية بالمحل:</div>` +
+                    regular.map(p => {
+                        const id = escapeQuickHtml(JSON.stringify(String(p.id || '')));
+                        return `<div style="display:flex;align-items:center;gap:6px;border:1px solid #e2e8f0;border-radius:10px;padding:6px 8px;margin-bottom:5px;">
+                            <button type="button" onclick="addQuickCatalogProduct(${id})" style="flex:1;text-align:right;background:none;border:none;cursor:pointer;font-family:'Cairo';">
+                                <b>${escapeQuickHtml(p.name || '')}</b> <span style="color:#e67e22;font-weight:bold;">$${(Number(p.price) || 0).toFixed(2)}</span>
+                                <small style="color:#94a3b8;">${escapeQuickHtml(p.barcode || '')}</small>
+                            </button>
+                            <button type="button" title="ثبّتو بالمنتجات السريعة" onclick="pinQuickProduct(${id}, true)" style="border:none;background:#fef3c7;border-radius:8px;padding:5px 9px;cursor:pointer;">⭐ ثبّت</button>
+                        </div>`;
+                    }).join('') : '';
+            } else {
+                others.innerHTML = '';
+            }
+        }
+    }
+
+    function quickSearchKey(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (quickFirstResult) {
+                addQuickCatalogProduct(quickFirstResult.id);
+                if (document.getElementById('quickItemModal')?.style.display === 'flex') e.target.select();
+            }
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            closeQuickItemModal();
+        }
+    }
+
+    function toggleQuickNewForm(forceOpen) {
+        const f = document.getElementById('quick-new-form');
+        if (!f) return;
+        const open = forceOpen === true || f.style.display === 'none';
+        f.style.display = open ? 'block' : 'none';
+        if (open) {
+            const s = String(document.getElementById('quick-search')?.value || '').trim();
+            if (s && !document.getElementById('quick-item-name').value) document.getElementById('quick-item-name').value = s;
+            setTimeout(() => document.getElementById(s ? 'quick-item-price' : 'quick-item-name').focus(), 50);
+        }
     }
 
     function openQuickItemModal() {
@@ -3808,9 +4100,13 @@
         document.getElementById('quick-item-barcode').value = '';
         document.getElementById('quick-item-stock').value = '0';
         document.getElementById('quick-item-price').value = '';
+        const s = document.getElementById('quick-search');
+        if (s) s.value = '';
+        const f = document.getElementById('quick-new-form');
+        if (f) f.style.display = 'none';
         renderQuickProductsCatalog();
         modal.style.display = 'flex';
-        setTimeout(() => document.getElementById('quick-item-name').focus(), 80);
+        setTimeout(() => (s || document.getElementById('quick-item-name')).focus(), 80);
     }
 
     function closeQuickItemModal() {
@@ -3819,23 +4115,89 @@
         focusBarcodeInput();
     }
 
+    // Esc بيسكّر النافذة من أي مكان فيها
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        const m = document.getElementById('quickItemModal');
+        if (m && m.style.display === 'flex') { e.preventDefault(); closeQuickItemModal(); }
+    });
+
     function addQuickCatalogProduct(productId) {
-        const p = (Array.isArray(products) ? products : []).find(x => String(x.id) === String(productId) && x.quickProduct === true);
+        const p = (Array.isArray(products) ? products : []).find(x => String(x.id) === String(productId));
         if (!p) { showToast('لم يتم العثور على المنتج؛ انتظر تحديث قائمة المنتجات.', 'warning'); return; }
-        const available = Math.max(0, Number(p.stock) || 0);
+        const available = quickAvailable(p);
         const existing = cart.find(c => String(c.id) === String(p.id) && !c.isManual);
         if (available <= 0 || (existing && existing.qty >= available)) {
             showToast(`المخزون غير كافٍ من ${p.name}`, 'warning'); return;
         }
         if (existing) {
             existing.qty += 1;
-            existing.stock = available;
+            if (available !== Infinity) existing.stock = available;
         } else {
             cart.push({ ...p, price: resolveUnitPriceForCurrentMode(p), retailPrice: Number(p.price) || 0, qty: 1, isManual: false });
             lastAddedIndex = cart.length - 1;
         }
-        renderCart();
+        showToast(`✅ ${p.name} (${cartQtyOf(p)})`, 'success');
+        // ⚡ كبسة وحدة = الصنف عالفاتورة والنافذة بتسكّر (أسرع). Ctrl+كبسة = بتضل مفتوحة لتزيد أصناف
+        const keepOpen = !!(window.event && (window.event.ctrlKey || window.event.metaKey));
+        if (keepOpen) {
+            renderCart(false);
+            renderQuickProductsCatalog();
+        } else {
+            const modal = document.getElementById('quickItemModal');
+            if (modal) modal.style.display = 'none';
+            renderCart(true); // بيرجع المؤشر لخانة الباركود
+        }
+    }
+
+    function removeOneQuickProduct(productId) {
+        const idx = cart.findIndex(c => String(c.id) === String(productId) && !c.isManual);
+        if (idx < 0) return;
+        if ((Number(cart[idx].qty) || 1) > 1) cart[idx].qty -= 1;
+        else cart.splice(idx, 1);
+        renderCart(false);
         renderQuickProductsCatalog();
+    }
+
+    async function pinQuickProduct(productId, pin) {
+        const p = (Array.isArray(products) ? products : []).find(x => String(x.id) === String(productId));
+        if (!p) return;
+        if (!navigator.onLine) { showToast('بدها إنترنت لتثبيت الصنف', 'warning'); return; }
+        try {
+            await db.collection('products').doc(String(p.id)).update({ quickProduct: !!pin, ...ProductSync.stamp() });
+            p.quickProduct = !!pin;
+            if (ProductSync.putLocal) ProductSync.putLocal(p);
+            renderQuickProductsCatalog();
+            showToast(pin ? `⭐ انثبّت ${p.name} بالمنتجات السريعة` : `انشال ${p.name} من المنتجات السريعة`, 'success');
+        } catch (e) {
+            showToast('ما زبط: ' + (e.message || e), 'error');
+        }
+    }
+
+    // ✏️ تعديل سعر صنف سريع، أو شيلو من السريعة
+    async function editQuickProduct(productId) {
+        const p = (Array.isArray(products) ? products : []).find(x => String(x.id) === String(productId));
+        if (!p) return;
+        const ans = prompt(`سعر "${p.name}" بالدولار:\n(اكتب 0 لتشيلو من المنتجات السريعة)`, (Number(p.price) || 0).toFixed(2));
+        if (ans === null) return;
+        const v = parseFloat(ans);
+        if (v === 0) {
+            if (confirm(`تشيل "${p.name}" من المنتجات السريعة؟ (الصنف بيضل بالمحل)`)) await pinQuickProduct(p.id, false);
+            return;
+        }
+        if (!Number.isFinite(v) || v < 0) { showToast('سعر غير صحيح', 'warning'); return; }
+        if (!navigator.onLine) { showToast('بدها إنترنت لتعديل السعر', 'warning'); return; }
+        try {
+            const activeRate = typeof rate !== 'undefined' ? rate : 90000;
+            const upd = { price: v, priceLBP: Math.round((v * activeRate) / 500) * 500, ...ProductSync.stamp() };
+            await db.collection('products').doc(String(p.id)).update(upd);
+            Object.assign(p, upd);
+            if (ProductSync.putLocal) ProductSync.putLocal(p);
+            renderQuickProductsCatalog();
+            showToast(`✏️ صار سعر ${p.name}: $${v.toFixed(2)}`, 'success');
+        } catch (e) {
+            showToast('ما زبط: ' + (e.message || e), 'error');
+        }
     }
 
     async function confirmQuickItem() {
@@ -3844,7 +4206,11 @@
         const currency = document.getElementById('quick-item-currency').value;
         const barcode = normalizeBarcodeValue(document.getElementById('quick-item-barcode').value || '');
         const stock = Number(document.getElementById('quick-item-stock').value);
+        const untracked = !!document.getElementById('quick-item-untracked')?.checked;
         if (!name) { showToast('يرجى إدخال اسم المنتج', 'warning'); return; }
+        // منع التكرار: نفس الاسم موجود كمنتج سريع
+        const sameName = (Array.isArray(products) ? products : []).find(p => p.quickProduct === true && String(p.name || '').trim().toLowerCase() === name.toLowerCase());
+        if (sameName && !confirm(`في منتج سريع بنفس الاسم "${sameName.name}" ($${(Number(sameName.price) || 0).toFixed(2)}).\nبدك تضيف واحد تاني؟`)) return;
         if (!Number.isFinite(rawPrice) || rawPrice <= 0) { showToast('يرجى إدخال سعر صحيح أكبر من صفر', 'warning'); return; }
         if (!Number.isFinite(stock) || stock < 0 || !Number.isInteger(stock)) { showToast('يرجى إدخال كمية مخزون صحيحة (صفر أو أكثر)', 'warning'); return; }
         if (!navigator.onLine) { showToast('يلزم الاتصال بالإنترنت لحفظ المنتج ومشاركته مع الموظفين.', 'warning'); return; }
@@ -3858,8 +4224,8 @@
             const productRef = db.collection('products').doc();
             const productData = {
                 id: productRef.id, name, barcode: barcode || '', price: priceUSD, stock,
-                soldCount: 0, isOutOfStock: stock <= 0, unitType: 'piece',
-                quickProduct: true, active: true,
+                soldCount: 0, isOutOfStock: untracked ? false : stock <= 0, unitType: 'piece',
+                quickProduct: true, active: true, trackStock: !untracked,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp(),
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
                 ...ProductSync.stamp()
@@ -3976,6 +4342,19 @@
     // ================= 📦 الجردة وتنبيهات المخزون =================
     function openInventoryPage() {
         window.open('inventory.html', '_blank');
+    }
+
+    // 📲 بعت لائحة الطلبية لمورّد واحد عالواتساب
+    function shareReorderGroup(index) {
+        const groups = window.__reorderGroups;
+        if (!groups) return;
+        const entry = [...groups.entries()][index];
+        if (!entry) return;
+        const [supplier, list] = entry;
+        let msg = `🛒 طلبية Stop & Shop\n🚚 ${supplier}\n📅 ${new Date().toLocaleDateString('ar-LB')}\n------------------\n`;
+        list.forEach((x, i) => { msg += `${i + 1}- ${x.p.name || x.p.barcode} × ${x.suggest}\n`; });
+        msg += `------------------\nالمجموع: ${list.length} صنف`;
+        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
     }
 
     function updateLowStockBadge() {
@@ -4633,6 +5012,7 @@
             totalLBP: totalLBP,
             discountUSD: totalDiscountUSD,
             pointsEarned: pointsToSave,
+            customerPhone: customerPhoneVal || '', // لخصم النقاط إذا انرجعت الفاتورة
             paymentMeta: paymentMetaObj,
             date: new Date().toISOString()
         };
@@ -4688,43 +5068,13 @@
             localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(existingQueue));
         }
 
-        let uploadedOnline = false;
-        if (navigator.onLine && typeof commitSingleQueuedRecord === 'function') {
-            try {
-                await commitSingleQueuedRecord(queueRecord);
-                uploadedOnline = true;
-                const afterQueue = (typeof getOfflineQueue === 'function' ? getOfflineQueue() : existingQueue)
-                    .filter(q => q.id !== queueRecord.id);
-                if (typeof setOfflineQueue === 'function') {
-                    setOfflineQueue(afterQueue);
-                } else {
-                    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(afterQueue));
-                }
-            } catch (err) {
-                console.warn('تعذر الرفع الفوري، بقيت الفاتورة في طابور المزامنة:', err);
-            }
-        }
-
+        // ⚡ الفاتورة صارت محفوظة عالجهاز (بالطابور): منفضّي الشاشة فوراً والزبون التاني بيبلّش،
+        // والرفع لـ Firebase بيكمّل بالخلفية (إذا فشل بتضل بالطابور وبتنرفع لحالها بعدين)
         if (shouldPrint && typeof printInvoiceFallback === 'function') {
             try {
                 printInvoiceFallback(invoiceSerial, { prevPoints, pointsToSave, newTotalPoints });
             } catch (e) {
                 console.warn('خطأ أثناء الطباعة:', e);
-            }
-        }
-
-        if (hasSelectedCustomer && typeof generateInvoicePDFAndShareWhatsApp === 'function') {
-            try {
-                await generateInvoicePDFAndShareWhatsApp(invoiceSerial, {
-                    customerPhone: customerPhoneVal,
-                    items: currentCartCopy.map(i => ({ name: i.name || '', qty: i.qty || 1, price: i.price || 0 })),
-                    totalUSD: totalUSD,
-                    totalLBP: totalLBP,
-                    pointsEarned: pointsToSave,
-                    wholesaleCustomer: currentWholesale
-                });
-            } catch (e) {
-                console.warn('خطأ أثناء توليد PDF:', e);
             }
         }
 
@@ -4735,11 +5085,68 @@
             if (typeof renderCart === 'function') renderCart();
         }
 
-        if (uploadedOnline) {
-            showToast(`✅ تم حفظ الفاتورة #${invoiceSerial} بنجاح`, 'success');
+        // 📲 واتساب ما بقى ينفتح لحالو (كان يوقّف الكاشير): زر صغير بيضل ظاهر شوي، بتكبسو إذا بدك
+        if (hasSelectedCustomer && typeof generateInvoicePDFAndShareWhatsApp === 'function') {
+            offerWhatsAppShare(invoiceSerial, {
+                customerPhone: customerPhoneVal,
+                items: currentCartCopy.map(i => ({ name: i.name || '', qty: i.qty || 1, price: i.price || 0 })),
+                totalUSD: totalUSD,
+                totalLBP: totalLBP,
+                pointsEarned: pointsToSave,
+                wholesaleCustomer: currentWholesale
+            });
+        }
+
+        if (navigator.onLine && typeof commitSingleQueuedRecord === 'function') {
+            showToast(`💾 انحفظت الفاتورة #${invoiceSerial} — عم تنرفع...`, 'info');
+            commitSingleQueuedRecord(queueRecord).then(() => {
+                const afterQueue = (typeof getOfflineQueue === 'function' ? getOfflineQueue() : [])
+                    .filter(q => q.id !== queueRecord.id);
+                if (typeof setOfflineQueue === 'function') setOfflineQueue(afterQueue);
+                else localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(afterQueue));
+                if (typeof updateConnectionAndQueueUI === 'function') { try { updateConnectionAndQueueUI(); } catch (e) {} }
+            }).catch(err => {
+                console.warn('تعذر الرفع الفوري، بقيت الفاتورة في طابور المزامنة:', err);
+                showToast(`📴 الفاتورة #${invoiceSerial} محفوظة عالجهاز وستُرفع لاحقاً`, 'warning');
+            });
         } else {
             showToast(`📴 تم حفظ الفاتورة #${invoiceSerial} محلياً وستُرفع عند عودة النت`, 'warning');
         }
+    }
+
+    // زر "بعت الفاتورة واتساب" بيطلع تحت لـ 25 ثانية بعد كل فاتورة فيها رقم زبون
+    let waOfferTimer = null;
+    function offerWhatsAppShare(invoiceSerial, data) {
+        let box = document.getElementById('wa-share-offer');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'wa-share-offer';
+            box.style.cssText = 'position:fixed;bottom:18px;left:18px;z-index:9998;background:#fff;border:2px solid #25D366;border-radius:14px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;gap:8px;align-items:center;font-family:Cairo,sans-serif;direction:rtl;';
+            document.body.appendChild(box);
+        }
+        const who = (data.wholesaleCustomer && data.wholesaleCustomer.name) || data.customerPhone || '';
+        box.innerHTML = '';
+        const label = document.createElement('span');
+        label.style.cssText = 'font-size:.85rem;font-weight:700;color:#334155;';
+        label.textContent = `فاتورة ${who}`;
+        const send = document.createElement('button');
+        send.type = 'button';
+        send.textContent = '📲 بعتها واتساب';
+        send.style.cssText = 'background:#25D366;color:#fff;border:none;border-radius:10px;padding:7px 12px;font-weight:800;cursor:pointer;font-family:inherit;';
+        send.onclick = async () => {
+            box.remove();
+            try { await generateInvoicePDFAndShareWhatsApp(invoiceSerial, data); }
+            catch (e) { console.warn('خطأ أثناء توليد PDF:', e); }
+            focusBarcodeInput();
+        };
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = '✕';
+        close.style.cssText = 'background:#f1f5f9;color:#475569;border:none;border-radius:10px;padding:7px 10px;cursor:pointer;';
+        close.onclick = () => { box.remove(); focusBarcodeInput(); };
+        box.append(label, send, close);
+        clearTimeout(waOfferTimer);
+        waOfferTimer = setTimeout(() => { const b = document.getElementById('wa-share-offer'); if (b) b.remove(); }, 25000);
     }
 
     async function quickSaveAndPrint() {

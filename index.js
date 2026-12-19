@@ -1585,7 +1585,8 @@ function resetForm() {
     if(document.getElementById('realized-profit-val')) document.getElementById('realized-profit-val').innerText = "$0.00";
     if(document.getElementById('expected-profit-val')) document.getElementById('expected-profit-val').innerText = "$0.00";
     // أضف هذه السطور في دالة resetForm() لديك لتصفير الخانات الجديدة أيضاً عند الحفظ:
-if(document.getElementById('damaged-stock')) document.getElementById('damaged-stock').value = "";
+if(document.getElementById('damaged-stock')) { document.getElementById('damaged-stock').value = ""; delete document.getElementById('damaged-stock').dataset.loaded; }
+if(document.getElementById('new-stock')) delete document.getElementById('new-stock').dataset.loaded;
 if(document.getElementById('remaining-stock-val')) document.getElementById('remaining-stock-val').innerText = "0";
 if(document.getElementById('profit-percentage-val')) document.getElementById('profit-percentage-val').innerText = "0%";
 if (document.getElementById('product-unit-type')) document.getElementById('product-unit-type').value = 'piece';
@@ -1688,10 +1689,48 @@ async function saveProduct() {
         data.createdAt = existingProduct.createdAt;
     }
 
-    try {
-        await db.collection("products").doc(docId).set(data, { merge: true });
+    // 📦 الشحنة الجديدة (+) والتالف: كانوا بس عالحاسبة وما ينحفظوا. هلق بينضافوا/بينخصموا فعلياً
+    const stockEl = document.getElementById('new-stock');
+    const damagedEl = document.getElementById('damaged-stock');
+    const incomingQty = Math.max(0, parseFloat(document.getElementById('incoming-stock')?.value) || 0);
+    const damagedField = Math.max(0, parseFloat(damagedEl?.value) || 0);
+    const damagedLoaded = damagedEl && damagedEl.dataset.loaded !== undefined ? (parseFloat(damagedEl.dataset.loaded) || 0) : 0;
+    const damagedDelta = Math.max(0, damagedField - damagedLoaded); // التالف الجديد بس
+    const stockLoaded = stockEl && stockEl.dataset.loaded !== undefined ? parseFloat(stockEl.dataset.loaded) : null;
+    const stockEditedByHand = stockLoaded === null || Number.isNaN(stockLoaded) || safeStock !== Math.max(0, stockLoaded);
 
-        alert((id || existingProduct) ? "تم تحديث بيانات المنتج بنجاح! ✅" : "تمت إضافة المنتج الجديد بنجاح! ✨");
+    try {
+        const ref = db.collection("products").doc(docId);
+        const finalStock = await db.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            const cloudStock = snap.exists ? Math.max(0, Number(snap.data().stock) || 0) : 0;
+            // إذا غيّرت الكمية بإيدك منعتمدها، وإلا منبلّش من الكمية الحالية بالسحابة
+            const base = (snap.exists && !stockEditedByHand) ? cloudStock : safeStock;
+            const next = Math.max(0, base + incomingQty - damagedDelta);
+            const out = Object.assign({}, data, {
+                stock: next,
+                isOutOfStock: isOutOfStock || next <= 0
+            });
+            if (damagedDelta > 0 || damagedEl?.dataset.loaded !== undefined) out.damagedCount = damagedLoaded + damagedDelta;
+            if (incomingQty > 0) out.lastReceivedAt = Date.now();
+            tx.set(ref, out, { merge: true });
+            return next;
+        });
+
+        // سجل التالف للتقرير اليومي
+        if (damagedDelta > 0) {
+            try {
+                const dmg = JSON.parse(localStorage.getItem('daily_damaged') || '[]');
+                dmg.push({ date: new Date().toISOString().split('T')[0], name, barcode: finalBarcode, qty: damagedDelta, cost: costPrice });
+                localStorage.setItem('daily_damaged', JSON.stringify(dmg.slice(-500)));
+            } catch (e) {}
+        }
+
+        let extra = '';
+        if (incomingQty > 0) extra += `\n📦 انضاف للمخزون: +${incomingQty}`;
+        if (damagedDelta > 0) extra += `\n⚠️ انخصم تالف: -${damagedDelta}`;
+        if (extra) extra += `\n= الكمية الحالية: ${finalStock}`;
+        alert(((id || existingProduct) ? "تم تحديث بيانات المنتج بنجاح! ✅" : "تمت إضافة المنتج الجديد بنجاح! ✨") + extra);
 
         if (typeof printProductLabel === "function") {
             printProductLabel({ name, price, barcode: finalBarcode });
@@ -1750,6 +1789,11 @@ function editProduct(idOrBarcode) {
     }
     if (document.getElementById('new-stock')) {
         document.getElementById('new-stock').value = product.stock ?? 0;
+        // منحفظ الكمية وقت فتح التعديل: إذا ما غيّرتها بإيدك، منعتمد الكمية الحالية بالسحابة (ما منخسر مبيعات الكاشير بالنص)
+        document.getElementById('new-stock').dataset.loaded = String(product.stock ?? 0);
+    }
+    if (document.getElementById('damaged-stock')) {
+        document.getElementById('damaged-stock').dataset.loaded = String(product.damagedCount || 0);
     }
     if (document.getElementById('product-cost-input')) {
         document.getElementById('product-cost-input').value = product.cost ?? 0;
@@ -4509,6 +4553,10 @@ function addStockToTotal() {
 
 // 2. حساب تفاصيل الأرباح والمتبقي والتكلفة تلقائياً
 function recalculateStockMetrics() {
+    // نفس حسبة الحفظ بالضبط (المباع مخصوم أصلاً من الكمية، فما منرجع نخصمه)
+    if (typeof calculateInventoryDetails === 'function') return calculateInventoryDetails();
+}
+function recalculateStockMetricsOld_unused() {
     let cost = parseFloat(document.getElementById('product-cost-input').value) || 0;
     let price = parseFloat(document.getElementById('new-price').value) || 0;
     
@@ -4609,9 +4657,12 @@ function calculateInventoryDetails() {
 
     let damagedInput = document.getElementById('damaged-stock');
     let damaged = damagedInput ? (parseFloat(damagedInput.value) || 0) : 0;
+    // خانة التالف فيها المجموع القديم: منخصم بس الزيادة الجديدة (متل الحفظ)
+    let damagedLoaded = damagedInput && damagedInput.dataset.loaded !== undefined ? (parseFloat(damagedInput.dataset.loaded) || 0) : 0;
+    let damagedNew = Math.max(0, damaged - damagedLoaded);
 
-    // المتبقي الفعلي = المخزون الحالي + الشحنة الجديدة - التالف فقط (المباع مخصوم مسبقاً من الحقل العلوي)
-    let remaining = (currentStock + incoming) - damaged;
+    // المتبقي الفعلي = المخزون الحالي + الشحنة الجديدة - التالف الجديد (المباع مخصوم مسبقاً من الحقل العلوي)
+    let remaining = (currentStock + incoming) - damagedNew;
     if (remaining < 0) remaining = 0;
 
     // إجمالي البضاعة الإبتدائية الكلية لتطوير حساب التكلفة الإجمالية
@@ -4947,7 +4998,7 @@ function addSupplierRow(name = "", qty = 1, price = 0) {
     let tr = document.createElement('tr');
     tr.innerHTML = `
         <td style="padding:5px; border:1px solid #ddd;">
-            <input type="text" class="item-name" value="${name}" placeholder="امسح الباركود أو اكتب اسم المنتج" onkeydown="handleRowEnter(event, this)" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px;">
+            <input type="text" class="item-name" value="${escapeHtml(name)}" placeholder="امسح الباركود أو اكتب اسم المنتج" onkeydown="handleRowEnter(event, this)" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px;">
         </td>
         <td style="padding:5px; border:1px solid #ddd;">
             <input type="number" class="item-qty" value="${qty}" min="1" oninput="calculateSupplierTotal()" onkeydown="handleRowEnter(event, this)" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; text-align:center;">
@@ -5037,110 +5088,170 @@ function importCSVInvoice(event) {
     reader.readAsText(file);
 }
 
-function saveSupplierOrderFromModal() {
-    let supplierName = document.getElementById('supplier-name-input').value.trim() || "مندوب عام";
-    let invoiceNo = document.getElementById('supplier-invoice-input').value.trim();
-    let rows = document.querySelectorAll('#supplier-items-body tr');
-    let items = [];
-    let grandTotal = 0;
+// =========================================================
+// 🚚 فاتورة المورّد — صارت تنحفظ بـ Firebase (قبل كانت بس على الجهاز وما حدا يشوفها)
+// - بتزيد مخزون الأصناف الموجودة وبتحدّث سعر الكلفة (معاملة وحدة: يا كلها يا ولا شي)
+// - الأصناف الجديدة: بتسألك عن سعر البيع وبتنضاف كأصناف جديدة
+// - الفاتورة بتنحفظ بـ supplier_invoices (للمتجر فقط)
+// =========================================================
+let supplierSaving = false;
+function findProductForSupplierRow(key) {
+    const k = String(key || '').trim().toLowerCase();
+    if (!k || !Array.isArray(products)) return null;
+    return products.find(p => String(p.barcode || '').trim().toLowerCase() === k) ||
+        products.find(p => String(p.id || '').trim().toLowerCase() === k) ||
+        products.find(p => String(p.name || '').trim().toLowerCase() === k) || null;
+}
 
-    // جلب قائمة المنتجات الحالية من المخزن (يدعم عدة مسميات شائعة للمفتاح)
-    let productsKey = localStorage.getItem('products') ? 'products' : (localStorage.getItem('items') ? 'items' : 'products');
-    let products = JSON.parse(localStorage.getItem(productsKey) || '[]');
-
-    let updatedCount = 0;
-    let newItemsCount = 0;
-
-    rows.forEach(row => {
-        let nameOrBarcode = row.querySelector('.item-name').value.trim();
-        let qty = parseFloat(row.querySelector('.item-qty').value) || 0;
-        let unitPrice = parseFloat(row.querySelector('.item-unit-price').value) || 0;
-        let rowTotal = qty * unitPrice;
-
-        if (nameOrBarcode && qty > 0) {
-            items.push({
-                itemName: nameOrBarcode,
-                qty: qty,
-                unitCostUSD: unitPrice,
-                totalPaidUSD: rowTotal
-            });
-            grandTotal += rowTotal;
-
-            // البحث عن المنتج في المخزن بالاسم أو الباركود (بدون التأثر بالحروف الكبيرة/الصغيرة أو الفراغات)
-            let searchKey = nameOrBarcode.toLowerCase().trim();
-            let product = products.find(p => 
-                (p.name && p.name.toString().toLowerCase().trim() === searchKey) ||
-                (p.barcode && p.barcode.toString().toLowerCase().trim() === searchKey) ||
-                (p.title && p.title.toString().toLowerCase().trim() === searchKey)
-            );
-
-            if (product) {
-                // إذا كان المنتج موجوداً: زيادة الكمية الحالية
-                let currentQty = parseFloat(product.qty || product.quantity || product.stock || 0);
-                let newQty = currentQty + qty;
-
-                if (product.qty !== undefined) product.qty = newQty;
-                else if (product.quantity !== undefined) product.quantity = newQty;
-                else if (product.stock !== undefined) product.stock = newQty;
-                else product.qty = newQty;
-
-                // تحديث سعر التكلفة
-                if (unitPrice > 0) {
-                    product.cost = unitPrice;
-                    product.costPrice = unitPrice;
-                    product.buyPrice = unitPrice;
-                }
-                updatedCount++;
-            } else {
-                // إذا لم يكن المنتج موجوداً بالمخزن: إنشاؤه كمنتج جديد تلقائياً
-                products.push({
-                    id: Date.now() + Math.random(),
-                    name: nameOrBarcode,
-                    barcode: nameOrBarcode,
-                    qty: qty,
-                    cost: unitPrice,
-                    price: unitPrice * 1.25, // سعر بيع مقترح بزيادة 25%
-                    category: "عام"
-                });
-                newItemsCount++;
-            }
-        }
-    });
-
-    if (items.length === 0) {
-        alert("يرجى إدخال صنف واحد على الأقل!");
+async function saveSupplierOrderFromModal() {
+    if (supplierSaving) return;
+    if (!isAdmin || !(window.AuthGate && AuthGate.isSignedIn())) {
+        alert('لازم تكون داخل لوحة الإدارة.');
+        return;
+    }
+    if (productsSource !== 'full' || !Array.isArray(products) || !products.length) {
+        alert('⏳ استنى لحتى يخلص تحميل كل المنتجات بلوحة الإدارة وجرّب مرة تانية.');
         return;
     }
 
-    // 1. حفظ تحديثات المخزن
-    localStorage.setItem(productsKey, JSON.stringify(products));
+    const supplierName = document.getElementById('supplier-name-input').value.trim() || "مندوب عام";
+    const invoiceNo = document.getElementById('supplier-invoice-input').value.trim();
+    const rows = document.querySelectorAll('#supplier-items-body tr');
 
-    // 2. حفظ الفاتورة في سجل المشتريات اليومية
-    let now = new Date();
-    let todayYMD = now.toISOString().split('T')[0];
-    let purchasesHistory = JSON.parse(localStorage.getItem('daily_purchases') || '[]');
-    
-    purchasesHistory.push({
-        id: Date.now(),
-        date: todayYMD,
-        time: now.toLocaleTimeString('ar-LB'),
-        supplierName: supplierName,
-        invoiceNo: invoiceNo,
-        items: items,
-        grandTotalUSD: grandTotal
+    // 1) تجميع الأسطر وربطها بالأصناف
+    const lines = [];
+    rows.forEach(row => {
+        const key = row.querySelector('.item-name').value.trim();
+        const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
+        const unitPrice = Math.max(0, parseFloat(row.querySelector('.item-unit-price').value) || 0);
+        if (!key || qty <= 0) return;
+        lines.push({ key, qty, unitPrice, product: findProductForSupplierRow(key) });
     });
-    localStorage.setItem('daily_purchases', JSON.stringify(purchasesHistory));
+    if (!lines.length) return alert("يرجى إدخال صنف واحد على الأقل!");
+    if (lines.length > 200) return alert("الفاتورة كبيرة كتير (أكتر من 200 سطر). قسّمها لفاتورتين.");
 
-    // 3. رسالة تأكيد وإعادة تحديث الواجهة
-    alert(`✅ تم حفظ الفاتورة بنجاح!\n• تم تحديث مخزون: ${updatedCount} صنف\n• أصناف جديدة مضافة: ${newItemsCount}\n• إجمالي المدفوع: $${grandTotal.toFixed(2)}`);
-    
-    closeSupplierModal();
+    // 2) الأصناف الجديدة: منسأل عن سعر البيع
+    const unknown = lines.filter(l => !l.product);
+    if (unknown.length) {
+        const names = unknown.map(l => '• ' + l.key).join('\n');
+        if (!confirm(`في ${unknown.length} صنف مش موجودين بالمحل:\n${names}\n\nبدك نضيفن كأصناف جديدة؟\n(إلغاء = منرجع للفاتورة لتصحّح الاسم أو الباركود)`)) return;
+        for (const l of unknown) {
+            const suggested = l.unitPrice > 0 ? (l.unitPrice * 1.25).toFixed(2) : '';
+            const ans = prompt(`سعر البيع بالدولار لـ "${l.key}"\n(سعر الكلفة: $${l.unitPrice.toFixed(2)})`, suggested);
+            if (ans === null) return; // ألغى كل الحفظ
+            const sale = parseFloat(ans);
+            if (isNaN(sale) || sale <= 0) { alert('سعر غير صحيح لـ ' + l.key); return; }
+            l.salePrice = sale;
+        }
+    }
 
-    // إعادة رسم المنتجات على الشاشة فوراً
-    if (typeof renderProducts === 'function') renderProducts();
-    else if (typeof displayProducts === 'function') displayProducts();
-    else if (typeof loadProducts === 'function') loadProducts();
-    else location.reload(); 
+    supplierSaving = true;
+    const rate = (typeof exchangeRate === 'number' && exchangeRate > 0) ? exchangeRate : 89500;
+    let grandTotal = 0;
+    lines.forEach(l => { grandTotal += l.qty * l.unitPrice; });
+    grandTotal = Math.round(grandTotal * 100) / 100;
+
+    try {
+        // تجميع الكميات لنفس الصنف إذا تكرّر بالفاتورة
+        const byDoc = new Map();
+        lines.filter(l => l.product).forEach(l => {
+            const id = String(l.product.id);
+            const prev = byDoc.get(id);
+            if (prev) { prev.qty += l.qty; if (l.unitPrice > 0) prev.unitPrice = l.unitPrice; }
+            else byDoc.set(id, { qty: l.qty, unitPrice: l.unitPrice });
+        });
+
+        const result = await db.runTransaction(async tx => {
+            const ids = [...byDoc.keys()];
+            const refs = ids.map(id => db.collection('products').doc(id));
+            const snaps = await Promise.all(refs.map(r => tx.get(r)));
+            const missing = [];
+
+            snaps.forEach((s, i) => {
+                const add = byDoc.get(ids[i]);
+                if (!s.exists) { missing.push(ids[i]); return; }
+                const d = s.data() || {};
+                const next = Math.max(0, Number(d.stock) || 0) + add.qty;
+                const upd = { stock: next, isOutOfStock: false, lastReceivedAt: Date.now(), lastSupplier: supplierName.slice(0, 100), ...productStamp() };
+                if (add.unitPrice > 0) upd.cost = add.unitPrice;
+                tx.update(refs[i], upd);
+            });
+            if (missing.length) throw new Error('أصناف انمحت من المحل: ' + missing.join('، '));
+
+            // أصناف جديدة
+            let n = 0;
+            for (const l of lines.filter(x => !x.product)) {
+                const isBarcode = /^[0-9]{6,20}$/.test(l.key);
+                const docId = isBarcode ? l.key : `product_${Date.now()}_${n++}`;
+                tx.set(db.collection('products').doc(docId), {
+                    id: docId,
+                    name: isBarcode ? ('صنف ' + l.key) : l.key,
+                    price: l.salePrice,
+                    priceLBP: Math.round((l.salePrice * rate) / 500) * 500,
+                    cost: l.unitPrice,
+                    category: 'عام',
+                    image: '',
+                    barcode: isBarcode ? l.key : '',
+                    stock: l.qty,
+                    isOutOfStock: false,
+                    oldPrice: null,
+                    unitType: 'piece',
+                    linkedPieceId: '',
+                    piecesPerBox: 0,
+                    createdAt: Date.now(),
+                    lastReceivedAt: Date.now(),
+                    lastSupplier: supplierName.slice(0, 100),
+                    ...productStamp()
+                }, { merge: true });
+            }
+
+            // الفاتورة نفسها
+            tx.set(db.collection('supplier_invoices').doc(), {
+                supplierName: supplierName.slice(0, 100),
+                invoiceNo: invoiceNo.slice(0, 50),
+                items: lines.map(l => ({
+                    productId: l.product ? String(l.product.id) : null,
+                    name: l.product ? String(l.product.name || l.key) : l.key,
+                    qty: l.qty,
+                    unitCostUSD: l.unitPrice,
+                    totalUSD: Math.round(l.qty * l.unitPrice * 100) / 100,
+                    isNew: !l.product
+                })),
+                grandTotalUSD: grandTotal,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+                createdBy: (AuthGate.user && AuthGate.user.email) || ''
+            });
+            return { updated: byDoc.size, created: unknown.length };
+        });
+
+        // نسخة محلية للتقرير اليومي (بيقرأ من الجهاز)
+        try {
+            const now = new Date();
+            const purchasesHistory = JSON.parse(localStorage.getItem('daily_purchases') || '[]');
+            purchasesHistory.push({
+                id: Date.now(),
+                date: now.toISOString().split('T')[0],
+                time: now.toLocaleTimeString('ar-LB'),
+                supplierName, invoiceNo,
+                itemName: `فاتورة ${invoiceNo || ''} (${lines.length} صنف)`.trim(),
+                qty: lines.reduce((s, l) => s + l.qty, 0),
+                totalPaidUSD: grandTotal,
+                grandTotalUSD: grandTotal
+            });
+            localStorage.setItem('daily_purchases', JSON.stringify(purchasesHistory.slice(-500)));
+        } catch (e) {}
+
+        alert(`✅ انحفظت فاتورة المورّد بـ Firebase!\n• أصناف انزاد مخزونها: ${result.updated}\n• أصناف جديدة: ${result.created}\n• إجمالي المدفوع: $${grandTotal.toFixed(2)}\n\nالكاشير والموقع رح يشوفوا الكميات الجديدة تلقائياً.`);
+        document.getElementById('supplier-items-body').innerHTML = '';
+        document.getElementById('supplier-name-input').value = '';
+        document.getElementById('supplier-invoice-input').value = '';
+        closeSupplierModal();
+    } catch (e) {
+        console.error('saveSupplierOrderFromModal', e);
+        alert('❌ ما انحفظت الفاتورة (وما تغيّر شي بالمخزون):\n' + (e && e.message ? e.message : e));
+    } finally {
+        supplierSaving = false;
+    }
 }
 async function openPriceChecker() {
     // إظهار نافذة إدخال كلمة المرور

@@ -107,6 +107,33 @@
         return { sent, removed, failed };
     }
 
+    // 🛵 الزبون: ربط هالتلفون بطلبو حتى يوصلو "طلبك بالطريق" وغيرها
+    async function bindTracking(trackId, ask) {
+        if (!baseUrl() || !trackId || whyNot()) return false;
+        if (Notification.permission !== 'granted') {
+            if (!ask) return false;
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') return false;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+            const keyRes = await fetch(baseUrl() + '/key').then(r => r.json());
+            sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(keyRes.publicKey) });
+        }
+        await post('/track-sub', { trackId, subscription: sub.toJSON() });
+        try { localStorage.setItem('stopshop_track_bound_' + trackId, '1'); } catch (e) {}
+        return true;
+    }
+    function isTrackingBound(trackId) { return localStorage.getItem('stopshop_track_bound_' + trackId) === '1'; }
+
+    // 🛵 الإدارة: إشعار لزبون طلب معيّن
+    async function trackNotify(trackId, title, body) {
+        const key = adminKey();
+        if (!key || !baseUrl()) return null;
+        return post('/track-notify', { key, trackId, title, body });
+    }
+
     async function stats() {
         const u = baseUrl();
         const res = await fetch(u + '/stats?key=' + encodeURIComponent(adminKey()));
@@ -146,6 +173,7 @@
 
     window.PushClient = {
         supported, whyNot, subscribe, unsubscribe, currentSub, notifyOrder, broadcast, stats,
+        bindTracking, isTrackingBound, trackNotify,
         baseUrl, adminKey, setConfig, maybeAskCustomer, role: () => localStorage.getItem(LS_ROLE) || ''
     };
 })();

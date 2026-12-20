@@ -41,6 +41,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2/dist/quagga.min.js"></script>
     <script src="./push-config.js"></script>
     <script src="./push-client.js"></script>
+    <script src="./order-status.js"></script>
     <script src="./index.js"></script>
     
     <script>
@@ -142,10 +143,31 @@
                 </div>
             </div>
                             
-            <div class="cart-info" onclick="toggleCartPopup()">
+            <div class="cart-info" id="cart-info-btn" onclick="toggleCartPopup()">
                 <i class="fas fa-shopping-cart"></i>
                 <span id="cart-count">0</span>
+                <span id="cart-amount" class="cart-amount"><b id="cart-amount-lbp"></b><small id="cart-amount-usd"></small></span>
             </div>
+            <style>
+                .cart-amount { display: none; }
+                .cart-info.has-amount {
+                    width: auto !important; min-width: 48px; padding: 0 14px 0 16px !important;
+                    display: inline-flex !important; align-items: center; gap: 9px; border-radius: 15px !important;
+                }
+                .cart-info.has-amount .cart-amount {
+                    display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1;
+                    direction: ltr; font-family: 'Tajawal', sans-serif; white-space: nowrap;
+                }
+                .cart-amount b { font-size: .95rem; font-weight: 900; color: #fff; }
+                .cart-amount small { font-size: .72rem; font-weight: 700; color: rgba(255,255,255,.85); }
+                .cart-info.cart-bump { animation: cartBump .45s ease; }
+                @keyframes cartBump { 0% { transform: scale(1); } 35% { transform: scale(1.12); } 100% { transform: scale(1); } }
+                @media (max-width: 420px) {
+                    .cart-info.has-amount { padding: 0 10px 0 12px !important; gap: 6px; }
+                    .cart-amount b { font-size: .82rem; }
+                    .cart-amount small { font-size: .66rem; }
+                }
+            </style>
         </div>
 </header>
 
@@ -979,63 +1001,150 @@ window.startStaffDisplayListener = function() {
 
 <section id="products-container" class="products-grid"></section>
 
-<div id="cart-popup" class="cart-popup" style="display: none; max-height: 85vh; overflow-y: auto;">
-    <div class="cart-content">
-        <div class="cart-header">
-            <h2>🛒 سلة مشترياتك</h2>
-            <button class="close-btn" onclick="toggleCartPopup()">×</button>
+<!-- 🛒 السلة (تصميم جديد): فوق العنوان، بالنص الأصناف والتفاصيل، وتحت المبلغ وزر الطلب ثابتين -->
+<style>
+    #cart-backdrop { position: fixed; inset: 0; background: rgba(10,10,14,.55); backdrop-filter: blur(3px); z-index: 2999; display: none; }
+    #cart-backdrop.on { display: block; animation: cdFade .2s ease; }
+    #cart-popup.cart-drawer {
+        position: fixed !important; top: 0 !important; bottom: 0 !important; right: 0 !important; left: auto !important;
+        transform: none; width: 100% !important; max-width: 430px !important; max-height: none !important; height: 100% !important;
+        padding: 0 !important; border-radius: 22px 0 0 22px !important; background: #f6f6f8 !important; z-index: 3000 !important;
+        flex-direction: column; overflow: hidden !important; box-shadow: -20px 0 60px rgba(0,0,0,.25) !important; border: 0 !important;
+        font-family: 'Tajawal', sans-serif; direction: rtl; animation: cdSlide .28s cubic-bezier(.2,.8,.2,1);
+    }
+    @keyframes cdSlide { from { transform: translateX(100%); opacity: .4; } to { transform: none; opacity: 1; } }
+    @keyframes cdFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes cdUp { from { transform: translateY(100%); } to { transform: none; } }
+    @media (max-width: 600px) {
+        #cart-popup.cart-drawer { top: auto !important; max-width: none !important; height: 92vh !important; height: 92dvh !important; border-radius: 22px 22px 0 0 !important; animation: cdUp .28s cubic-bezier(.2,.8,.2,1); }
+    }
+    .cd-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 12px; background: #fff; border-bottom: 1px solid #ececf0; }
+    .cd-head h2 { margin: 0; font-size: 1.3rem; font-weight: 900; color: #17181d; }
+    .cd-head small { color: #8a8a95; font-weight: 700; }
+    .cd-close { width: 38px; height: 38px; border-radius: 50%; border: 0; background: #f1f1f4; font-size: 1.1rem; cursor: pointer; color: #333; }
+    .cd-body { flex: 1; overflow-y: auto; padding: 12px 14px 18px; -webkit-overflow-scrolling: touch; }
+    .cd-ship { background: #fff; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; font-size: .88rem; font-weight: 700; color: #333; border: 1px solid #f0e3e6; }
+    .cd-ship-bar { height: 7px; background: #eee; border-radius: 99px; margin-top: 7px; overflow: hidden; }
+    .cd-ship-bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg,#970019,#ed2947); transition: width .4s ease; }
+    .cd-item { display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 14px; padding: 9px; margin-bottom: 8px; box-shadow: 0 2px 8px rgba(20,20,30,.04); }
+    .cd-img { width: 58px; height: 58px; border-radius: 12px; object-fit: contain; background: #f6f6f8; flex-shrink: 0; }
+    .cd-info { flex: 1; min-width: 0; }
+    .cd-name { font-weight: 800; font-size: .93rem; color: #1b1b20; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .cd-unit { font-size: .78rem; color: #8a8a95; margin-top: 2px; }
+    .cd-line { font-weight: 900; color: #c8102e; font-size: .95rem; margin-top: 3px; }
+    .cd-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .cd-qty { display: flex; align-items: center; background: #f3f3f6; border-radius: 99px; padding: 3px; }
+    .cd-qty button { width: 30px; height: 30px; border-radius: 50%; border: 0; background: #fff; font-size: 1.05rem; font-weight: 900; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.08); color: #222; }
+    .cd-qty span { min-width: 30px; text-align: center; font-weight: 900; }
+    .cd-del { border: 0; background: none; color: #b0b0ba; cursor: pointer; font-size: .8rem; }
+    .cd-del:hover { color: #c8102e; }
+    .cd-empty { text-align: center; padding: 40px 16px; color: #666; }
+    .cd-empty .ico { font-size: 3.4rem; }
+    .cd-empty h3 { margin: 8px 0 4px; color: #1b1b20; }
+    .cd-btn { border: 0; border-radius: 12px; padding: 12px 16px; font-weight: 800; cursor: pointer; font-family: inherit; font-size: .95rem; }
+    .cd-sec { background: #fff; border-radius: 14px; padding: 12px; margin-top: 12px; }
+    .cd-sec h4 { margin: 0 0 10px; font-size: .98rem; color: #1b1b20; }
+    .cd-sec label { display: block; font-size: .8rem; font-weight: 800; color: #555; margin: 8px 0 4px; }
+    .cd-sec input, .cd-sec textarea, .cd-sec select { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #e3e3e8; border-radius: 10px; font-family: inherit; font-size: .92rem; background: #fafafb; }
+    .cd-sec input:focus, .cd-sec textarea:focus { outline: 2px solid #f6c3cc; border-color: #c8102e; background: #fff; }
+    .cd-row { display: flex; gap: 8px; }
+    .cd-row > * { flex: 1; min-width: 0; }
+    .cd-sec input[type="date"], .cd-sec input[type="time"] { min-width: 0; -webkit-appearance: none; appearance: none; min-height: 42px; }
+    .cd-body, #cart-popup.cart-drawer * { box-sizing: border-box; }
+    .cd-body { overflow-x: hidden; }
+    .cd-pay { display: flex; gap: 6px; flex-wrap: wrap; }
+    .cd-pay button { flex: 1; min-width: 92px; padding: 9px 6px; border-radius: 10px; border: 1.5px solid #e3e3e8; background: #fafafb; font-family: inherit; font-weight: 800; font-size: .82rem; cursor: pointer; color: #444; }
+    .cd-pay button.on { border-color: #c8102e; background: #fff1f3; color: #c8102e; }
+    .cd-links { display: flex; justify-content: center; gap: 18px; margin-top: 12px; }
+    .cd-links button { border: 0; background: none; color: #8a8a95; font-family: inherit; font-weight: 700; cursor: pointer; font-size: .85rem; }
+    .cd-foot { background: #fff; border-top: 1px solid #ececf0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 24px rgba(0,0,0,.06); }
+    .cd-total { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; }
+    .cd-total .lbl { font-weight: 800; color: #555; }
+    .cd-total .lbl small { display: block; color: #9a9aa5; font-weight: 700; font-size: .78rem; }
+    .cd-amt { text-align: left; direction: ltr; }
+    .cd-amt strong { display: block; font-size: 1.45rem; font-weight: 900; color: #17181d; }
+    .cd-amt em { font-style: normal; color: #c8102e; font-weight: 900; }
+    .cd-checkout { width: 100%; border: 0; border-radius: 14px; padding: 14px; font-size: 1.05rem; font-weight: 900; color: #fff; cursor: pointer; font-family: inherit;
+        background: linear-gradient(135deg,#c8102e,#970019); box-shadow: 0 8px 20px rgba(200,16,46,.28); display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .cd-checkout:disabled { background: #c9c9d0; box-shadow: none; cursor: not-allowed; }
+    body.cart-open { overflow: hidden; }
+    body.cart-open .floating-social, body.cart-open #push-ask-bar, body.cart-open #active-order-chip { display: none !important; }
+</style>
+<div id="cart-backdrop" onclick="toggleCartPopup()"></div>
+<div id="cart-popup" class="cart-popup cart-drawer" style="display: none;">
+    <div class="cd-head">
+        <div>
+            <h2>🛒 سلّتك</h2>
+            <small id="cart-head-count">فاضية</small>
         </div>
-        
-        <div id="cart-items-list" class="cart-scroll-area"></div>
-        
-        <div class="cart-summary">
-            <div class="total-row"><span>المجموع (USD):</span> <strong id="total-usd">0</strong> $</div>
-            <div class="total-row"><span>المجموع (LBP):</span> <strong id="total-lbp">0</strong> ل.ل</div>
+        <button class="cd-close" type="button" onclick="toggleCartPopup()" aria-label="سكّر">✕</button>
+    </div>
+
+    <div class="cd-body">
+        <div class="cd-ship" id="cart-ship">
+            <span id="cart-ship-msg">🚚 توصيل مجاني فوق $50</span>
+            <div class="cd-ship-bar"><i id="cart-ship-bar"></i></div>
         </div>
 
-        <div class="payment-methods">
-            <label>طريقة الدفع:</label>
-            <select id="payment-choice">
-                <option value="كاش عند الاستلام">كاش عند الاستلام</option>
-                <option value="عن طريق Whish Money">Whish Money</option>
-                <option value="دليفري">عن طريق الدليفري</option>
-            </select>
-        </div>
+        <div id="cart-items-list"></div>
 
-        <div style="margin-top: 15px; padding: 0 10px; display: flex; gap: 10px;">
-            <div style="flex: 1;">
-                <label style="display: block; font-size: 0.8rem; margin-bottom: 5px; font-weight: bold;">تاريخ التوصيل:</label>
-                <input type="date" id="delivery-date" style="width: 100%; padding: 8px; border-radius: 8px; border: 1px solid #ddd;">
+        <div id="cart-details">
+            <div class="cd-sec">
+                <h4>📞 رقمك</h4>
+                <input type="tel" id="cart-phone" inputmode="tel" placeholder="مثلاً 81123456 (لنقاط الولاء والتواصل)">
             </div>
-            <div style="flex: 1;">
-                <label style="display: block; font-size: 0.8rem; margin-bottom: 5px; font-weight: bold;">وقت التوصيل:</label>
-                <input type="time" id="delivery-time" style="width: 100%; padding: 8px; border-radius: 8px; border: 1px solid #ddd;">
+
+            <div class="cd-sec">
+                <h4>💳 طريقة الدفع</h4>
+                <div class="cd-pay" id="cart-pay-chips">
+                    <button type="button" data-v="كاش عند الاستلام" class="on">💵 كاش عند الاستلام</button>
+                    <button type="button" data-v="عن طريق Whish Money">📱 Whish Money</button>
+                    <button type="button" data-v="دليفري">🛵 عالدليفري</button>
+                </div>
+                <select id="payment-choice" style="display:none;">
+                    <option value="كاش عند الاستلام">كاش عند الاستلام</option>
+                    <option value="عن طريق Whish Money">Whish Money</option>
+                    <option value="دليفري">عن طريق الدليفري</option>
+                </select>
+            </div>
+
+            <div class="cd-sec">
+                <h4>🚚 التوصيل</h4>
+                <div class="cd-row">
+                    <div><label>التاريخ</label><input type="date" id="delivery-date"></div>
+                    <div><label>الوقت (8 الصبح – 10 بالليل)</label><input type="time" id="delivery-time"></div>
+                </div>
+                <label>📍 العنوان</label>
+                <div style="display:flex;gap:6px;">
+                    <input type="text" id="customer-address" placeholder="المنطقة، الشارع، البناية..." style="flex:1;">
+                    <button type="button" onclick="getLocation()" title="حدد موقعي" style="padding:0 14px;background:#16a34a;color:#fff;border:0;border-radius:10px;cursor:pointer;font-size:1.05rem;">
+                        <i class="fas fa-map-marker-alt"></i>
+                    </button>
+                </div>
+                <small id="location-status" style="color:#7f8c8d;font-size:11px;"></small>
+                <input type="hidden" id="location-url">
+                <label>📝 ملاحظات</label>
+                <textarea id="order-notes" rows="2" placeholder="رقم الطابق، أي تفاصيل إضافية..." style="resize:none;"></textarea>
+            </div>
+
+            <div class="cd-links">
+                <button type="button" onclick="printInvoice()">🖨️ طباعة</button>
+                <button type="button" onclick="clearCart()">🗑️ فضّي السلة</button>
             </div>
         </div>
+    </div>
 
-        <div class="location-section" style="margin: 15px 10px 0; text-align: right; direction: rtl;">
-            <label style="display: block; margin-bottom: 5px; font-weight: bold;">📍 موقع التوصيل:</label>
-            <div style="display: flex; gap: 5px;">
-                <input type="text" id="customer-address" placeholder="العنوان أو حدد الموقع" style="flex-grow: 1; padding: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <button type="button" onclick="getLocation()" style="padding: 10px; background: #27ae60; color: white; border: none; border-radius: 8px; cursor: pointer;">
-                    <i class="fas fa-map-marker-alt"></i>
-                </button>
+    <div class="cd-foot" id="cart-foot">
+        <div class="cd-total">
+            <div class="lbl">المجموع<small id="cart-foot-count">0 قطعة</small></div>
+            <div class="cd-amt">
+                <strong><span id="total-lbp">0</span> ل.ل</strong>
+                <em>$<span id="total-usd">0.00</span></em>
             </div>
-            <small id="location-status" style="color: #7f8c8d; font-size: 11px;"></small>
-            <input type="hidden" id="location-url">
-            
-            <label style="display: block; font-size: 0.9rem; margin: 10px 0 5px; font-weight: bold;">ملاحظات إضافية:</label>
-            <textarea id="order-notes" placeholder="رقم الطابق، تفاصيل إضافية..." style="width: 100%; height: 50px; border-radius: 8px; border: 1px solid #ddd; padding: 8px; resize: none;"></textarea>
         </div>
-
-        <div class="cart-actions">
-            <button class="btn-checkout" onclick="checkout()">طلب عبر واتساب</button>
-            <button class="btn-print" onclick="printInvoice()">طباعة 🖨️</button>
-            <button class="btn-clear" onclick="clearCart()">تفريغ السلة 🗑️</button>
-            <button onclick="repeatLastOrder()" style="background-color: #f39c12; color: white; border: none; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px;">
-                🔄 إعادة طلب سابق
-            </button>
-        </div>
+        <button class="cd-checkout" id="cart-checkout-btn" type="button" onclick="checkout()">
+            <i class="fab fa-whatsapp"></i> أرسل الطلب
+        </button>
     </div>
 </div>
 
@@ -1068,6 +1177,7 @@ window.startStaffDisplayListener = function() {
         <h2 style="color:#27ae60;">تم الطلب بنجاح!</h2>
         <p id="success-order-id" style="font-weight:bold; margin:10px 0; color: #2c3e50;"></p>
         <p>شكراً لثقتك بـ <b>Stop & Shop</b>.</p>
+        <a id="success-track-link" href="#" style="display:none;background:#c8102e;color:#fff;padding:12px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:12px;">🛵 تابع طلبك لحظة بلحظة</a>
         <button onclick="closeSuccessModal()" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; cursor:pointer; width:100%; margin-top:15px; font-weight:bold;">العودة للمتجر</button>
     </div>
 </div>

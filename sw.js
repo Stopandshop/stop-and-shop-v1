@@ -1,4 +1,4 @@
-const cacheName = 'stop-shop-v49';
+const cacheName = 'stop-shop-v52';
 const staticAssets = [
   './',
   './cashier.html',
@@ -14,6 +14,8 @@ const staticAssets = [
   './badge-96.png',
   './push-config.js',
   './push-client.js',
+  './track.html',
+  './order-status.js',
   './wshish.jpg'
 ];
 
@@ -97,12 +99,19 @@ self.addEventListener('notificationclick', (e) => {
   const url = new URL(target, self.registration.scope).href;
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      // الموقع مفتوح: منبعتلو يفتح الطلب بلا ما نعيد تحميل الصفحة
-      for (const c of list) {
-        if (c.url.indexOf(self.registration.scope) === 0 && c.url.indexOf('cashier') === -1 && 'focus' in c) {
-          if (orderId) c.postMessage({ type: 'open-order', id: orderId });
-          return c.focus();
+      // إشعار طلب للإدارة والموقع مفتوح: منبعتلو يفتح الطلب بلا ما نعيد تحميل الصفحة
+      if (orderId) {
+        for (const c of list) {
+          if (c.url.indexOf(self.registration.scope) === 0 && c.url.indexOf('cashier') === -1 && c.url.indexOf('track.html') === -1 && 'focus' in c) {
+            c.postMessage({ type: 'open-order', id: orderId });
+            return c.focus();
+          }
         }
+        return self.clients.openWindow(url);
+      }
+      // باقي الإشعارات (تتبّع الطلب، عروض...): إذا نفس الصفحة مفتوحة منركّز عليها، وإلا منفتحها
+      for (const c of list) {
+        if (c.url === url && 'focus' in c) return c.focus();
       }
       return self.clients.openWindow(url);
     })

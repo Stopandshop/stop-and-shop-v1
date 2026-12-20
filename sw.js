@@ -1,10 +1,19 @@
-const cacheName = 'stop-shop-v42';
+const cacheName = 'stop-shop-v48';
 const staticAssets = [
   './',
   './cashier.html',
+  './pos-extras.js',
+  './pos-tools.js',
+  './customer-display.html',
   './index.html',
   './index.js',
   './logo.jpg',
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png',
+  './badge-96.png',
+  './push-config.js',
+  './push-client.js',
   './wshish.jpg'
 ];
 
@@ -58,6 +67,41 @@ self.addEventListener('fetch', (e) => {
   } else {
     e.respondWith(networkFirst(req));
   }
+});
+
+// 4. 🔔 الإشعارات (بتوصل حتى لو التطبيق مسكّر)
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
+  const opts = {
+    body: d.body || '',
+    icon: d.icon || './icon-192.png',
+    badge: './badge-96.png',
+    dir: 'rtl',
+    lang: 'ar',
+    vibrate: [200, 100, 200],
+    data: { url: d.url || './index.html' },
+    requireInteraction: !!d.sticky
+  };
+  if (d.image) opts.image = d.image;
+  if (d.tag) { opts.tag = d.tag; opts.renotify = true; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Stop & Shop', opts));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './index.html', self.registration.scope).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.indexOf(self.registration.scope) === 0 && 'focus' in c) {
+          if (c.url !== url && 'navigate' in c) c.navigate(url).catch(() => {});
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    })
+  );
 });
 
 async function cacheFirst(req) {

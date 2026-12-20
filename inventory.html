@@ -252,7 +252,7 @@
             <h3><i class="fas fa-clock-rotate-left"></i> آخر ما تم جرده</h3>
             <div class="table-wrap" style="max-height: 300px;">
                 <table>
-                    <thead><tr><th>المنتج</th><th class="num">بالنظام</th><th class="num">الفعلي</th><th class="num">الفرق</th><th class="num">الحالة</th></tr></thead>
+                    <thead><tr><th>المنتج</th><th class="num">بالنظام</th><th class="num">الفعلي</th><th class="num">الفرق</th><th class="num">الحالة</th><th class="num" title="الكمية الحالية مباشرة بعد مبيعات الكاشير">الآن 🔴</th></tr></thead>
                     <tbody id="recent-body"></tbody>
                 </table>
             </div>
@@ -814,7 +814,17 @@ function confirmCount() {
     if (!current) return;
     const raw = qtyInputEl.value;
     if (raw === '' || isNaN(parseInt(raw, 10)) || parseInt(raw, 10) < 0) { toast('اكتب كمية صحيحة (صفر أو أكثر)', 'warning'); qtyInputEl.focus(); return; }
-    recordCount(parseInt(raw, 10), true);
+    const n = parseInt(raw, 10);
+    // 🛡️ باركود انمسح بخانة الكمية بالغلط (متل 5281028433024)
+    if (String(raw).trim().length >= 7 || n > 99999) {
+        toast('⚠️ هيدا شكلو باركود مش كمية! انمسح بخانة الكمية بالغلط', 'error', 4000);
+        beep(false);
+        qtyInputEl.value = '';
+        qtyInputEl.focus();
+        return;
+    }
+    if (n > 2000 && !confirm(`الكمية ${n} كبيرة كتير لـ "${current.name}". متأكد؟`)) { qtyInputEl.select(); return; }
+    recordCount(n, true);
 }
 
 // يسجل العدّ في الجلسة، ويعتمده بالسحابة إذا كان الاعتماد الفوري مفعّلاً
@@ -849,7 +859,8 @@ function scheduleEachCommit(id) {
 async function commitItem(id, opts = {}) {
     const item = session.items[id];
     if (!item || item.committed) return true;
-    if (!navigator.onLine) { toast('لا يوجد إنترنت، الجرد محفوظ على الجهاز وسيُعتمد لاحقاً', 'warning'); return false; }
+    const markWhy = (why) => { item.error = why; saveSession(id); refreshAll(); };
+    if (!navigator.onLine) { markWhy('ما في إنترنت — محفوظ عالجهاز'); toast('لا يوجد إنترنت، الجرد محفوظ على الجهاز وسيُعتمد لاحقاً', 'warning'); return false; }
 
     // 🛡️ فحص المبيعات غير المرفوعة لنفس المنتج
     let compensation = 0;
@@ -864,6 +875,8 @@ async function commitItem(id, opts = {}) {
                 item.error = 'بانتظار رفع فواتير الكاشير';
                 saveSession(id); refreshAll();
                 toast(`⏳ ${item.name}: محفوظ، وبينعتمد لحاله لما تنرفع فواتير الكاشير`, 'info', 3500);
+            } else {
+                markWhy('انلغى (في فواتير كاشير مش مرفوعة لهالصنف)');
             }
             return false;
         }
@@ -871,7 +884,11 @@ async function commitItem(id, opts = {}) {
     const staleDevices = getDeviceStates().filter(d => d.stale);
     if (staleDevices.length && !staleWarnedOnce) {
         staleWarnedOnce = true;
-        if (!confirm(`في جهاز كاشير (${staleDevices.map(d => d.label).join('، ')}) مش متصل من فترة، وممكن يكون عم يبيع بلا نت.\nإذا باع من المنتجات اللي عم تجردها، رح تنخصم مرة تانية لما يرجع النت.\n\nبدك تكمّل الجرد؟`)) return false;
+        if (!confirm(`في جهاز كاشير (${staleDevices.map(d => d.label).join('، ')}) مش متصل من فترة، وممكن يكون عم يبيع بلا نت.\nإذا باع من المنتجات اللي عم تجردها، رح تنخصم مرة تانية لما يرجع النت.\n\nبدك تكمّل الجرد؟`)) {
+            staleWarnedOnce = false;
+            markWhy('انلغى (جهاز كاشير مش متصل)');
+            return false;
+        }
     }
     const finalStock = item.counted + compensation;
 
@@ -936,6 +953,15 @@ async function commitItem(id, opts = {}) {
         toast(`تعذر اعتماد ${item.name}: ${item.error}`, 'error');
         return false;
     }
+}
+
+async function retryCommit(id) {
+    const item = session.items[id];
+    if (!item) return;
+    delete item.waitingSync;
+    staleWarnedOnce = false;
+    const ok = await commitItem(id);
+    if (ok) toast(`✓ ${item.name}: ${item.counted} — انعتمد والكاشير رح يشوفو`, 'success');
 }
 
 async function commitAllPending() {
@@ -1195,7 +1221,10 @@ function statusCell(i) {
     if (i.committed && i.matched) return `<span class="status-ok" title="مطابق للنظام — ما احتاج كتابة على السحابة">مطابق ✓</span>`;
     if (i.committed) return `<span class="status-ok">${i.isNew ? 'جديد ✓' : 'معتمد ✓'}${i.compensation ? ` <small title="تعويض مبيعات غير مرفوعة">(+${i.compensation})</small>` : ''}</span>`;
     if (i.waitingSync) return `<span class="status-pending">⏳ بانتظار الكاشير</span>`;
-    return `<span class="status-pending" title="${esc(i.error || '')}">${i.error ? '⚠️ فشل' : 'معلّق'}</span>`;
+    // معلّق = الكمية بعدها مش بالسحابة، والكاشير لسا شايف الرقم القديم: منبيّن السبب وزر إعادة المحاولة
+    const reason = i.error ? `<br><small style="font-weight:600;">${esc(i.error)}</small>` : '';
+    return `<span class="status-pending">${i.error ? '⚠️ ما انعتمد' : 'معلّق'}${reason}</span>
+        <button type="button" onclick="retryCommit(${esc(JSON.stringify(i.productId))})" style="margin-top:3px;border:none;background:#f97316;color:#fff;border-radius:8px;padding:3px 9px;cursor:pointer;font-family:inherit;font-weight:800;font-size:.75rem;">اعتمد هلق</button>`;
 }
 function diffCell(d) {
     const color = d === 0 ? 'var(--ok)' : d > 0 ? 'var(--info)' : 'var(--bad)';
@@ -1211,7 +1240,34 @@ function renderRecent() {
         <tr onclick="pickProduct('${esc(i.productId)}')" style="cursor:pointer">
             <td><b>${esc(i.name)}</b></td><td class="num">${i.systemStock}</td><td class="num">${i.counted}</td>
             <td class="num">${diffCell(i.counted - i.systemStock)}</td><td class="num">${statusCell(i)}</td>
-        </tr>`).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">ابدأ بمسح أول منتج...</td></tr>`;
+            <td class="num">${liveStockCell(i)}</td>
+        </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">ابدأ بمسح أول منتج...</td></tr>`;
+}
+
+// الكمية الحالية (مباشرة من المزامنة — بتنقص لحالها مع كل بيعة عالكاشير)
+// بيعة جديدة عالكاشير بتاب تاني → منحدّث العرض
+window.addEventListener('storage', e => {
+    if ((e.key === OFFLINE_QUEUE_KEY || e.key === 'stopshop_stock_moves_v1') && typeof scheduleRefreshAll === 'function') scheduleRefreshAll();
+});
+// مبيعات الكاشير على هالجهاز اللي لسا ما انرفعت (بلا نت / Firebase مسكّر): منخصمها من العرض بس
+function pendingCashierDelta(productId) {
+    let d = 0;
+    try {
+        JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]')
+            .concat(JSON.parse(localStorage.getItem('stopshop_stock_moves_v1') || '[]')).forEach(r => {
+            if (r && r.localDeltas && r.localDeltas[productId]) d += Number(r.localDeltas[productId]) || 0;
+        });
+    } catch (e) {}
+    return d;
+}
+function liveStockCell(i) {
+    const p = products.find(x => x.id === i.productId);
+    if (!p) return '-';
+    const now = Math.max(0, (Number(p.stock) || 0) + pendingCashierDelta(String(p.id)));
+    const min = getMin(p);
+    if (now <= 0) return `<b style="color:#fff;background:var(--bad);border-radius:8px;padding:2px 8px;">نفذ</b>`;
+    if (now <= min) return `<b style="color:var(--warn)">${now} ⚠️</b>`;
+    return `<b>${now}</b>`;
 }
 
 function renderProgress() {

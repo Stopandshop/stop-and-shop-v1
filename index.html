@@ -22,7 +22,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
  <link rel="stylesheet" href="index.css?v=2.0">
     <link rel="icon" type="image/jpeg" href="logo.jpg">
-    <link rel="apple-touch-icon" href="logo.jpg">
+    <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="manifest" href="./manifest.json">
 
     <!-- المكتبات والأكواد البرمجية الخاصة بك كما هي تماماً -->
@@ -39,6 +39,8 @@
     <script src="./web-catalog.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2/dist/quagga.min.js"></script>
+    <script src="./push-config.js"></script>
+    <script src="./push-client.js"></script>
     <script src="./index.js"></script>
     
     <script>
@@ -174,6 +176,10 @@
 <!-- تغيير الرموز السرية (محفوظة مشفّرة بـ Firebase) -->
 <button onclick="changeStaffPinPrompt()" class="btn-price-checker" style="background:#475569;">
     🔑 تغيير الرموز السرية
+</button>
+<!-- 🔔 إشعار عالتلفون لكل طلب جديد (حتى لو التطبيق مسكّر) -->
+<button onclick="enableOwnerOrderPush()" class="btn-price-checker" style="background:#e11d48;">
+    🔔 إشعارات الطلبات على هالجهاز
 </button>
             <h2 style="text-align: center; margin-bottom: 20px; border-bottom: 1px solid #34495e; padding-bottom: 10px;">
                 <i class="fas fa-chart-line"></i> لوحة تحكم Stop & Shop

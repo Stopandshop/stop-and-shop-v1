@@ -1038,6 +1038,9 @@ async function checkout() {
             payment: payment
         });
 
+        // 🔔 إشعار فوري لتلفون صاحب المحل (حتى لو التطبيق مسكّر)
+        if (window.PushClient) PushClient.notifyOrder({ orderId, total: totalUsd, phone: customerPhone, count: cart.length });
+
         // 🔐 النقاط ما بقت تنضاف من متصفح الزبون: بتنضاف لما الإدارة تأكّد الطلب (confirmWebOrder)
         let totalPointsNow = 0;
         try { totalPointsNow = await getCustomerPoints(customerPhone); } catch (e) { totalPointsNow = 0; }
@@ -1701,11 +1704,7 @@ async function saveProduct() {
 
     try {
         const ref = db.collection("products").doc(docId);
-        const finalStock = await db.runTransaction(async tx => {
-            const snap = await tx.get(ref);
-            const cloudStock = snap.exists ? Math.max(0, Number(snap.data().stock) || 0) : 0;
-            // إذا غيّرت الكمية بإيدك منعتمدها، وإلا منبلّش من الكمية الحالية بالسحابة
-            const base = (snap.exists && !stockEditedByHand) ? cloudStock : safeStock;
+        const buildOut = (base) => {
             const next = Math.max(0, base + incomingQty - damagedDelta);
             const out = Object.assign({}, data, {
                 stock: next,
@@ -1713,9 +1712,39 @@ async function saveProduct() {
             });
             if (damagedDelta > 0 || damagedEl?.dataset.loaded !== undefined) out.damagedCount = damagedLoaded + damagedDelta;
             if (incomingQty > 0) out.lastReceivedAt = Date.now();
+            return { next, out };
+        };
+        const runTx = () => db.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            const cloudStock = snap.exists ? Math.max(0, Number(snap.data().stock) || 0) : 0;
+            // إذا غيّرت الكمية بإيدك منعتمدها، وإلا منبلّش من الكمية الحالية بالسحابة
+            const { next, out } = buildOut((snap.exists && !stockEditedByHand) ? cloudStock : safeStock);
             tx.set(ref, out, { merge: true });
             return next;
         });
+        let finalStock;
+        try {
+            finalStock = await runTx();
+        } catch (txErr) {
+            // المعاملة بدها اتصال مباشر؛ إذا الاتصال فصل لحظة ("Connection failed") منعيد مرة،
+            // وبعدها منحفظ حفظ عادي بالكمية المحلية (Firebase بيرفعو لحالو أول ما يرجع الاتصال)
+            const msg = String(txErr && (txErr.code || txErr.message) || '');
+            if (/permission|denied|quota|exhausted|invalid/i.test(msg)) throw txErr;
+            console.warn('transaction failed, retrying / falling back:', txErr);
+            try {
+                await new Promise(r => setTimeout(r, 1200));
+                finalStock = await runTx();
+            } catch (txErr2) {
+                const localProd = existingProduct || (Array.isArray(products) ? products.find(p => p.id === docId) : null);
+                const localStock = localProd ? Math.max(0, Number(localProd.stock) || 0) : safeStock;
+                const { next, out } = buildOut(stockEditedByHand ? safeStock : localStock);
+                const write = ref.set(out, { merge: true });
+                const done = await Promise.race([write.then(() => 'ok'), new Promise(r => setTimeout(() => r('queued'), 6000))]);
+                if (done === 'queued') write.catch(e => console.error('queued product write failed', e));
+                finalStock = next;
+                if (done === 'queued') alert('📶 الاتصال ضعيف: الصنف انحفظ وبيترفع لحالو أول ما يرجع الاتصال. لا تسكّر الصفحة هلّق.');
+            }
+        }
 
         // سجل التالف للتقرير اليومي
         if (damagedDelta > 0) {
@@ -5627,4 +5656,32 @@ async function deductStock(itemBarcode, soldQty) {
     await updateProductStock(pieceItem.id, currentStock);
 }
 // أضف هذا السطر في نهاية دالة checkMyPoints مثلاً
+// =========================================================
+// 🔔 الإشعارات: الإدارة (طلبات جديدة) + الزبون (أصناف جديدة وتغيير أسعار)
+// =========================================================
+async function enableOwnerOrderPush() {
+    if (!window.PushClient) return alert('ملف الإشعارات ناقص');
+    const why = PushClient.whyNot();
+    if (why) return alert('⚠️ ' + why);
+    let key = PushClient.adminKey();
+    if (!key) {
+        key = prompt('🔑 كلمة سر الإشعارات (ADMIN_KEY اللي حطّيتها بـ Cloudflare):');
+        if (!key) return;
+        PushClient.setConfig(null, key);
+    }
+    try {
+        await PushClient.subscribe('owner', key);
+        alert('✅ تمام! هالجهاز رح يوصلو إشعار بكل طلب جديد، حتى لو التطبيق مسكّر.');
+    } catch (e) {
+        if (/admin key/i.test(e.message || '')) PushClient.setConfig(null, '');
+        alert('⚠️ ' + (e.message || e));
+    }
+}
+window.enableOwnerOrderPush = enableOwnerOrderPush;
+
+window.addEventListener('load', () => {
+    // بعد 25 ثانية من فتح الموقع: منسأل الزبون إذا بدو إشعارات (مرة كل أسبوع إذا قال لاحقاً)
+    setTimeout(() => { try { if (window.PushClient && !isAdmin) PushClient.maybeAskCustomer(); } catch (e) {} }, 25000);
+});
+
 document.getElementById('points-result').scrollIntoView({ behavior: 'smooth', block: 'center' });

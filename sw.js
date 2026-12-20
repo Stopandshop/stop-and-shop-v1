@@ -1,4 +1,4 @@
-const cacheName = 'stop-shop-v48';
+const cacheName = 'stop-shop-v49';
 const staticAssets = [
   './',
   './cashier.html',
@@ -90,12 +90,17 @@ self.addEventListener('push', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL((e.notification.data && e.notification.data.url) || './index.html', self.registration.scope).href;
+  const tag = e.notification.tag || '';
+  const orderId = tag.indexOf('order-') === 0 ? tag.slice(6) : '';
+  const target = orderId ? './index.html?order=' + encodeURIComponent(orderId)
+    : ((e.notification.data && e.notification.data.url) || './index.html');
+  const url = new URL(target, self.registration.scope).href;
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      // الموقع مفتوح: منبعتلو يفتح الطلب بلا ما نعيد تحميل الصفحة
       for (const c of list) {
-        if (c.url.indexOf(self.registration.scope) === 0 && 'focus' in c) {
-          if (c.url !== url && 'navigate' in c) c.navigate(url).catch(() => {});
+        if (c.url.indexOf(self.registration.scope) === 0 && c.url.indexOf('cashier') === -1 && 'focus' in c) {
+          if (orderId) c.postMessage({ type: 'open-order', id: orderId });
           return c.focus();
         }
       }

@@ -946,11 +946,97 @@ async function confirmWebOrder(orderDocId) {
 }
 window.confirmWebOrder = confirmWebOrder;
 
-function orderConfirmButtonHtml(order, rawId) {
-    if (order && order.status === 'confirmed') {
-        return `<span style="color:#27ae60; font-weight:bold; margin-left:5px;">✔️ مؤكد</span>`;
+// =========================================================
+// 👁️ تفاصيل طلب (بتنفتح لما تكبس على إشعار الطلب، أو زر "عرض" بلائحة الطلبات)
+// =========================================================
+async function openOrderDetails(id, byDocId) {
+    id = String(id || '').trim();
+    if (!id) return;
+    if (!isAdmin) {
+        window.__pendingOrderOpen = { id, byDocId: !!byDocId };
+        if (typeof toggleAdmin === 'function') toggleAdmin();
+        setTimeout(() => { try { showTopAlert('🔐 فوت كإدارة لتشوف الطلب #' + id); } catch (e) {} }, 300);
+        return;
     }
-    return `<button onclick="confirmWebOrder(${jsArg(rawId)})" style="background: #27ae60; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">✅ تأكيد وخصم</button>`;
+    let box = document.getElementById('order-details-modal');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'order-details-modal';
+        box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px;';
+        box.onclick = e => { if (e.target === box) box.remove(); };
+        document.body.appendChild(box);
+    }
+    const card = c => `<div dir="rtl" style="background:#fff;color:#1f2937;border-radius:16px;max-width:560px;width:100%;padding:16px;font-family:Tajawal,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.3);">${c}</div>`;
+    box.innerHTML = card('<p style="text-align:center;margin:30px 0;">⏳ عم جيب الطلب...</p>');
+    try {
+        let doc = null;
+        if (byDocId) {
+            const d = await db.collection('orders').doc(id).get();
+            if (d.exists) doc = d;
+        } else {
+            const snap = await db.collection('orders').where('orderId', '==', id).limit(1).get();
+            if (!snap.empty) doc = snap.docs[0];
+            else { const d = await db.collection('orders').doc(id).get(); if (d.exists) doc = d; }
+        }
+        if (!doc) { box.innerHTML = card(`<p style="text-align:center;">❌ ما لقيت الطلب #${escapeHtml(id)}</p><button onclick="document.getElementById('order-details-modal').remove()" style="width:100%;padding:10px;border:0;border-radius:10px;background:#475569;color:#fff;font-family:inherit;">سكّر</button>`); return; }
+        const o = doc.data() || {};
+        const docId = doc.id;
+        const items = Array.isArray(o.items) ? o.items : [];
+        const rate = Number(exchangeRate) || 89500;
+        const total = Number(o.total || o.totalPrice) || 0;
+        const phone = String(o.customerPhone || '').replace(/[^\d+]/g, '');
+        const waPhone = phone.replace(/^\+/, '').replace(/^0/, '961');
+        const when = o.timestamp && typeof o.timestamp.toDate === 'function' ? o.timestamp.toDate().toLocaleString('ar-LB') : '';
+        const loc = /^https:\/\//.test(String(o.customerLocation || '')) ? String(o.customerLocation) : '';
+        const row = (label, val) => val ? `<div style="display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed #e5e7eb;"><b style="min-width:95px;color:#6b7280;">${label}</b><span style="flex:1;">${val}</span></div>` : '';
+        const confirmed = o.status === 'confirmed';
+        box.innerHTML = card(`
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <h3 style="margin:0;">🛒 طلب #${escapeHtml(o.orderId || docId)}</h3>
+                <button onclick="document.getElementById('order-details-modal').remove()" style="background:#ef4444;color:#fff;border:0;border-radius:8px;padding:4px 12px;cursor:pointer;">✕</button>
+            </div>
+            <div style="background:${confirmed ? '#dcfce7' : '#fef3c7'};border-radius:10px;padding:8px 12px;margin-bottom:10px;font-weight:bold;">
+                ${confirmed ? '✔️ مؤكد (انخصم المخزون)' : '⏳ بانتظار التأكيد'}
+            </div>
+            ${row('📞 الزبون', phone ? `<a href="tel:${escapeHtml(phone)}" style="direction:ltr;display:inline-block;">${escapeHtml(phone)}</a>` : '')}
+            ${row('🕒 وقت الطلب', escapeHtml(when))}
+            ${row('🚚 التوصيل', escapeHtml([o.deliveryDate, o.deliveryTime].filter(x => x && x !== 'غير محدد').join(' — ')))}
+            ${row('🏠 العنوان', escapeHtml(o.manualAddress || ''))}
+            ${row('📍 الموقع', loc ? `<a href="${escapeHtml(loc)}" target="_blank" rel="noopener">افتح عالخريطة 🗺️</a>` : '')}
+            ${row('💳 الدفع', escapeHtml(o.payment || ''))}
+            ${row('📝 ملاحظات', escapeHtml(o.orderNotes || ''))}
+            <table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:.95rem;">
+                <thead><tr style="background:#f3f4f6;"><th style="padding:6px;text-align:right;">الصنف</th><th style="padding:6px;">الكمية</th><th style="padding:6px;">السعر</th></tr></thead>
+                <tbody>${items.map(it => {
+                    const q = Number(it.quantity != null ? it.quantity : it.qty) || 1;
+                    const p = Number(it.price) || 0;
+                    return `<tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px;">${escapeHtml(it.name || it.barcode || '')}</td><td style="padding:6px;text-align:center;font-weight:bold;">${q}</td><td style="padding:6px;text-align:center;direction:ltr;">$${(p * q).toFixed(2)}</td></tr>`;
+                }).join('')}</tbody>
+            </table>
+            <div style="margin-top:10px;background:#111827;color:#fff;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;font-size:1.1rem;font-weight:bold;">
+                <span>المجموع (${items.length} صنف)</span>
+                <span style="direction:ltr;">$${total.toFixed(2)} · ${(Math.round(total * rate / 500) * 500).toLocaleString()} ل.ل</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+                ${confirmed ? '' : `<button onclick="confirmWebOrder(${jsArg(docId)}).then(()=>openOrderDetails(${jsArg(docId)}, true))" style="grid-column:1/-1;background:#16a34a;color:#fff;border:0;border-radius:10px;padding:12px;font-size:1rem;font-weight:bold;cursor:pointer;font-family:inherit;">✅ تأكيد وخصم من المخزون</button>`}
+                ${waPhone ? `<a href="https://wa.me/${escapeHtml(waPhone)}?text=${encodeURIComponent('مرحباً، معك Stop & Shop بخصوص طلبك رقم #' + (o.orderId || ''))}" target="_blank" rel="noopener" style="background:#25d366;color:#fff;border-radius:10px;padding:10px;text-align:center;text-decoration:none;font-weight:bold;">💬 واتساب الزبون</a>` : ''}
+                ${phone ? `<a href="tel:${escapeHtml(phone)}" style="background:#2563eb;color:#fff;border-radius:10px;padding:10px;text-align:center;text-decoration:none;font-weight:bold;">📞 اتصال</a>` : ''}
+                <button onclick="printArchiveOrder(${jsArg(docId)})" style="background:#334155;color:#fff;border:0;border-radius:10px;padding:10px;cursor:pointer;font-family:inherit;font-weight:bold;">🖨️ طباعة</button>
+                <button onclick="document.getElementById('order-details-modal').remove()" style="background:#e5e7eb;color:#111;border:0;border-radius:10px;padding:10px;cursor:pointer;font-family:inherit;">سكّر</button>
+            </div>`);
+    } catch (e) {
+        console.error('openOrderDetails', e);
+        box.innerHTML = card(`<p style="text-align:center;">⚠️ ما قدرت جيب الطلب: ${escapeHtml(e.message || e)}</p><button onclick="document.getElementById('order-details-modal').remove()" style="width:100%;padding:10px;border:0;border-radius:10px;background:#475569;color:#fff;font-family:inherit;">سكّر</button>`);
+    }
+}
+window.openOrderDetails = openOrderDetails;
+
+function orderConfirmButtonHtml(order, rawId) {
+    const viewBtn = `<button onclick="openOrderDetails(${jsArg(rawId)}, true)" style="background: #2563eb; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">👁️ عرض</button>`;
+    if (order && order.status === 'confirmed') {
+        return viewBtn + `<span style="color:#27ae60; font-weight:bold; margin-left:5px;">✔️ مؤكد</span>`;
+    }
+    return viewBtn + `<button onclick="confirmWebOrder(${jsArg(rawId)})" style="background: #27ae60; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">✅ تأكيد وخصم</button>`;
 }
 // متغير عالمي لحفظ رابط الواتساب واستخدامه لاحقاً
 window.currentWhatsAppUrl = "";
@@ -1511,6 +1597,12 @@ function enterAdminMode() {
     {
         isAdmin = true;
         startAdminListeners();
+        // إذا فات من إشعار طلب: منفتح الطلب بعد الدخول
+        if (window.__pendingOrderOpen) {
+            const pend = window.__pendingOrderOpen;
+            window.__pendingOrderOpen = null;
+            setTimeout(() => openOrderDetails(pend.id, pend.byDocId), 600);
+        }
         switchProductsToFullSync(); // الإدارة بتحتاج كل الحقول (الكلفة...)
 
         document.getElementById('add-product-form').style.display = 'block';
@@ -5678,6 +5770,28 @@ async function enableOwnerOrderPush() {
     }
 }
 window.enableOwnerOrderPush = enableOwnerOrderPush;
+
+// 🔔 كبسة على إشعار طلب: الرابط فيه ?order=SS123456 (أو رسالة من الـ sw إذا التطبيق مفتوح)
+function handleOrderFromNotification(id) {
+    if (!id) return;
+    // منستنّى شوي لحتى يخلص تحميل الصفحة وتسجيل الدخول المحفوظ
+    setTimeout(() => openOrderDetails(id), isAdmin ? 0 : 1200);
+}
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', e => {
+        if (e.data && e.data.type === 'open-order') handleOrderFromNotification(String(e.data.id || ''));
+    });
+}
+window.addEventListener('load', () => {
+    try {
+        const params = new URLSearchParams(location.search);
+        const oid = params.get('order');
+        if (oid) {
+            history.replaceState(null, '', location.pathname);
+            handleOrderFromNotification(oid.slice(0, 40));
+        }
+    } catch (e) {}
+});
 
 window.addEventListener('load', () => {
     // بعد 25 ثانية من فتح الموقع: منسأل الزبون إذا بدو إشعارات (مرة كل أسبوع إذا قال لاحقاً)

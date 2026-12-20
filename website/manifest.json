@@ -1,0 +1,35 @@
+{
+  "id": "./index.html",
+  "short_name": "Stop&Shop",
+  "name": "Stop & Shop Mini Market",
+  "description": "تجربة تسوق ذكية من مؤسسة نصور التجارية",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "start_url": "./index.html",
+  "scope": "./",
+  "background_color": "#ffffff",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#e74c3c",
+  "lang": "ar",
+  "dir": "rtl",
+  "categories": ["shopping", "food"]
+}

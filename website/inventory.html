@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>الجردة | Stop & Shop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="product-sync.js"></script>
+<script src="auth-gate.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+    :root {
+        --primary: #e84855; --dark: #1e293b; --muted: #64748b; --line: #e2e8f0;
+        --bg: #f1f5f9; --card: #ffffff; --ok: #16a34a; --warn: #ea580c; --bad: #dc2626; --info: #2563eb;
+        --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Cairo', sans-serif; background: var(--bg); color: var(--dark); }
+    button, input, select { font-family: inherit; }
+
+    header {
+        background: linear-gradient(135deg, #1e293b, #334155); color: #fff;
+        padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 10px rgba(0,0,0,.15);
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-weight: 900; display: flex; align-items: center; gap: 8px; }
+    .hdr-meta { display: flex; align-items: center; gap: 10px; font-size: .8rem; flex-wrap: wrap; justify-content: flex-end; }
+    .pill { background: rgba(255,255,255,.12); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+    .pill .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 5px; background: var(--ok); }
+    .pill.offline .dot { background: var(--warn); }
+    header a { color: #fff; text-decoration: none; }
+
+    nav.tabs { display: flex; gap: 6px; padding: 10px 14px 0; overflow-x: auto; }
+    nav.tabs button {
+        border: none; background: #e2e8f0; color: var(--dark); padding: 9px 16px; border-radius: 12px 12px 0 0;
+        font-weight: 800; cursor: pointer; white-space: nowrap; font-size: .9rem;
+    }
+    nav.tabs button.active { background: var(--card); color: var(--primary); box-shadow: 0 -2px 8px rgba(0,0,0,.05); }
+    nav.tabs .count { background: var(--primary); color: #fff; border-radius: 999px; padding: 0 7px; font-size: .72rem; margin-right: 4px; }
+
+    main { padding: 0 14px 30px; max-width: 1150px; margin: 0 auto; }
+    .panel { display: none; background: var(--card); border-radius: 0 var(--radius) var(--radius) var(--radius); padding: 16px; box-shadow: 0 4px 16px rgba(0,0,0,.05); }
+    .panel.active { display: block; }
+
+    .scan-row { display: flex; gap: 8px; align-items: stretch; }
+    .scan-input {
+        flex: 1; font-size: 1.2rem; padding: 14px 16px; border: 3px solid var(--primary); border-radius: var(--radius);
+        outline: none; font-weight: 700; min-width: 0;
+    }
+    .btn { border: none; border-radius: 12px; padding: 10px 16px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: .92rem; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-dark { background: var(--dark); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-info { background: var(--info); color: #fff; }
+    .btn-light { background: #e2e8f0; color: var(--dark); }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-big { padding: 14px 18px; font-size: 1rem; }
+
+    .mode-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; font-size: .86rem; color: var(--muted); }
+    .mode-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 700; color: var(--dark); }
+
+    #camera-box { display: none; margin-top: 12px; border-radius: var(--radius); overflow: hidden; background: #000; max-width: 520px; }
+    #camera-box.on { display: block; }
+
+    .suggestions { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: none; }
+    .suggestions.on { display: block; }
+    .suggestions div { padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; }
+    .suggestions div:hover { background: #f8fafc; }
+    .suggestions div:last-child { border-bottom: none; }
+
+    .product-card {
+        margin-top: 14px; border: 2px solid var(--line); border-radius: var(--radius); padding: 14px;
+        display: none; background: #fcfdff;
+    }
+    .product-card.on { display: block; animation: pop .18s ease-out; }
+    @keyframes pop { from { transform: scale(.98); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+    .pc-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+    .pc-name { font-size: 1.25rem; font-weight: 900; }
+    .pc-sub { color: var(--muted); font-size: .82rem; margin-top: 2px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+    .stat { background: #f1f5f9; border-radius: 12px; padding: 8px 10px; text-align: center; }
+    .stat small { display: block; color: var(--muted); font-size: .74rem; font-weight: 700; }
+    .stat b { font-size: 1.2rem; }
+    .count-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .qty-btn { width: 52px; height: 52px; font-size: 1.4rem; border-radius: 12px; border: none; background: #e2e8f0; font-weight: 900; cursor: pointer; }
+    .qty-input { width: 130px; height: 52px; font-size: 1.6rem; text-align: center; font-weight: 900; border: 3px solid var(--info); border-radius: 12px; outline: none; }
+    .diff-badge { font-weight: 900; padding: 6px 12px; border-radius: 999px; font-size: .9rem; }
+    .diff-zero { background: #dcfce7; color: var(--ok); }
+    .diff-plus { background: #dbeafe; color: var(--info); }
+    .diff-minus { background: #fee2e2; color: var(--bad); }
+
+    .edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+    .field label { display: block; font-size: .78rem; font-weight: 800; color: var(--muted); margin-bottom: 3px; }
+    .field input, .field select { width: 100%; padding: 9px 10px; border: 2px solid var(--line); border-radius: 10px; font-size: .95rem; font-weight: 700; outline: none; }
+    .field input:focus, .field select:focus { border-color: var(--info); }
+    details.more { margin-top: 10px; }
+    details.more summary { cursor: pointer; font-weight: 800; color: var(--info); font-size: .86rem; }
+
+    .progress-wrap { margin-top: 16px; }
+    .progress-bar { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .progress-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--ok), #4ade80); width: 0; transition: width .3s; }
+    .progress-text { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); font-weight: 700; margin-top: 4px; }
+
+    .recent { margin-top: 16px; }
+    .recent h3, .panel h3 { margin: 0 0 8px; font-size: 1rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+    th { background: #f8fafc; font-weight: 800; color: var(--muted); font-size: .78rem; position: sticky; top: 0; }
+    td.num, th.num { text-align: center; }
+    .table-wrap { overflow-x: auto; max-height: 60vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+    .status-ok { color: var(--ok); font-weight: 800; }
+    .status-pending { color: var(--warn); font-weight: 800; }
+    .link-btn { background: none; border: none; color: var(--bad); cursor: pointer; font-weight: 800; }
+
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .toolbar .field { min-width: 140px; }
+    .summary-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .summary-cards .stat b { font-size: 1.1rem; }
+
+    .modal { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: none; align-items: center; justify-content: center; z-index: 200; padding: 14px; }
+    .modal.on { display: flex; }
+    .modal-box { background: #fff; border-radius: 18px; padding: 18px; width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto; }
+    .modal-box h3 { margin-top: 0; }
+
+    #toasts { position: fixed; bottom: 16px; left: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; z-index: 500; pointer-events: none; }
+    .toast { background: var(--dark); color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: .9rem; box-shadow: 0 6px 20px rgba(0,0,0,.2); max-width: 90vw; }
+    .toast.success { background: var(--ok); } .toast.error { background: var(--bad); } .toast.warning { background: var(--warn); } .toast.info { background: var(--info); }
+
+    .pos-banner { border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-weight: 800; font-size: .9rem; line-height: 1.7; }
+    .pos-banner.ok { background: #dcfce7; color: #166534; }
+    .pos-banner.warn { background: #ffedd5; color: #9a3412; border: 2px solid #fb923c; }
+    .pos-banner.checking { background: #f1f5f9; color: var(--muted); }
+    .pos-banner small { font-weight: 700; display: block; }
+    .pending-warn { background: #ffedd5; color: #9a3412; border-radius: 10px; padding: 8px 12px; margin-top: 10px; font-weight: 800; font-size: .88rem; }
+    #pin-screen { position: fixed; inset: 0; background: linear-gradient(135deg, #1e293b, #0f172a); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+    #pin-screen .modal-box { text-align: center; max-width: 360px; }
+    #pin-screen input { width: 100%; font-size: 1.4rem; text-align: center; padding: 12px; border: 2px solid var(--line); border-radius: 12px; margin: 10px 0; letter-spacing: 4px; }
+
+    @media (max-width: 640px) {
+        header h1 { font-size: 1rem; }
+        main { padding: 0 8px 24px; }
+        .panel { padding: 12px; }
+        .scan-input { font-size: 1.05rem; padding: 12px; }
+        .hide-mobile { display: none; }
+        .count-row { justify-content: center; }
+    }
+    @media print {
+        header, nav.tabs, .toolbar, .no-print, #toasts { display: none !important; }
+        .panel { box-shadow: none; display: none !important; }
+        .panel.printing { display: block !important; }
+        .table-wrap { max-height: none; overflow: visible; border: none; }
+    }
+</style>
+</head>
+<body>
+
+<!-- شاشة الرمز السري -->
+<div id="pin-screen">
+    <div class="modal-box">
+        <i class="fas fa-boxes-stacked" style="font-size: 2.6rem; color: var(--primary);"></i>
+        <h3 style="margin: 10px 0 4px;">الجردة وإدارة المخزون</h3>
+        <p style="color: var(--muted); font-size: .88rem; margin: 0;">أدخل الرمز السري للمتابعة</p>
+        <input type="password" id="pin-input" inputmode="numeric" autocomplete="off" onkeydown="if(event.key==='Enter') checkPin()">
+        <input type="text" id="emp-input" placeholder="اسم الموظف الذي يقوم بالجرد" style="font-size: 1rem; letter-spacing: 0;">
+        <button class="btn btn-primary btn-big" style="width: 100%;" onclick="checkPin()">دخول</button>
+    </div>
+</div>
+
+<header>
+    <h1><i class="fas fa-boxes-stacked"></i> جردة Stop & Shop</h1>
+    <div class="hdr-meta">
+        <span class="pill" id="net-pill"><span class="dot"></span><span id="net-text">متصل</span></span>
+        <span class="pill hide-mobile"><i class="fas fa-user"></i> <span id="emp-name">-</span></span>
+        <span class="pill"><i class="fas fa-box"></i> <span id="products-count">0</span> صنف</span>
+        <span class="pill"><i class="fas fa-pen"></i> <span id="writes-count">0</span> كتابة اليوم</span>
+        <a href="cashier.html" class="pill hide-mobile"><i class="fas fa-cash-register"></i> الكاشير</a>
+    </div>
+</header>
+
+<nav class="tabs">
+    <button class="active" data-tab="count" onclick="switchTab('count')"><i class="fas fa-barcode"></i> الجرد</button>
+    <button data-tab="session" onclick="switchTab('session')"><i class="fas fa-list-check"></i> سجل الجلسة <span class="count" id="pending-count" style="display:none">0</span></button>
+    <button data-tab="alerts" onclick="switchTab('alerts')"><i class="fas fa-triangle-exclamation"></i> تنبيهات المخزون <span class="count" id="alerts-count" style="display:none">0</span></button>
+    <button data-tab="uncounted" onclick="switchTab('uncounted')"><i class="fas fa-hourglass-half"></i> لم يُجرد بعد</button>
+</nav>
+
+<main>
+    <!-- ============ تبويب الجرد ============ -->
+    <section class="panel active" id="panel-count">
+        <div id="pos-banner" class="pos-banner checking"><i class="fas fa-spinner fa-spin"></i> جاري فحص أجهزة الكاشير...</div>
+        <div class="scan-row">
+            <input type="text" id="scan-input" class="scan-input" placeholder="امسح الباركود أو اكتب اسم المنتج..." autocomplete="off" inputmode="search">
+            <button class="btn btn-dark" id="camera-btn" onclick="toggleCamera()" title="المسح بالكاميرا"><i class="fas fa-camera"></i><span class="hide-mobile"> كاميرا</span></button>
+        </div>
+        <div class="mode-row">
+            <span>طريقة العدّ:</span>
+            <label><input type="radio" name="count-mode" value="type" checked onchange="setMode(this.value)"> امسح مرة واكتب الكمية</label>
+            <label><input type="radio" name="count-mode" value="each" onchange="setMode(this.value)"> كل مسحة = قطعة (+1)</label>
+            <label style="margin-right:auto;"><input type="checkbox" id="auto-commit" checked onchange="saveSettings()"> اعتماد فوري بالسحابة</label>
+        </div>
+        <div id="camera-box"><div id="camera-reader"></div></div>
+        <div class="suggestions" id="suggestions"></div>
+
+        <div class="product-card" id="product-card">
+            <div class="pc-head">
+                <div>
+                    <div class="pc-name" id="pc-name">-</div>
+                    <div class="pc-sub" id="pc-sub">-</div>
+                </div>
+                <span class="diff-badge diff-zero" id="pc-diff">الفرق: 0</span>
+            </div>
+            <div id="pc-pending-warn" class="pending-warn" style="display:none"></div>
+            <div class="stats">
+                <div class="stat"><small>المخزون بالنظام</small><b id="pc-system">0</b></div>
+                <div class="stat"><small>سعر البيع</small><b id="pc-price">$0</b></div>
+                <div class="stat"><small>سعر الكلفة</small><b id="pc-cost">$0</b></div>
+                <div class="stat"><small>آخر جرد</small><b id="pc-last" style="font-size:.85rem;">-</b></div>
+            </div>
+            <div class="count-row">
+                <span style="font-weight:900;">الكمية الفعلية على الرف:</span>
+                <button class="qty-btn" onclick="bumpQty(-1)">−</button>
+                <input type="number" id="qty-input" class="qty-input" min="0" step="1" inputmode="numeric">
+                <button class="qty-btn" onclick="bumpQty(1)">+</button>
+                <button class="btn btn-ok btn-big" onclick="confirmCount()"><i class="fas fa-check"></i> حفظ (Enter)</button>
+                <button class="btn btn-light" onclick="clearCurrent()">تخطي</button>
+            </div>
+            <details class="more">
+                <summary><i class="fas fa-pen"></i> تعديل السعر / الكلفة / الصنف لهذا المنتج</summary>
+                <div class="edit-grid">
+                    <div class="field"><label>سعر البيع ($)</label><input type="number" step="0.01" min="0" id="edit-price"></div>
+                    <div class="field"><label>سعر الكلفة ($)</label><input type="number" step="0.01" min="0" id="edit-cost"></div>
+                    <div class="field"><label>الصنف / القسم</label><input type="text" id="edit-category" list="categories-list"></div>
+                    <div class="field"><label>حد التنبيه (أقل كمية)</label><input type="number" min="0" step="1" id="edit-min"></div>
+                </div>
+                <button class="btn btn-info" style="margin-top:8px;" onclick="saveProductEdits()"><i class="fas fa-save"></i> حفظ التعديلات</button>
+            </details>
+        </div>
+
+        <div class="progress-wrap">
+            <div class="progress-bar"><i id="progress-fill"></i></div>
+            <div class="progress-text"><span id="progress-label">تم جرد 0 من 0 صنف</span><span id="progress-pct">0%</span></div>
+        </div>
+
+        <div class="recent">
+            <h3><i class="fas fa-clock-rotate-left"></i> آخر ما تم جرده</h3>
+            <div class="table-wrap" style="max-height: 300px;">
+                <table>
+                    <thead><tr><th>المنتج</th><th class="num">بالنظام</th><th class="num">الفعلي</th><th class="num">الفرق</th><th class="num">الحالة</th><th class="num" title="الكمية الحالية مباشرة بعد مبيعات الكاشير">الآن 🔴</th></tr></thead>
+                    <tbody id="recent-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============ سجل الجلسة ============ -->
+    <section class="panel" id="panel-session">
+        <div class="summary-cards">
+            <div class="stat"><small>أصناف تم جردها</small><b id="s-items">0</b></div>
+            <div class="stat"><small>بانتظار الاعتماد</small><b id="s-pending" style="color:var(--warn)">0</b></div>
+            <div class="stat"><small>أصناف فيها نقص</small><b id="s-minus" style="color:var(--bad)">0</b></div>
+            <div class="stat"><small>أصناف فيها زيادة</small><b id="s-plus" style="color:var(--info)">0</b></div>
+            <div class="stat"><small>قيمة الفرق (بالكلفة)</small><b id="s-value">$0.00</b></div>
+        </div>
+        <div class="toolbar">
+            <button class="btn btn-ok" onclick="commitAllPending()"><i class="fas fa-cloud-arrow-up"></i> اعتماد كل المعلّق</button>
+            <button class="btn btn-light" onclick="exportSessionCSV()"><i class="fas fa-file-excel"></i> تصدير Excel</button>
+            <button class="btn btn-light" onclick="printPanel('session')"><i class="fas fa-print"></i> طباعة</button>
+            <label style="display:flex;align-items:center;gap:5px;font-weight:700;font-size:.86rem;"><input type="checkbox" id="only-diff" onchange="renderSession()"> الفروقات فقط</label>
+            <button class="btn btn-warn" style="margin-right:auto;" onclick="startNewSession()"><i class="fas fa-flag-checkered"></i> إنهاء الجلسة وبدء جديدة</button>
+            <button class="btn" style="background:#7f1d1d;color:#fff;" onclick="resetAllStockForNewCount()"><i class="fas fa-broom"></i> تصفير كل المخزون (جردة من الصفر)</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>المنتج</th><th>الباركود</th><th class="num">بالنظام</th><th class="num">الفعلي</th><th class="num">الفرق</th><th class="num">قيمة الفرق</th><th class="num">الحالة</th><th class="num no-print"></th></tr></thead>
+                <tbody id="session-body"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============ تنبيهات المخزون ============ -->
+    <section class="panel" id="panel-alerts">
+        <div class="toolbar">
+            <div class="field"><label>تنبيه عندما يكون المخزون ≤</label><input type="number" min="0" id="alert-threshold" value="3" onchange="saveSettings(); renderAlerts();"></div>
+            <div class="field"><label>القسم</label><select id="alert-category" onchange="renderAlerts()"><option value="">كل الأقسام</option></select></div>
+            <div class="field"><label>بحث</label><input type="text" id="alert-search" oninput="renderAlerts()" placeholder="اسم أو باركود"></div>
+            <button class="btn btn-light" onclick="exportAlertsCSV()"><i class="fas fa-file-excel"></i> قائمة طلبية للمندوب</button>
+            <button class="btn btn-light" onclick="printPanel('alerts')"><i class="fas fa-print"></i> طباعة</button>
+        </div>
+        <div class="summary-cards">
+            <div class="stat"><small>نفد من المخزون</small><b id="a-out" style="color:var(--bad)">0</b></div>
+            <div class="stat"><small>منخفض</small><b id="a-low" style="color:var(--warn)">0</b></div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>المنتج</th><th>الباركود</th><th>القسم</th><th class="num">المخزون</th><th class="num">حد التنبيه</th><th class="num">مباع</th><th class="num no-print"></th></tr></thead>
+                <tbody id="alerts-body"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============ لم يُجرد بعد ============ -->
+    <section class="panel" id="panel-uncounted">
+        <div class="toolbar">
+            <div class="field"><label>القسم</label><select id="unc-category" onchange="renderUncounted()"><option value="">كل الأقسام</option></select></div>
+            <div class="field"><label>بحث</label><input type="text" id="unc-search" oninput="renderUncounted()" placeholder="اسم أو باركود"></div>
+            <button class="btn btn-light" onclick="printPanel('uncounted')"><i class="fas fa-print"></i> طباعة</button>
+        </div>
+        <p style="color:var(--muted);font-size:.84rem;margin-top:0;">المنتجات اللي ما انجردت بهالجلسة. اضغط "جرد" لتعدّها مباشرة (مفيد للمنتجات بلا باركود).</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>المنتج</th><th>الباركود</th><th>القسم</th><th class="num">المخزون بالنظام</th><th class="num no-print"></th></tr></thead>
+                <tbody id="uncounted-body"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<!-- نافذة منتج جديد -->
+<div class="modal" id="new-product-modal">
+    <div class="modal-box">
+        <h3><i class="fas fa-plus-circle" style="color:var(--ok)"></i> منتج جديد غير مسجّل</h3>
+        <div class="edit-grid" style="grid-template-columns: 1fr 1fr;">
+            <div class="field" style="grid-column: 1 / -1;"><label>الباركود</label><input type="text" id="np-barcode"></div>
+            <div class="field" style="grid-column: 1 / -1;"><label>اسم المنتج *</label><input type="text" id="np-name" placeholder="مثال: بيبسي 330 مل"></div>
+            <div class="field"><label>سعر البيع *</label><input type="number" step="0.01" min="0" id="np-price"></div>
+            <div class="field"><label>العملة</label><select id="np-currency"><option value="usd">$ دولار</option><option value="lbp">ل.ل ليرة</option></select></div>
+            <div class="field"><label>سعر الكلفة ($)</label><input type="number" step="0.01" min="0" id="np-cost"></div>
+            <div class="field"><label>الكمية الموجودة</label><input type="number" step="1" min="0" id="np-stock" value="0"></div>
+            <div class="field"><label>الصنف / القسم</label><input type="text" id="np-category" list="categories-list"></div>
+            <div class="field"><label>حد التنبيه</label><input type="number" step="1" min="0" id="np-min" placeholder="افتراضي"></div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px;">
+            <button class="btn btn-ok btn-big" style="flex:2;" onclick="saveNewProduct()"><i class="fas fa-save"></i> حفظ المنتج</button>
+            <button class="btn btn-light btn-big" style="flex:1;" onclick="closeNewProduct()">إلغاء</button>
+        </div>
+    </div>
+</div>
+
+<!-- نافذة قرار عند وجود مبيعات غير مرفوعة لنفس المنتج -->
+<div class="modal" id="pending-modal">
+    <div class="modal-box">
+        <h3 style="color:var(--warn)"><i class="fas fa-shield-halved"></i> انتبه: في مبيعات مش مرفوعة لهالمنتج</h3>
+        <p id="pending-modal-text" style="line-height:1.8;font-size:.95rem;"></p>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+            <button class="btn btn-info btn-big" onclick="resolvePending('wait')"><i class="fas fa-hourglass-half"></i> <span>استنى المزامنة (الأضمن) — بينحفظ لحاله لما تنرفع الفواتير</span></button>
+            <button class="btn btn-warn btn-big" onclick="resolvePending('compensate')"><i class="fas fa-scale-balanced"></i> <span id="pending-comp-label">احفظ هلق مع التعويض</span></button>
+            <button class="btn btn-light" onclick="resolvePending('cancel')">إلغاء</button>
+        </div>
+    </div>
+</div>
+
+<datalist id="categories-list"></datalist>
+<div id="toasts"></div>
+
+<script>
+// ================== الإعدادات ==================
+const firebaseConfig = {
+    apiKey: "AIzaSyCLBuU3lpqpNKiQvH5hDoQAYtdzePUsxp8",
+    authDomain: "stopandshop-157ff.firebaseapp.com",
+    projectId: "stopandshop-157ff",
+    storageBucket: "stopandshop-157ff.firebasestorage.app",
+    messagingSenderId: "622958508953",
+    appId: "1:622958508953:web:8f2b8f60f1d4e323353108"
+};
+if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+
+// 🔑 رمز الجردة صار محفوظ مشفّر بـ Firebase (secure/pins) — مش بالكود
+const PRODUCTS_CACHE_KEY = 'stopshop_cached_products_v1'; // نفس كاش الكاشير
+const SESSION_KEY = 'stopshop_inventory_session_v1';
+const SETTINGS_KEY = 'stopshop_inventory_settings_v1';
+
+let products = [];
+let barcodeIndex = new Map();
+let session = null;
+let current = null;          // المنتج المعروض حالياً
+let mode = 'type';
+let employee = localStorage.getItem('emp_name') || '';
+let exchangeRate = parseFloat(localStorage.getItem('sellingRate')) || 89000;
+
+// ================== أدوات ==================
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => '$' + (Number(v) || 0).toFixed(2);
+
+function normalizeCode(val) {
+    if (val === undefined || val === null) return '';
+    const a = '٠١٢٣٤٥٦٧٨٩', b = '۰۱۲۳۴۵۶۷۸۹';
+    let out = String(val).replace(/[\r\n\t]+/g, ' ').trim();
+    for (let i = 0; i < 10; i++) out = out.split(a[i]).join(String(i)).split(b[i]).join(String(i));
+    return out.trim();
+}
+const compact = v => normalizeCode(v).replace(/\s+/g, '').toLowerCase();
+const looksLikeBarcode = v => /^[0-9a-z\-_]+$/i.test(compact(v)) && /\d/.test(compact(v));
+
+function toast(msg, type = 'info', ms = 2800) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = msg;
+    document.getElementById('toasts').appendChild(el);
+    setTimeout(() => el.remove(), ms);
+}
+
+let audioCtx = null;
+function beep(ok = true) {
+    try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = ok ? 'sine' : 'square';
+        o.frequency.value = ok ? 1250 : 320;
+        g.gain.value = 0.12;
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + (ok ? 0.08 : 0.25));
+    } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate(ok ? 40 : [80, 60, 80]);
+}
+
+function getMin(p) {
+    const own = Number(p?.minStock);
+    if (Number.isFinite(own) && own >= 0 && p?.minStock !== '' && p?.minStock !== null && p?.minStock !== undefined) return own;
+    return Math.max(0, parseInt(document.getElementById('alert-threshold').value, 10) || 0);
+}
+function toDateText(v) {
+    if (!v) return '-';
+    let d = null;
+    if (typeof v.toDate === 'function') d = v.toDate();
+    else if (typeof v === 'number') d = new Date(v);
+    else if (v.seconds) d = new Date(v.seconds * 1000);
+    else d = new Date(v);
+    return isNaN(d) ? '-' : d.toLocaleDateString('ar-LB');
+}
+
+// ================== الدخول ==================
+let pinChecking = false;
+async function checkPin() {
+    if (pinChecking) return;
+    const pin = document.getElementById('pin-input').value.trim();
+    const emp = document.getElementById('emp-input').value.trim();
+    if (!emp) { toast('اكتب اسم الموظف', 'warning'); document.getElementById('emp-input').focus(); return; }
+    if (!pin) { toast('اكتب الرمز السري', 'warning'); return; }
+    pinChecking = true;
+    try {
+        // 🔐 أول شي حساب المتجر، بعدين الرمز (محفوظ مشفّر بـ Firebase مش بالكود)
+        if (!window.AuthGate) { alert('ملف auth-gate.js ناقص'); return; }
+        await AuthGate.require({ title: 'الجردة — Stop & Shop' });
+        if (!(await AuthGate.checkPin('inventory', pin, 'الجردة'))) { toast('الرمز السري غير صحيح', 'error'); beep(false); return; }
+    } finally {
+        pinChecking = false;
+    }
+    employee = emp;
+    localStorage.setItem('emp_name', emp);
+    sessionStorage.setItem('inv_unlocked', '1');
+    document.getElementById('pin-screen').style.display = 'none';
+    boot();
+}
+
+// ================== الإعدادات المحلية ==================
+function loadSettings() {
+    try {
+        const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        if (s.threshold !== undefined) document.getElementById('alert-threshold').value = s.threshold;
+        if (s.autoCommit !== undefined) document.getElementById('auto-commit').checked = s.autoCommit;
+        if (s.mode) { mode = s.mode; document.querySelector(`input[name=count-mode][value=${s.mode}]`).checked = true; }
+    } catch (e) {}
+}
+function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        threshold: document.getElementById('alert-threshold').value,
+        autoCommit: document.getElementById('auto-commit').checked,
+        mode
+    }));
+}
+function setMode(m) { mode = m; saveSettings(); focusScan(); }
+
+// ================== المنتجات ==================
+function rebuildIndex() {
+    barcodeIndex = new Map();
+    products.forEach(p => {
+        const c = compact(p.barcode);
+        if (c) {
+            barcodeIndex.set(c, p);
+            const loose = c.replace(/^0+/, '');
+            if (loose && !barcodeIndex.has(loose)) barcodeIndex.set(loose, p);
+        }
+    });
+    document.getElementById('products-count').textContent = products.length;
+    // الأقسام
+    const cats = [...new Set(products.map(p => String(p.category || '').trim()).filter(Boolean))].sort();
+    document.getElementById('categories-list').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+    ['alert-category', 'unc-category'].forEach(id => {
+        const sel = document.getElementById(id);
+        const prev = sel.value;
+        sel.innerHTML = '<option value="">كل الأقسام</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+        sel.value = prev;
+    });
+}
+
+function findByCode(raw) {
+    const c = compact(raw);
+    if (!c) return null;
+    return barcodeIndex.get(c) || barcodeIndex.get(c.replace(/^0+/, '')) || null;
+}
+
+function searchByName(q) {
+    const s = normalizeCode(q).toLowerCase();
+    if (s.length < 2) return [];
+    return products.filter(p => String(p.name || '').toLowerCase().includes(s) || compact(p.barcode).includes(s)).slice(0, 8);
+}
+
+// تحديث الجداول الثقيلة (15,000 منتج) بتأخير بسيط حتى لا تتجمّد الشاشة مع كل تغيير
+let refreshTimer = null;
+function scheduleRefreshAll() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refreshAll, 400);
+}
+
+function loadProducts() {
+    // ProductSync: نسخة محلية في IndexedDB + تحديث بالفرق فقط (لا 15,000 قراءة عند كل فتح)
+    ProductSync.start(db, {
+        onProducts: (list) => {
+            products = list;
+            rebuildIndex();
+            if (current) {
+                const fresh = barcodeIndex.size ? products.find(p => p.id === current.id) : null;
+                if (fresh) { current = fresh; renderCardStats(); }
+            }
+            scheduleRefreshAll();
+        },
+        onStatus: (s) => {
+            if (s === 'full-sync') toast('أول تشغيل على هذا الجهاز: جاري تنزيل كل المنتجات مرة واحدة...', 'info', 6000);
+            if (s === 'error') toast('تعذر تحديث المنتجات من السحابة، نعمل على النسخة المحفوظة', 'warning');
+        }
+    });
+
+    db.collection('settings').doc('exchange').get().then(d => {
+        if (d.exists) {
+            const r = parseFloat(d.data().sellingRate || d.data().rate);
+            if (r > 0) exchangeRate = r;
+        }
+    }).catch(() => {});
+}
+
+// ================== الجلسة ==================
+function newSessionObj() {
+    return { id: 'INV-' + new Date().toISOString().slice(0, 10) + '-' + Date.now().toString(36).toUpperCase(), startedAt: new Date().toISOString(), employee, items: {} };
+}
+// تخزين الجلسة: البيانات العامة (صغيرة) في localStorage، وأصناف الجرد (قد تصل 15,000) في IndexedDB
+// حتى لا تمتلئ ذاكرة localStorage التي يحتاجها الكاشير لحفظ الفواتير بلا نت.
+const INV_DB = 'stopshop_inventory';
+let invDbPromise = null;
+function invDb() {
+    if (invDbPromise) return invDbPromise;
+    invDbPromise = new Promise((res, rej) => {
+        const r = indexedDB.open(INV_DB, 1);
+        r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('items')) r.result.createObjectStore('items', { keyPath: 'productId' }); };
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+        setTimeout(() => rej(new Error('IndexedDB timeout')), 5000);
+    });
+    return invDbPromise;
+}
+async function invItemsOp(fn, mode = 'readwrite') {
+    const d = await invDb();
+    return new Promise((res, rej) => {
+        const tx = d.transaction('items', mode);
+        const out = fn(tx.objectStore('items'));
+        tx.oncomplete = () => res(out && out.result !== undefined ? out.result : undefined);
+        tx.onerror = () => rej(tx.error);
+    });
+}
+let sessionStorageWarned = false;
+function persistItems(ids) {
+    const list = ids.map(id => session.items[id]).filter(Boolean);
+    const removed = ids.filter(id => !session.items[id]);
+    invItemsOp(s => { list.forEach(i => s.put({ ...i, sessionId: session.id })); removed.forEach(id => s.delete(id)); })
+        .catch(e => {
+            console.warn('تعذر حفظ صنف الجرد محلياً', e);
+            if (!sessionStorageWarned) { sessionStorageWarned = true; toast('⚠️ تعذر حفظ الجرد على الجهاز — خلّي "اعتماد فوري" مفعّل', 'warning', 5000); }
+        });
+}
+
+async function loadSession() {
+    let meta = null;
+    try { meta = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) {}
+    // ترحيل من النسخة القديمة التي كانت تحفظ كل الأصناف في localStorage
+    const legacyItems = meta && meta.items ? meta.items : null;
+    if (!meta || !meta.id) meta = newSessionObj();
+    session = { ...meta, items: {} };
+    delete session.itemsInLocalStorage;
+    if (legacyItems) {
+        session.items = legacyItems;
+        persistItems(Object.keys(legacyItems));
+    } else {
+        try {
+            const all = await invItemsOp(s => s.getAll(), 'readonly');
+            (all || []).filter(i => i.sessionId === session.id).forEach(i => { session.items[i.productId] = i; });
+        } catch (e) { console.warn('تعذر تحميل جلسة الجرد', e); }
+    }
+    saveSession();
+}
+
+// id(s): الأصناف التي تغيّرت — تُحفظ وحدها بدل إعادة كتابة كل الجلسة
+function saveSession(ids) {
+    const { items, ...meta } = session;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(meta)); } catch (e) {}
+    if (ids) persistItems(Array.isArray(ids) ? ids : [ids]);
+    const pending = Object.values(session.items).filter(i => !i.committed).length;
+    const badge = document.getElementById('pending-count');
+    badge.textContent = pending;
+    badge.style.display = pending ? 'inline' : 'none';
+}
+
+async function startNewSession() {
+    const pending = Object.values(session.items).filter(i => !i.committed).length;
+    const msg = pending
+        ? `في ${pending} صنف ما انعتمد بعد بالسحابة وسيضيع. متأكد بدك تبلّش جلسة جديدة؟`
+        : 'إنهاء الجلسة الحالية وبدء جلسة جرد جديدة؟ (السجل المعتمد محفوظ بالسحابة)';
+    if (!confirm(msg)) return;
+    await flushCountLogs(true);
+    session = newSessionObj();
+    session.items = {};
+    invItemsOp(s => s.clear()).catch(() => {});
+    saveSession();
+    clearCurrent();
+    refreshAll();
+    toast('بدأت جلسة جرد جديدة', 'success');
+}
+
+// ================== توفير الكتابات (الخطة المجانية: 20,000 كتابة باليوم) ==================
+function todayKey() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+function countWrites(n = 1) {
+    const k = 'stopshop_inv_writes_' + todayKey();
+    const v = (parseInt(localStorage.getItem(k), 10) || 0) + n;
+    try { localStorage.setItem(k, String(v)); } catch (e) {}
+    renderWritesPill();
+}
+function renderWritesPill() {
+    const el = document.getElementById('writes-count');
+    if (!el) return;
+    const v = parseInt(localStorage.getItem('stopshop_inv_writes_' + todayKey()), 10) || 0;
+    el.textContent = v.toLocaleString();
+    el.parentElement.style.background = v > 15000 ? 'rgba(220,38,38,.6)' : v > 10000 ? 'rgba(234,88,12,.5)' : '';
+    el.parentElement.title = `كتابات الجردة من هذا الجهاز اليوم: ${v} — الحد المجاني لكل المتجر 20,000 باليوم (مع الكاشير)`;
+}
+
+// سجل الجرد يُرفع كل 100 صنف بمستند واحد (بدل مستند لكل صنف)
+const LOG_CHUNK = 100;
+let flushingLogs = false;
+async function flushCountLogs(force = false) {
+    if (flushingLogs || !navigator.onLine || !session) return;
+    const unlogged = Object.values(session.items).filter(i => i.committed && !i.logged);
+    if (!unlogged.length || (!force && unlogged.length < LOG_CHUNK)) return;
+    flushingLogs = true;
+    try {
+        for (let k = 0; k < unlogged.length; k += LOG_CHUNK) {
+            const part = unlogged.slice(k, k + LOG_CHUNK);
+            if (!force && part.length < LOG_CHUNK) break;
+            session.logSeq = (session.logSeq || 0) + 1;
+            await db.collection('inventory_counts').doc(`${session.id}_${String(session.logSeq).padStart(4, '0')}`).set({
+                sessionId: session.id, part: session.logSeq, employee,
+                time: firebase.firestore.FieldValue.serverTimestamp(),
+                items: part.map(i => ({
+                    productId: i.productId, barcode: i.barcode || '', name: i.name || '', category: i.category || '',
+                    systemStock: i.systemStock, counted: i.counted, diff: i.counted - i.systemStock,
+                    cost: i.cost || 0, compensation: i.compensation || 0, matched: !!i.matched,
+                    countedAt: i.countedAt, by: i.employee || employee
+                }))
+            });
+            countWrites(1);
+            part.forEach(i => { i.logged = true; });
+            saveSession(part.map(i => i.productId));
+        }
+    } catch (e) {
+        console.warn('تعذر رفع سجل الجرد', e);
+    } finally { flushingLogs = false; }
+}
+setInterval(() => flushCountLogs(false), 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden' || !session) return;
+    const n = Object.values(session.items).filter(i => i.committed && !i.logged).length;
+    if (n >= 20) flushCountLogs(true); // لا نرفع مستنداً لكل صنفين عند تبديل التطبيقات
+});
+
+// ================== المسح ==================
+const scanInput = document.getElementById('scan-input');
+function focusScan() {
+    if (document.querySelector('.modal.on')) return;
+    setTimeout(() => scanInput.focus(), 30);
+}
+
+scanInput.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const val = normalizeCode(scanInput.value);
+    scanInput.value = '';
+    hideSuggestions();
+    if (val) handleCode(val);
+});
+
+let suggestTimer = null;
+scanInput.addEventListener('input', () => {
+    clearTimeout(suggestTimer);
+    const val = scanInput.value;
+    suggestTimer = setTimeout(() => {
+        if (!val || looksLikeBarcode(val)) { hideSuggestions(); return; }
+        const list = searchByName(val);
+        const box = document.getElementById('suggestions');
+        if (!list.length) { hideSuggestions(); return; }
+        box.innerHTML = list.map(p => `<div onclick="pickProduct('${esc(p.id)}')"><span><b>${esc(p.name)}</b> <small style="color:var(--muted)">${esc(p.barcode || 'بلا باركود')}</small></span><span>مخزون: ${Number(p.stock) || 0}</span></div>`).join('');
+        box.classList.add('on');
+    }, 200);
+});
+function hideSuggestions() { document.getElementById('suggestions').classList.remove('on'); }
+function pickProduct(id) {
+    const p = products.find(x => x.id === id);
+    scanInput.value = '';
+    hideSuggestions();
+    if (p) showProduct(p, false);
+}
+
+function handleCode(code) {
+    const p = findByCode(code);
+    if (!p) {
+        if (!looksLikeBarcode(code)) {
+            const list = searchByName(code);
+            if (list.length === 1) { showProduct(list[0], false); return; }
+            if (list.length > 1) { scanInput.value = code; scanInput.dispatchEvent(new Event('input')); return; }
+        }
+        beep(false);
+        openNewProduct(looksLikeBarcode(code) ? code : '', looksLikeBarcode(code) ? '' : code);
+        return;
+    }
+    beep(true);
+    // وضع "كل مسحة = قطعة": نفس المنتج يزيد 1 ويُحفظ مباشرة في الجلسة
+    if (mode === 'each') {
+        const item = session.items[p.id];
+        const base = (current && current.id === p.id) ? (parseInt(document.getElementById('qty-input').value, 10) || 0)
+                   : (item && !item.committed ? item.counted : 0);
+        showProduct(p, true, base + 1);
+        recordCount(base + 1, false);
+        return;
+    }
+    showProduct(p, true);
+}
+
+function showProduct(p, fromScan, presetQty) {
+    current = p;
+    const card = document.getElementById('product-card');
+    card.classList.remove('on'); void card.offsetWidth; card.classList.add('on');
+    renderCardStats();
+    const item = session.items[p.id];
+    const qty = presetQty !== undefined ? presetQty : (item ? item.counted : '');
+    const qtyInput = document.getElementById('qty-input');
+    qtyInput.value = qty;
+    updateDiff();
+    document.getElementById('edit-price').value = Number(p.price) || '';
+    document.getElementById('edit-cost').value = Number(p.cost) || '';
+    document.getElementById('edit-category').value = p.category || '';
+    document.getElementById('edit-min').value = (p.minStock ?? '') === '' ? '' : p.minStock;
+    renderCardPending();
+    if (mode === 'type') { setTimeout(() => { qtyInput.focus(); qtyInput.select(); }, 40); }
+    else focusScan();
+}
+
+function renderCardStats() {
+    if (!current) return;
+    const p = current;
+    document.getElementById('pc-name').textContent = p.name || '(بلا اسم)';
+    document.getElementById('pc-sub').textContent = `${p.barcode || 'بلا باركود'} · ${p.category || 'بلا قسم'}${p.unitType === 'box' ? ' · صندوق (' + (p.piecesPerBox || 0) + ' قطعة)' : ''}`;
+    document.getElementById('pc-system').textContent = Number(p.stock) || 0;
+    document.getElementById('pc-price').textContent = money(p.price);
+    document.getElementById('pc-cost').textContent = money(p.cost);
+    document.getElementById('pc-last').textContent = p.lastCountedAt ? `${toDateText(p.lastCountedAt)}${p.lastCountedBy ? ' · ' + p.lastCountedBy : ''}` : 'أبداً';
+    updateDiff();
+}
+
+function updateDiff() {
+    if (!current) return;
+    const raw = document.getElementById('qty-input').value;
+    const el = document.getElementById('pc-diff');
+    if (raw === '') { el.className = 'diff-badge diff-zero'; el.textContent = 'اكتب الكمية'; return; }
+    const diff = (parseInt(raw, 10) || 0) - (Number(current.stock) || 0);
+    el.className = 'diff-badge ' + (diff === 0 ? 'diff-zero' : diff > 0 ? 'diff-plus' : 'diff-minus');
+    el.textContent = diff === 0 ? '✓ مطابق' : `الفرق: ${diff > 0 ? '+' : ''}${diff}`;
+}
+
+const qtyInputEl = document.getElementById('qty-input');
+qtyInputEl.addEventListener('input', updateDiff);
+qtyInputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); confirmCount(); }
+    if (e.key === 'Escape') { e.preventDefault(); clearCurrent(); }
+});
+
+function bumpQty(d) {
+    const v = Math.max(0, (parseInt(qtyInputEl.value, 10) || 0) + d);
+    qtyInputEl.value = v;
+    updateDiff();
+}
+
+function clearCurrent() {
+    current = null;
+    document.getElementById('product-card').classList.remove('on');
+    focusScan();
+}
+
+function confirmCount() {
+    if (!current) return;
+    const raw = qtyInputEl.value;
+    if (raw === '' || isNaN(parseInt(raw, 10)) || parseInt(raw, 10) < 0) { toast('اكتب كمية صحيحة (صفر أو أكثر)', 'warning'); qtyInputEl.focus(); return; }
+    const n = parseInt(raw, 10);
+    // 🛡️ باركود انمسح بخانة الكمية بالغلط (متل 5281028433024)
+    if (String(raw).trim().length >= 7 || n > 99999) {
+        toast('⚠️ هيدا شكلو باركود مش كمية! انمسح بخانة الكمية بالغلط', 'error', 4000);
+        beep(false);
+        qtyInputEl.value = '';
+        qtyInputEl.focus();
+        return;
+    }
+    if (n > 2000 && !confirm(`الكمية ${n} كبيرة كتير لـ "${current.name}". متأكد؟`)) { qtyInputEl.select(); return; }
+    recordCount(n, true);
+}
+
+// يسجل العدّ في الجلسة، ويعتمده بالسحابة إذا كان الاعتماد الفوري مفعّلاً
+function recordCount(counted, finish) {
+    const p = current;
+    session.items[p.id] = {
+        productId: p.id, barcode: p.barcode || '', name: p.name || '', category: p.category || '',
+        systemStock: Number(p.stock) || 0, counted,
+        cost: Number(p.cost) || 0, price: Number(p.price) || 0,
+        committed: false, countedAt: new Date().toISOString(), employee
+    };
+    saveSession(p.id);
+    refreshAll();
+    const auto = document.getElementById('auto-commit').checked;
+    if (finish) {
+        if (auto) commitItem(p.id).then(ok => ok && toast(`✓ ${p.name}: ${counted}`, 'success', 1600));
+        else toast(`تم تسجيل ${p.name}: ${counted} (بانتظار الاعتماد)`, 'info', 1600);
+        clearCurrent();
+    } else if (auto) {
+        scheduleEachCommit(p.id);
+    }
+}
+
+// في وضع "كل مسحة = قطعة" نعتمد بعد توقف المسح 4 ثواني لتقليل الكتابات على Firebase
+const eachTimers = {};
+function scheduleEachCommit(id) {
+    clearTimeout(eachTimers[id]);
+    eachTimers[id] = setTimeout(() => commitItem(id), 4000);
+}
+
+// ================== الاعتماد بالسحابة ==================
+async function commitItem(id, opts = {}) {
+    const item = session.items[id];
+    if (!item || item.committed) return true;
+    const markWhy = (why) => { item.error = why; saveSession(id); refreshAll(); };
+    if (!navigator.onLine) { markWhy('ما في إنترنت — محفوظ عالجهاز'); toast('لا يوجد إنترنت، الجرد محفوظ على الجهاز وسيُعتمد لاحقاً', 'warning'); return false; }
+
+    // 🛡️ فحص المبيعات غير المرفوعة لنفس المنتج
+    let compensation = 0;
+    const pendingQty = getPendingQty(item);
+    if (pendingQty > 0) {
+        const choice = await askPendingDecision(item, pendingQty);
+        if (choice === 'compensate') {
+            compensation = pendingQty;
+        } else {
+            if (choice === 'wait') {
+                item.waitingSync = true;
+                item.error = 'بانتظار رفع فواتير الكاشير';
+                saveSession(id); refreshAll();
+                toast(`⏳ ${item.name}: محفوظ، وبينعتمد لحاله لما تنرفع فواتير الكاشير`, 'info', 3500);
+            } else {
+                markWhy('انلغى (في فواتير كاشير مش مرفوعة لهالصنف)');
+            }
+            return false;
+        }
+    }
+    const staleDevices = getDeviceStates().filter(d => d.stale);
+    if (staleDevices.length && !staleWarnedOnce) {
+        staleWarnedOnce = true;
+        if (!confirm(`في جهاز كاشير (${staleDevices.map(d => d.label).join('، ')}) مش متصل من فترة، وممكن يكون عم يبيع بلا نت.\nإذا باع من المنتجات اللي عم تجردها، رح تنخصم مرة تانية لما يرجع النت.\n\nبدك تكمّل الجرد؟`)) {
+            staleWarnedOnce = false;
+            markWhy('انلغى (جهاز كاشير مش متصل)');
+            return false;
+        }
+    }
+    const finalStock = item.counted + compensation;
+
+    // ✓ مطابق للنظام: لا داعي لأي كتابة على Firebase (توفير كبير بالخطة المجانية)
+    const localNow = products.find(p => p.id === id);
+    if (!compensation && localNow && (Number(localNow.stock) || 0) === item.counted && ProductSync.status === 'live') {
+        item.systemStock = item.counted;
+        item.matched = true;
+        item.committed = true;
+        item.committedAt = new Date().toISOString();
+        delete item.error;
+        delete item.waitingSync;
+        saveSession(id);
+        refreshAll();
+        flushCountLogs(false);
+        return true;
+    }
+
+    const ref = db.collection('products').doc(id);
+    try {
+        let before = item.systemStock;
+        await db.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            if (!snap.exists) throw new Error('المنتج غير موجود بالسحابة');
+            const data = snap.data() || {};
+            before = Number(data.stock) || 0;
+            tx.update(ref, {
+                stock: finalStock,
+                isOutOfStock: finalStock <= 0,
+                lastCountedAt: firebase.firestore.FieldValue.serverTimestamp(),
+                lastCountedBy: employee,
+                ...ProductSync.stamp()
+            });
+            // سجل الجرد لم يعد يُكتب لكل صنف هنا؛ يُجمع ويُرفع كل 100 صنف (flushCountLogs)
+        });
+        countWrites(1);
+        // نعتمد قيمة النظام لحظة الاعتماد (قد تتغير بسبب بيع أثناء الجرد)
+        // نعرض الفرق مقارنة بالمخزون الحقيقي (بعد طرح المبيعات المعلّقة التي سبقت العدّ)
+        item.systemStock = before - compensation;
+        item.compensation = compensation;
+        const localProd = products.find(p => p.id === id);
+        if (localProd) {
+            localProd.stock = finalStock;
+            localProd.isOutOfStock = finalStock <= 0;
+            localProd.lastCountedAt = Date.now();
+            localProd.lastCountedBy = employee;
+            ProductSync.putLocal(localProd);
+        }
+        item.committed = true;
+        item.committedAt = new Date().toISOString();
+        delete item.error;
+        delete item.waitingSync;
+        saveSession(id);
+        refreshAll();
+        flushCountLogs(false);
+        return true;
+    } catch (err) {
+        console.error('commit failed', err);
+        item.error = /429|quota|exhausted/i.test(err.message || '') ? 'تجاوز حصة Firebase' : (err.message || 'خطأ');
+        saveSession(id);
+        refreshAll();
+        toast(`تعذر اعتماد ${item.name}: ${item.error}`, 'error');
+        return false;
+    }
+}
+
+async function retryCommit(id) {
+    const item = session.items[id];
+    if (!item) return;
+    delete item.waitingSync;
+    staleWarnedOnce = false;
+    const ok = await commitItem(id);
+    if (ok) toast(`✓ ${item.name}: ${item.counted} — انعتمد والكاشير رح يشوفو`, 'success');
+}
+
+async function commitAllPending() {
+    const pending = Object.values(session.items).filter(i => !i.committed);
+    if (!pending.length) { toast('لا يوجد شيء معلّق', 'info'); return; }
+    let ok = 0;
+    for (const i of pending) { if (await commitItem(i.productId)) ok++; }
+    toast(`تم اعتماد ${ok} من ${pending.length}`, ok === pending.length ? 'success' : 'warning');
+}
+
+window.addEventListener('online', () => { updateNet(); const n = Object.values(session?.items || {}).filter(i => !i.committed).length; if (n && document.getElementById('auto-commit').checked) commitAllPending(); });
+window.addEventListener('offline', updateNet);
+function updateNet() {
+    const on = navigator.onLine;
+    document.getElementById('net-pill').classList.toggle('offline', !on);
+    document.getElementById('net-text').textContent = on ? 'متصل' : 'بلا نت';
+}
+
+// ================== 🛡️ حماية من الخصم المزدوج ==================
+// إذا بيع منتج على الكاشير وفاتورته لم تُرفع بعد، ثم جُرد المنتج، فعند رفع الفاتورة لاحقاً
+// ستُخصم الكمية مرة ثانية من العدد الصحيح. نكشف ذلك من:
+//   1) طابور الكاشير على نفس الجهاز (localStorage) — دقيق ويعمل بلا نت
+//   2) حالة باقي أجهزة الكاشير المنشورة في pos_status
+const OFFLINE_QUEUE_KEY = 'stopshop_offline_queue_v1';
+const LOCAL_DEVICE_ID = localStorage.getItem('stopshop_pos_device_id_v1') || '';
+const STALE_MS = 7 * 60 * 1000;      // جهاز لم يرسل نبضة منذ 7 دقائق = ربما يبيع بلا نت
+let posStatuses = [];
+let staleWarnedOnce = false;
+
+function getLocalPending() {
+    const items = {};
+    let count = 0;
+    try {
+        const q = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+        count = q.length;
+        q.forEach(rec => (rec.invoicePayload?.items || []).forEach(it => {
+            if (it.isManual) return;
+            const key = String(it.productId || it.barcode || '').trim();
+            if (!key) return;
+            if (!items[key]) items[key] = { qty: 0, barcode: String(it.barcode || ''), name: it.name || '' };
+            items[key].qty += Number(it.qty) || 1;
+        }));
+    } catch (e) {}
+    return { count, items };
+}
+
+function getDeviceStates() {
+    const now = Date.now();
+    const list = [];
+    const local = getLocalPending();
+    if (LOCAL_DEVICE_ID || local.count) {
+        list.push({ id: LOCAL_DEVICE_ID || 'local', label: 'كاشير هذا الجهاز', pendingCount: local.count, pendingItems: local.items, stale: false, isLocal: true });
+    }
+    posStatuses.forEach(s => {
+        if (s.deviceId === LOCAL_DEVICE_ID) return; // نعتمد الطابور المحلي لهذا الجهاز
+        const age = now - (Number(s.lastSeenMs) || 0);
+        if (s.closed && !s.pendingCount) return;
+        list.push({
+            id: s.deviceId, label: `كاشير ${s.employee || ''}`.trim(),
+            pendingCount: Number(s.pendingCount) || 0, pendingItems: s.pendingItems || {},
+            stale: age > STALE_MS, ageMin: Math.round(age / 60000)
+        });
+    });
+    return list;
+}
+
+function getPendingQty(product) {
+    if (!product) return 0;
+    const keys = new Set([String(product.id || ''), String(product.productId || ''), compact(product.barcode)].filter(Boolean));
+    let qty = 0;
+    getDeviceStates().forEach(d => {
+        Object.entries(d.pendingItems || {}).forEach(([k, v]) => {
+            if (keys.has(String(k)) || (v.barcode && keys.has(compact(v.barcode)))) qty += Number(v.qty) || 0;
+        });
+    });
+    return qty;
+}
+
+function renderPosBanner() {
+    const el = document.getElementById('pos-banner');
+    if (!el) return;
+    const devices = getDeviceStates();
+    const pending = devices.filter(d => d.pendingCount > 0);
+    const stale = devices.filter(d => d.stale && !d.pendingCount);
+    if (!pending.length && !stale.length) {
+        el.className = 'pos-banner ok';
+        el.innerHTML = `<i class="fas fa-shield-halved"></i> كل فواتير الكاشير مرفوعة — آمن تجرد هلق`;
+        return;
+    }
+    el.className = 'pos-banner warn';
+    el.innerHTML = `<i class="fas fa-triangle-exclamation"></i> انتبه قبل الجرد:` +
+        pending.map(d => `<small>• ${esc(d.label)}: عنده <b>${d.pendingCount}</b> فاتورة مش مرفوعة — المنتجات اللي فيها رح توقفك قبل الحفظ</small>`).join('') +
+        stale.map(d => `<small>• ${esc(d.label)}: مش متصل من ${d.ageMin} دقيقة — ممكن يكون عم يبيع بلا نت، شيّك عليه</small>`).join('');
+}
+
+function renderCardPending() {
+    const el = document.getElementById('pc-pending-warn');
+    if (!el || !current) return;
+    const q = getPendingQty(current);
+    if (q > 0) {
+        el.style.display = 'block';
+        el.innerHTML = `<i class="fas fa-shield-halved"></i> منه <b>${q}</b> قطعة مبيوعة بفواتير كاشير مش مرفوعة بعد`;
+    } else el.style.display = 'none';
+}
+
+function onPendingChanged() {
+    renderPosBanner();
+    renderCardPending();
+    // المنتجات اللي كانت بانتظار المزامنة: إذا انرفعت فواتيرها، نعتمدها تلقائياً
+    if (!session) return;
+    Object.values(session.items).forEach(i => {
+        if (i.waitingSync && !i.committed && getPendingQty(i) === 0 && navigator.onLine) {
+            i.waitingSync = false;
+            commitItem(i.productId, { silent: true }).then(ok => ok && toast(`✓ انرفعت فواتير الكاشير وانعتمد جرد ${i.name}`, 'success'));
+        }
+    });
+}
+
+function startPosStatusWatch() {
+    renderPosBanner();
+    db.collection('pos_status')
+        .where('lastSeenMs', '>', Date.now() - 12 * 60 * 60 * 1000)
+        .onSnapshot(snap => {
+            posStatuses = snap.docs.map(d => ({ deviceId: d.id, ...d.data() }));
+            onPendingChanged();
+        }, err => console.warn('pos_status', err));
+    // طابور الكاشير على نفس الجهاز يتغير من تبويب آخر
+    window.addEventListener('storage', e => { if (e.key === OFFLINE_QUEUE_KEY) onPendingChanged(); });
+    setInterval(onPendingChanged, 30000); // لتحديث "مش متصل من X دقيقة"
+}
+
+let pendingResolver = null;
+function askPendingDecision(item, qty) {
+    document.getElementById('pending-modal-text').innerHTML =
+        `<b>${esc(item.name)}</b>: في منه <b>${qty}</b> قطعة انباعت عالكاشير وفواتيرها <b>لسا مش مرفوعة</b>.<br>` +
+        `إذا حفظت الجرد هلق (${item.counted})، لما تنرفع الفواتير رح ينخصموا <b>مرة تانية</b> ويصير المخزون ${Math.max(0, item.counted - qty)} بدل ${item.counted}.`;
+    document.getElementById('pending-comp-label').textContent =
+        `احفظ هلق مع التعويض: بحط ${item.counted + qty} وبعد رفع الفواتير بيصير ${item.counted}`;
+    document.getElementById('pending-modal').classList.add('on');
+    return new Promise(res => { pendingResolver = res; });
+}
+function resolvePending(choice) {
+    document.getElementById('pending-modal').classList.remove('on');
+    if (pendingResolver) { pendingResolver(choice); pendingResolver = null; }
+    focusScan();
+}
+
+// ================== تعديل منتج ==================
+async function saveProductEdits() {
+    if (!current) return;
+    if (!navigator.onLine) { toast('يلزم إنترنت لحفظ التعديلات', 'warning'); return; }
+    const price = parseFloat(document.getElementById('edit-price').value);
+    const cost = parseFloat(document.getElementById('edit-cost').value);
+    const category = document.getElementById('edit-category').value.trim();
+    const minRaw = document.getElementById('edit-min').value;
+    const upd = { ...ProductSync.stamp() };
+    if (Number.isFinite(price) && price >= 0) { upd.price = price; upd.priceLBP = Math.round(price * exchangeRate / 500) * 500; }
+    if (Number.isFinite(cost) && cost >= 0) upd.cost = cost;
+    upd.category = category;
+    upd.minStock = minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0);
+    try {
+        await db.collection('products').doc(current.id).update(upd);
+        countWrites(1);
+        Object.assign(current, upd, { syncAt: Date.now() });
+        ProductSync.putLocal(current);
+        renderCardStats();
+        toast('تم حفظ تعديلات المنتج', 'success');
+    } catch (e) { toast('تعذر الحفظ: ' + e.message, 'error'); }
+}
+
+// ================== منتج جديد ==================
+function openNewProduct(barcode, name) {
+    if (!products.length) { toast('⏳ المنتجات لسا عم تتحمّل، امسح مرة تانية بعد ثانية', 'warning'); return; }
+    document.getElementById('np-barcode').value = barcode || '';
+    document.getElementById('np-name').value = name || '';
+    document.getElementById('np-price').value = '';
+    document.getElementById('np-cost').value = '';
+    document.getElementById('np-stock').value = mode === 'each' ? 1 : 0;
+    document.getElementById('np-min').value = '';
+    document.getElementById('new-product-modal').classList.add('on');
+    setTimeout(() => document.getElementById(name ? 'np-price' : 'np-name').focus(), 60);
+    toast('باركود غير مسجّل — أضفه كمنتج جديد', 'warning');
+}
+function closeNewProduct() { document.getElementById('new-product-modal').classList.remove('on'); focusScan(); }
+
+document.getElementById('new-product-modal').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveNewProduct(); }
+    if (e.key === 'Escape') closeNewProduct();
+});
+
+let savingNew = false;
+async function saveNewProduct() {
+    if (savingNew) return;
+    const barcode = normalizeCode(document.getElementById('np-barcode').value).replace(/\s+/g, '');
+    const name = document.getElementById('np-name').value.trim();
+    const rawPrice = parseFloat(document.getElementById('np-price').value);
+    const currency = document.getElementById('np-currency').value;
+    const cost = Math.max(0, parseFloat(document.getElementById('np-cost').value) || 0);
+    const stock = Math.max(0, parseInt(document.getElementById('np-stock').value, 10) || 0);
+    const category = document.getElementById('np-category').value.trim();
+    const minRaw = document.getElementById('np-min').value;
+    if (!name) { toast('اكتب اسم المنتج', 'warning'); document.getElementById('np-name').focus(); return; }
+    if (!Number.isFinite(rawPrice) || rawPrice <= 0) { toast('اكتب سعر بيع صحيح', 'warning'); document.getElementById('np-price').focus(); return; }
+    if (!navigator.onLine) { toast('يلزم إنترنت لإضافة منتج جديد', 'warning'); return; }
+    if (barcode && findByCode(barcode)) { toast('هذا الباركود مسجّل لمنتج آخر', 'error'); return; }
+
+    const price = currency === 'lbp' ? rawPrice / exchangeRate : rawPrice;
+    const docId = barcode || `product_${Date.now()}`;   // نفس طريقة لوحة الإدارة: المعرّف = الباركود
+    savingNew = true;
+    try {
+        const ref = db.collection('products').doc(docId);
+        const exists = await ref.get();
+        if (exists.exists) { toast('يوجد منتج بنفس الباركود في السحابة', 'error'); return; }
+        const data = {
+            id: docId, name, barcode, price: Math.round(price * 100) / 100,
+            priceLBP: Math.round(price * exchangeRate / 500) * 500,
+            cost, category, stock, isOutOfStock: stock <= 0, unitType: 'piece',
+            linkedPieceId: '', piecesPerBox: 0, soldCount: 0,
+            image: '', oldPrice: null,
+            minStock: minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0),
+            createdAt: Date.now(), createdBy: employee,
+            lastCountedAt: firebase.firestore.FieldValue.serverTimestamp(), lastCountedBy: employee,
+            ...ProductSync.stamp()
+        };
+        await ref.set(data);
+        countWrites(1);
+        const local = { ...data, lastCountedAt: Date.now(), syncAt: Date.now() };
+        products.push(local);
+        ProductSync.putLocal(local);
+        rebuildIndex();
+        session.items[docId] = {
+            productId: docId, barcode, name, category, systemStock: stock, counted: stock,
+            cost, price: data.price, committed: true, isNew: true,
+            countedAt: new Date().toISOString(), committedAt: new Date().toISOString(), employee
+        };
+        saveSession(docId);
+        refreshAll();
+        beep(true);
+        toast(`✨ تمت إضافة "${name}" بكمية ${stock}`, 'success');
+        document.getElementById('new-product-modal').classList.remove('on');
+        clearCurrent();
+    } catch (e) {
+        toast('تعذر حفظ المنتج: ' + e.message, 'error');
+    } finally { savingNew = false; }
+}
+
+// ================== العرض ==================
+function refreshAll() {
+    renderRecent();
+    renderProgress();
+    renderSession();
+    renderAlerts();
+    renderUncounted();
+}
+
+function statusCell(i) {
+    if (i.committed && i.matched) return `<span class="status-ok" title="مطابق للنظام — ما احتاج كتابة على السحابة">مطابق ✓</span>`;
+    if (i.committed) return `<span class="status-ok">${i.isNew ? 'جديد ✓' : 'معتمد ✓'}${i.compensation ? ` <small title="تعويض مبيعات غير مرفوعة">(+${i.compensation})</small>` : ''}</span>`;
+    if (i.waitingSync) return `<span class="status-pending">⏳ بانتظار الكاشير</span>`;
+    // معلّق = الكمية بعدها مش بالسحابة، والكاشير لسا شايف الرقم القديم: منبيّن السبب وزر إعادة المحاولة
+    const reason = i.error ? `<br><small style="font-weight:600;">${esc(i.error)}</small>` : '';
+    return `<span class="status-pending">${i.error ? '⚠️ ما انعتمد' : 'معلّق'}${reason}</span>
+        <button type="button" onclick="retryCommit(${esc(JSON.stringify(i.productId))})" style="margin-top:3px;border:none;background:#f97316;color:#fff;border-radius:8px;padding:3px 9px;cursor:pointer;font-family:inherit;font-weight:800;font-size:.75rem;">اعتمد هلق</button>`;
+}
+function diffCell(d) {
+    const color = d === 0 ? 'var(--ok)' : d > 0 ? 'var(--info)' : 'var(--bad)';
+    return `<b style="color:${color}">${d > 0 ? '+' : ''}${d}</b>`;
+}
+function sessionItems() {
+    return Object.values(session.items).sort((a, b) => (b.countedAt || '').localeCompare(a.countedAt || ''));
+}
+
+function renderRecent() {
+    const rows = sessionItems().slice(0, 15);
+    document.getElementById('recent-body').innerHTML = rows.length ? rows.map(i => `
+        <tr onclick="pickProduct('${esc(i.productId)}')" style="cursor:pointer">
+            <td><b>${esc(i.name)}</b></td><td class="num">${i.systemStock}</td><td class="num">${i.counted}</td>
+            <td class="num">${diffCell(i.counted - i.systemStock)}</td><td class="num">${statusCell(i)}</td>
+            <td class="num">${liveStockCell(i)}</td>
+        </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">ابدأ بمسح أول منتج...</td></tr>`;
+}
+
+// الكمية الحالية (مباشرة من المزامنة — بتنقص لحالها مع كل بيعة عالكاشير)
+// بيعة جديدة عالكاشير بتاب تاني → منحدّث العرض
+window.addEventListener('storage', e => {
+    if ((e.key === OFFLINE_QUEUE_KEY || e.key === 'stopshop_stock_moves_v1') && typeof scheduleRefreshAll === 'function') scheduleRefreshAll();
+});
+// مبيعات الكاشير على هالجهاز اللي لسا ما انرفعت (بلا نت / Firebase مسكّر): منخصمها من العرض بس
+function pendingCashierDelta(productId) {
+    let d = 0;
+    try {
+        JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]')
+            .concat(JSON.parse(localStorage.getItem('stopshop_stock_moves_v1') || '[]')).forEach(r => {
+            if (r && r.localDeltas && r.localDeltas[productId]) d += Number(r.localDeltas[productId]) || 0;
+        });
+    } catch (e) {}
+    return d;
+}
+function liveStockCell(i) {
+    const p = products.find(x => x.id === i.productId);
+    if (!p) return '-';
+    const now = Math.max(0, (Number(p.stock) || 0) + pendingCashierDelta(String(p.id)));
+    const min = getMin(p);
+    if (now <= 0) return `<b style="color:#fff;background:var(--bad);border-radius:8px;padding:2px 8px;">نفذ</b>`;
+    if (now <= min) return `<b style="color:var(--warn)">${now} ⚠️</b>`;
+    return `<b>${now}</b>`;
+}
+
+function renderProgress() {
+    const total = products.length;
+    const done = Object.keys(session.items).length;
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    document.getElementById('progress-fill').style.width = pct + '%';
+    document.getElementById('progress-label').textContent = `تم جرد ${done} من ${total} صنف`;
+    document.getElementById('progress-pct').textContent = pct + '%';
+}
+
+function renderSession() {
+    const onlyDiff = document.getElementById('only-diff').checked;
+    const all = sessionItems();
+    let minus = 0, plus = 0, value = 0, pending = 0;
+    all.forEach(i => {
+        const d = i.counted - i.systemStock;
+        if (d < 0) minus++; if (d > 0) plus++;
+        value += d * (i.cost || 0);
+        if (!i.committed) pending++;
+    });
+    document.getElementById('s-items').textContent = all.length;
+    document.getElementById('s-pending').textContent = pending;
+    document.getElementById('s-minus').textContent = minus;
+    document.getElementById('s-plus').textContent = plus;
+    const sv = document.getElementById('s-value');
+    sv.textContent = (value < 0 ? '-' : '') + money(Math.abs(value));
+    sv.style.color = value < 0 ? 'var(--bad)' : value > 0 ? 'var(--info)' : 'var(--ok)';
+
+    const rows = onlyDiff ? all.filter(i => i.counted !== i.systemStock) : all;
+    document.getElementById('session-body').innerHTML = rows.length ? rows.map(i => {
+        const d = i.counted - i.systemStock;
+        return `<tr>
+            <td><b>${esc(i.name)}</b><br><small style="color:var(--muted)">${esc(i.category || '')}</small></td>
+            <td>${esc(i.barcode || '-')}</td>
+            <td class="num">${i.systemStock}</td><td class="num"><b>${i.counted}</b></td>
+            <td class="num">${diffCell(d)}</td><td class="num">${money(d * (i.cost || 0))}</td>
+            <td class="num">${statusCell(i)}</td>
+            <td class="num no-print">${i.committed ? '' : `<button class="btn btn-ok" style="padding:4px 10px;font-size:.78rem" onclick="commitItem('${esc(i.productId)}')">اعتماد</button> <button class="link-btn" onclick="removeItem('${esc(i.productId)}')">حذف</button>`}</td>
+        </tr>`;
+    }).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">لا يوجد شيء بعد</td></tr>`;
+}
+
+function removeItem(id) {
+    if (!confirm('حذف هذا العدّ من الجلسة؟')) return;
+    delete session.items[id];
+    saveSession(id);
+    refreshAll();
+}
+
+// بعد "تصفير كل المخزون": الصنف اللي ما انجرد لسا مش ناقص، كميته بس مش معروفة
+function isUncountedAfterReset(p) {
+    return !!(window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p));
+}
+function alertRows() {
+    const cat = document.getElementById('alert-category').value;
+    const q = document.getElementById('alert-search').value.trim().toLowerCase();
+    return products
+        .filter(p => p.active !== false && !isUncountedAfterReset(p))
+        .filter(p => (Number(p.stock) || 0) <= getMin(p))
+        .filter(p => !cat || String(p.category || '').trim() === cat)
+        .filter(p => !q || String(p.name || '').toLowerCase().includes(q) || compact(p.barcode).includes(q))
+        .sort((a, b) => (Number(a.stock) || 0) - (Number(b.stock) || 0) || (Number(b.soldCount) || 0) - (Number(a.soldCount) || 0));
+}
+
+function renderAlerts() {
+    const rows = alertRows();
+    const out = rows.filter(p => (Number(p.stock) || 0) <= 0).length;
+    document.getElementById('a-out').textContent = out;
+    document.getElementById('a-low').textContent = rows.length - out;
+    const badge = document.getElementById('alerts-count');
+    const totalAlerts = products.filter(p => p.active !== false && !isUncountedAfterReset(p) && (Number(p.stock) || 0) <= getMin(p)).length;
+    badge.textContent = totalAlerts;
+    badge.style.display = totalAlerts ? 'inline' : 'none';
+    document.getElementById('alerts-body').innerHTML = rows.length ? rows.slice(0, 500).map(p => {
+        const s = Number(p.stock) || 0;
+        return `<tr>
+            <td><b>${esc(p.name)}</b></td><td>${esc(p.barcode || '-')}</td><td>${esc(p.category || '-')}</td>
+            <td class="num"><b style="color:${s <= 0 ? 'var(--bad)' : 'var(--warn)'}">${s <= 0 ? 'نفد' : s}</b></td>
+            <td class="num">${getMin(p)}</td><td class="num">${Number(p.soldCount) || 0}</td>
+            <td class="num no-print"><button class="btn btn-light" style="padding:4px 10px;font-size:.78rem" onclick="switchTab('count'); pickProduct('${esc(p.id)}')">جرد</button></td>
+        </tr>`;
+    }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--ok);padding:20px;font-weight:800;">✓ لا يوجد نقص بالمخزون</td></tr>`;
+}
+
+function renderUncounted() {
+    const cat = document.getElementById('unc-category').value;
+    const q = document.getElementById('unc-search').value.trim().toLowerCase();
+    const rows = products
+        .filter(p => !session.items[p.id])
+        .filter(p => !cat || String(p.category || '').trim() === cat)
+        .filter(p => !q || String(p.name || '').toLowerCase().includes(q) || compact(p.barcode).includes(q))
+        .sort((a, b) => String(a.category || '').localeCompare(String(b.category || '')) || String(a.name || '').localeCompare(String(b.name || '')));
+    document.getElementById('uncounted-body').innerHTML = rows.length ? rows.slice(0, 400).map(p => `
+        <tr><td><b>${esc(p.name)}</b></td><td>${esc(p.barcode || '-')}</td><td>${esc(p.category || '-')}</td>
+        <td class="num">${Number(p.stock) || 0}</td>
+        <td class="num no-print"><button class="btn btn-light" style="padding:4px 10px;font-size:.78rem" onclick="switchTab('count'); pickProduct('${esc(p.id)}')">جرد</button></td></tr>`).join('')
+        + (rows.length > 400 ? `<tr><td colspan="5" style="text-align:center;color:var(--muted)">... و${rows.length - 400} غيرهم (استعمل البحث أو القسم)</td></tr>` : '')
+        : `<tr><td colspan="5" style="text-align:center;color:var(--ok);padding:20px;font-weight:800;">🎉 تم جرد كل المنتجات</td></tr>`;
+}
+
+// ================== تبويبات / طباعة / تصدير ==================
+function switchTab(name) {
+    document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+    if (name === 'count') focusScan();
+}
+
+function printPanel(name) {
+    const el = document.getElementById('panel-' + name);
+    el.classList.add('printing');
+    window.print();
+    setTimeout(() => el.classList.remove('printing'), 500);
+}
+
+function downloadCSV(filename, rows) {
+    const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ================== 🧹 تصفير كل المخزون لبدء جردة من الصفر ==================
+let stockResetRunning = false;
+async function resetAllStockForNewCount() {
+    if (stockResetRunning) return;
+    if (!window.ProductSync || !ProductSync.resetAllStock) return toast('ملف product-sync.js قديم — حدّث الصفحة', 'error');
+    if (ProductSync.status !== 'live') return toast('⏳ استنى لتتزامن الأصناف مع السحابة (المؤشر فوق)', 'warning');
+
+    const prog = ProductSync.stockResetProgress();
+    const resuming = prog && !prog.done;
+    if (resuming) {
+        if (!confirm(`في تصفير ما كمل: ${prog.index.toLocaleString()} من ${prog.ids.length.toLocaleString()} صنف.\nنكمّل من وين وقفنا؟`)) return;
+    } else {
+        const all = ProductSync.getAll();
+        const n = all.filter(p => !(Number(p.stock) === 0 && p.isOutOfStock === true)).length;
+        const answer = prompt(
+            `⚠️ تصفير المخزون لكل الأصناف\n\n` +
+            `• كمية ${n.toLocaleString()} صنف رح تصير 0\n` +
+            `• رح ينزل ملف Excel فيه الكميات الحالية كنسخة احتياطية\n` +
+            `• بيكلّف حوالي ${n.toLocaleString()} كتابة من حصة اليوم (الحد 20,000)\n` +
+            `• الكاشير بيضل يبيع الأصناف اللي ما انجردت عادي، ولما تنجرد بتاخد الكمية الجديدة\n\n` +
+            `الأفضل تعملها والمحل مسكّر. لتأكيد اكتب كلمة: صفر`);
+        if ((answer || '').trim() !== 'صفر') return toast('انلغى التصفير', 'info');
+
+        // نسخة احتياطية من الكميات الحالية (من الجهاز، بلا قراءات)
+        const rows = [['المعرّف', 'الباركود', 'الاسم', 'القسم', 'الكمية قبل التصفير', 'الكلفة', 'سعر البيع']];
+        all.forEach(p => rows.push([p.id, p.barcode || '', p.name || '', p.category || '', Number(p.stock) || 0, p.cost || 0, p.price || 0]));
+        downloadCSV(`نسخة-المخزون-قبل-التصفير-${todayKey()}.csv`, rows);
+    }
+
+    stockResetRunning = true;
+    let lastDone = resuming ? prog.index : 0;
+    toast('🧹 بلّش التصفير... لا تسكّر الصفحة', 'info', 5000);
+    try {
+        const r = await ProductSync.resetAllStock({
+            by: employee,
+            onProgress: (done, total) => {
+                countWrites(done - lastDone);
+                lastDone = done;
+                toast(`🧹 تصفير: ${done.toLocaleString()} / ${total.toLocaleString()}`, 'info', 2500);
+            }
+        });
+        toast(`✅ تم تصفير ${r.count.toLocaleString()} صنف — بلّش الجرد`, 'success', 8000);
+        if (typeof scheduleRefreshAll === 'function') scheduleRefreshAll(); else if (typeof refreshAll === 'function') refreshAll();
+    } catch (e) {
+        toast('❌ ' + (e.message || e), 'error', 10000);
+    } finally {
+        stockResetRunning = false;
+    }
+}
+
+function exportSessionCSV() {
+    const rows = [['المنتج', 'الباركود', 'القسم', 'بالنظام', 'الفعلي', 'الفرق', 'الكلفة', 'قيمة الفرق', 'الحالة', 'الموظف', 'الوقت']];
+    sessionItems().forEach(i => {
+        const d = i.counted - i.systemStock;
+        rows.push([i.name, i.barcode, i.category, i.systemStock, i.counted, d, i.cost, (d * (i.cost || 0)).toFixed(2), i.committed ? 'معتمد' : 'معلّق', i.employee, new Date(i.countedAt).toLocaleString('ar-LB')]);
+    });
+    downloadCSV(`جرد-${session.id}.csv`, rows);
+}
+
+function exportAlertsCSV() {
+    const rows = [['المنتج', 'الباركود', 'القسم', 'المخزون', 'حد التنبيه', 'مباع', 'الكمية المقترحة للطلب', 'سعر الكلفة']];
+    alertRows().forEach(p => {
+        const s = Number(p.stock) || 0, min = getMin(p);
+        rows.push([p.name, p.barcode, p.category, s, min, Number(p.soldCount) || 0, Math.max(min * 2 - s, 1), Number(p.cost) || 0]);
+    });
+    downloadCSV(`طلبية-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+}
+
+// ================== الكاميرا ==================
+let qr = null, cameraOn = false, lastCamCode = '', lastCamAt = 0;
+async function toggleCamera() {
+    const box = document.getElementById('camera-box');
+    const btn = document.getElementById('camera-btn');
+    if (cameraOn) {
+        try { await qr.stop(); } catch (e) {}
+        cameraOn = false; box.classList.remove('on'); btn.classList.replace('btn-primary', 'btn-dark');
+        return;
+    }
+    if (typeof Html5Qrcode === 'undefined') { toast('مكتبة الكاميرا لم تُحمّل (تحتاج إنترنت)', 'error'); return; }
+    box.classList.add('on');
+    qr = qr || new Html5Qrcode('camera-reader');
+    try {
+        await qr.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 280, height: 140 }, aspectRatio: 1.6 }, code => {
+            const now = Date.now();
+            if (code === lastCamCode && now - lastCamAt < 1800) return; // منع تكرار نفس المسحة
+            lastCamCode = code; lastCamAt = now;
+            if (document.querySelector('.modal.on')) return;
+            handleCode(normalizeCode(code));
+        });
+        cameraOn = true; btn.classList.replace('btn-dark', 'btn-primary');
+    } catch (e) {
+        box.classList.remove('on');
+        toast('تعذر تشغيل الكاميرا: ' + (e.message || e) + ' — الصفحة لازم تكون على https', 'error', 5000);
+    }
+}
+
+// ================== التشغيل ==================
+document.addEventListener('keydown', e => {
+    // أي كتابة من قارئ الباركود وأنت خارج الحقول تذهب لحقل المسح
+    const t = e.target.tagName;
+    if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return;
+    if (document.querySelector('.modal.on')) return;
+    if (!document.getElementById('panel-count').classList.contains('active')) return;
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) scanInput.focus();
+});
+
+async function boot() {
+    // 🔐 حساب المتجر لازم يكون مسجّل على الجهاز قبل أي قراءة/كتابة
+    if (!window.AuthGate) { alert('ملف auth-gate.js ناقص'); return; }
+    await AuthGate.require({ title: 'الجردة — Stop & Shop' });
+    document.getElementById('emp-name').textContent = employee;
+    loadSettings();
+    renderWritesPill();
+    await loadSession();
+    loadProducts();
+    startPosStatusWatch();
+    updateNet();
+    refreshAll();
+    focusScan();
+}
+
+if (sessionStorage.getItem('inv_unlocked') === '1' && employee) {
+    document.getElementById('pin-screen').style.display = 'none';
+    boot();
+} else {
+    document.getElementById('emp-input').value = employee;
+    setTimeout(() => document.getElementById('pin-input').focus(), 100);
+}
+</script>
+</body>
+</html>

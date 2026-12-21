@@ -263,7 +263,7 @@
     const WEB_CHUNK_BYTES = 700 * 1024;
     const WEB_CHUNKS_PER_BATCH = 6; // حد الكتابة الواحدة بـ Firestore 10MB
     const WEB_DROP_KEYS = new Set(['syncAt', 'lastUpdated', 'lastCountedAt', 'lastCountedBy', 'minStock',
-        'soldCount', 'damagedCount', 'firestoreDocId']);
+        'soldCount', 'damagedCount', 'firestoreDocId', 'stockWh', 'whCountedAt', 'whCountedBy']);
 
     /** نسخة الصنف اللي بتنعرض للزوار: بلا سعر الكلفة/الربح/المورّد وبلا حقول داخلية */
     function compactForWeb(p) {

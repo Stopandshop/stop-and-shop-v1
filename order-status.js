@@ -183,15 +183,94 @@
             const ok = await setDeliveryStatus(docId, order, status);
             if (ok) {
                 cache.delete(docId);
-                if (typeof window.openOrderDetails === 'function') window.openOrderDetails(docId, true);
+                // إذا نافذة التفاصيل مفتوحة منحدّثها (لائحة الطلبات الجارية بتتحدّث لحالها)
+                if (document.getElementById('order-details-modal') && typeof window.openOrderDetails === 'function') window.openOrderDetails(docId, true);
+                if (typeof window.onDeliveryStatusChanged === 'function') window.onDeliveryStatusChanged(docId, status);
             }
         } catch (e) {
             alert('⚠️ ما زبط تغيير الحالة: ' + (e.message || e));
         }
     }
 
+    // ============================================================
+    // 📋 الطلبات الجارية (لائحة وحدة للموقع والكاشير)
+    // ============================================================
+    const escH = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function orderMs(o) {
+        const t = o.timestamp || o.date;
+        if (t && typeof t.toMillis === 'function') return t.toMillis();
+        if (t && t.seconds) return t.seconds * 1000;
+        return (o.delivery && o.delivery.times && (o.delivery.times.accepted || 0)) || 0;
+    }
+    function isActive(o) {
+        const st = (o.delivery && o.delivery.status) || '';
+        if (st === 'delivered' || st === 'cancelled') return false;
+        const ms = orderMs(o);
+        return !ms || Date.now() - ms < 36 * 3600000;
+    }
+    function agoText(ms) {
+        if (!ms) return '';
+        const m = Math.round((Date.now() - ms) / 60000);
+        if (m < 1) return 'هلق';
+        if (m < 60) return `من ${m} د`;
+        const h = Math.floor(m / 60);
+        return `من ${h} س${m % 60 ? ' و' + (m % 60) + ' د' : ''}`;
+    }
+    function renderActiveList(box, orders, opts) {
+        if (!box) return 0;
+        opts = opts || {};
+        const list = (orders || []).filter(isActive).sort((a, b) => {
+            const ra = ORDER.indexOf((a.delivery && a.delivery.status) || ''), rb = ORDER.indexOf((b.delivery && b.delivery.status) || '');
+            return ra - rb || orderMs(a) - orderMs(b);
+        });
+        if (!list.length) {
+            box.innerHTML = '<p style="text-align:center;color:#64748b;padding:24px;">✓ ما في طلبات جارية هلق</p>';
+            return 0;
+        }
+        if (opts.onOpen) window.__openOrderFromList = opts.onOpen;
+        const rate = Number(window.exchangeRate) || Number(localStorage.getItem('exchangeRate')) || 89500;
+        box.innerHTML = list.map(o => {
+            const docId = o.docId;
+            cache.set(docId, o);
+            const d = o.delivery || {};
+            const st = d.status || '';
+            const step = STEPS[st];
+            const idx = ORDER.indexOf(st);
+            const next = ORDER[idx + 1];
+            const total = Number(o.total || o.totalPrice) || 0;
+            const late = d.etaAt && Date.now() > d.etaAt;
+            const chip = step
+                ? `<span style="background:${step.color};color:#fff;border-radius:999px;padding:3px 10px;font-size:.8rem;">${step.icon} ${step.label}</span>`
+                : `<span style="background:#f59e0b;color:#fff;border-radius:999px;padding:3px 10px;font-size:.8rem;">🆕 جديد — ناطر قبول</span>`;
+            const id = escH(JSON.stringify(docId));
+            return `<div style="border:1px solid ${step ? '#e2e8f0' : '#fcd34d'};background:${step ? '#fff' : '#fffbeb'};border-radius:14px;padding:12px;margin-bottom:10px;font-family:inherit;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <b>🧾 #${escH(o.orderId || docId)}</b> ${chip}
+                </div>
+                <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:6px 0;font-size:.88rem;color:#334155;">
+                    <span>💰 ${(Math.round(total * rate / 500) * 500).toLocaleString()} ل.ل · $${total.toFixed(2)}</span>
+                    <span>🕒 ${agoText(orderMs(o))}</span>
+                </div>
+                <div style="font-size:.85rem;color:#475569;">
+                    ${o.customerPhone ? `📞 <a href="tel:${escH(o.customerPhone)}" style="direction:ltr;display:inline-block;">${escH(o.customerPhone)}</a>` : ''}
+                    ${o.manualAddress ? ` · 📍 ${escH(String(o.manualAddress).slice(0, 60))}` : ''}
+                </div>
+                ${d.etaAt && st !== '' ? `<div style="font-size:.85rem;margin-top:4px;color:${late ? '#dc2626' : '#2563eb'};font-weight:bold;">⏱️ ${late ? 'متأخّر! كان لازم يوصل' : 'بيوصل تقريباً'} ${fmtTime(d.etaAt)}</div>` : ''}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                    ${!st ? `<button type="button" onclick="OrderStatus.set(${id}, 'accepted')" style="background:#16a34a;color:#fff;border:0;border-radius:10px;padding:9px 12px;cursor:pointer;font-family:inherit;font-weight:bold;flex:2;">✅ قبول الطلب</button>`
+                        : next ? `<button type="button" onclick="OrderStatus.set(${id}, '${next}')" style="background:${STEPS[next].color};color:#fff;border:0;border-radius:10px;padding:9px 12px;cursor:pointer;font-family:inherit;font-weight:bold;flex:2;">${STEPS[next].btn}</button>` : ''}
+                    ${opts.onOpen ? `<button type="button" onclick="window.__openOrderFromList(${id})" style="background:#334155;color:#fff;border:0;border-radius:10px;padding:9px 12px;cursor:pointer;font-family:inherit;font-weight:bold;flex:1;">👁️ تفاصيل</button>` : ''}
+                    <button type="button" onclick="OrderStatus.set(${id}, 'cancelled')" style="background:#fee2e2;color:#b91c1c;border:0;border-radius:10px;padding:9px 12px;cursor:pointer;font-family:inherit;font-weight:bold;">❌</button>
+                </div>
+            </div>`;
+        }).join('');
+        return list.length;
+    }
+    function countActive(orders) { return (orders || []).filter(isActive).length; }
+
     window.OrderStatus = {
         STEPS, ORDER,
+        renderActiveList, countActive, isActive,
         set: setFromButton,
         setDeliveryStatus,
         controlsHtml: (docId, order) => { cache.set(docId, order); return deliveryControlsHtml(docId, order); },

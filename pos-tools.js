@@ -659,10 +659,19 @@ function getPushAuto() {
 }
 function pushReady() { return !!(window.PushClient && PushClient.baseUrl() && PushClient.adminKey()); }
 
+let pushNotReadyWarned = false;
 function pushQueueAdd(type, p, oldPrice) {
     const s = getPushAuto();
-    if (!s.enabled || !pushReady() || p.active === false) return;
+    if (!s.enabled || p.active === false) return;
     if ((type === 'new' && !s.newP) || (type === 'down' && !s.down) || (type === 'up' && !s.up)) return;
+    if (!pushReady()) {
+        // كان يسكت بلا ولا كلمة — هلق منخبّر مرة وحدة
+        if (!pushNotReadyWarned) {
+            pushNotReadyWarned = true;
+            showToast('🔔 تغيّر سعر/نزل صنف، بس إشعارات الزبائن مش مربوطة عهالكاشير — أدوات إضافية ← 🔔 إشعارات الزبائن', 'warning');
+        }
+        return;
+    }
     const q = tRead(PUSH_LS.queue, { items: [], firstAt: 0, lastAt: 0 });
     const id = String(p.id);
     const prev = q.items.find(x => x.id === id);
@@ -677,7 +686,10 @@ function pushQueueAdd(type, p, oldPrice) {
     q.firstAt = q.firstAt || Date.now();
     q.lastAt = Date.now();
     tWrite(PUSH_LS.queue, q);
+    clearTimeout(pushQueueAdd.t);
+    pushQueueAdd.t = setTimeout(() => showToast(`🔔 ${q.items.length} تغيير بالدور — بينبعت إشعار للزبائن بعد ${PUSH_QUIET_MIN} دقايق إذا ما في تغييرات تانية`, 'info'), 800);
 }
+const PUSH_QUIET_MIN = 3;
 
 function pushPriceText(usd) {
     const lbp = Math.round(xLBP(usd) / 500) * 500;
@@ -716,7 +728,7 @@ async function flushPushQueue(force) {
     if (pushFlushBusy || !navigator.onLine || !pushReady()) return;
     const q = tRead(PUSH_LS.queue, { items: [], firstAt: 0, lastAt: 0 });
     if (!q.items.length) return;
-    const quiet = Date.now() - q.lastAt >= 5 * 60000;
+    const quiet = Date.now() - q.lastAt >= PUSH_QUIET_MIN * 60000;
     const tooLong = Date.now() - q.firstAt >= 30 * 60000;
     if (!force && !quiet && !tooLong) return;
     const msg = buildPushMessage(q.items);
@@ -731,6 +743,7 @@ async function flushPushQueue(force) {
         msg.dedupe = 'auto-' + h.toString(36) + '-' + q.items.length;
         const r = await PushClient.broadcast(msg);
         if (r.sent) showToast(`🔔 انبعت إشعار لـ ${r.sent} زبون: ${msg.title}`, 'success');
+        else if (!r.skipped) showToast('🔔 الإشعار جاهز بس ما في ولا تلفون مشترك كزبون لسا', 'warning');
     } catch (e) {
         console.warn('push', e);
         // منرجّع التغييرات عالطابور لنجرّب بعدين
@@ -762,7 +775,7 @@ function openPushSettings() {
             ${chk('newP', '🆕 لما ينزل صنف جديد')}
             ${chk('down', '🔻 لما سعر ينزل')}
             ${chk('up', '🏷️ لما سعر يطلع')}
-            <small style="color:#64748b;">التغييرات بتتجمّع: إشعار واحد بعد 5 دقايق من آخر تغيير. هلق بالدور: <b>${q.items.length}</b>
+            <small style="color:#64748b;">التغييرات بتتجمّع: إشعار واحد بعد ${PUSH_QUIET_MIN} دقايق من آخر تغيير (الكاشير لازم يكون مفتوح). هلق بالدور: <b>${q.items.length}</b>
             ${q.items.length ? `<a href="#" onclick="flushPushQueue(true);xCloseModal('pushSettings');return false;">ابعت هلق</a>` : ''}</small>
         </div>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px;">
@@ -1006,6 +1019,7 @@ function openToolsHub() {
             ${card('🚚', 'ديون الموردين', 'شو عليك لكل مورّد ودفعاتك', "xCloseModal('toolsHub');openSupplierDebts()")}
             ${card('💸', 'مصروف من الصندوق', 'كهربا، ديليفري، أغراض... بينطرح من الصندوق', "xCloseModal('toolsHub');openExpenseModal()")}
             ${card('📲', 'ملخص النهار عالواتساب', 'ابعت هلق (أو بيطلعلك لحالو لما تسكّر النهار)', "xCloseModal('toolsHub');sendDailyWhatsAppReport()")}
+            ${card('🛵', 'التوصيل الجاري', 'طلبات الموقع: قبول ← تجهيز ← بالطريق ← وصل (الزبون بيتابع لحظة بلحظة)', "xCloseModal('toolsHub');openCashierDeliveries()", window.OrderStatus ? (OrderStatus.countActive(window.webRecentOrders) || '') : '', '#2563eb')}
             ${card('🔔', 'إشعارات الزبائن', 'صنف جديد أو سعر تغيّر = إشعار عتلفونات الزبائن (حتى لو التطبيق مسكّر)', "xCloseModal('toolsHub');openPushSettings()", '', '#e11d48')}
             ${card('🖥️', 'شاشة الزبون', 'افتحها عالشاشة التانية: الزبون بيشوف الأصناف والمجموع', "xCloseModal('toolsHub');openCustomerDisplay()")}
             ${card('⚖️', 'إعدادات الميزان', 'ملصقات الوزن/السعر (2x...)', "xCloseModal('toolsHub');openScaleSettings()")}

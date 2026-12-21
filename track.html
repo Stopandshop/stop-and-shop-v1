@@ -163,6 +163,8 @@
                 </div>` : ''}
             </div>
 
+            ${status === 'delivered' ? rateCardHtml() : ''}
+
             ${status === 'out' ? `<div class="card">
                 <b>📍 وين صار السائق</b>
                 ${driver ? `<div id="map" style="margin-top:10px;"></div>
@@ -202,9 +204,60 @@
             } catch (e) { alert('⚠️ ' + (e.message || e)); }
             render();
         };
+        if (status === 'delivered') bindRateCard();
         if (status === 'out' && driver) drawMap(driver);
         else map = null;
         if (status === 'delivered' || status === 'cancelled') markDone(t);
+    }
+
+    // ---------- ⭐ تقييم التوصيل ----------
+    const RATED_KEY = 'stopshop_rated_' + t;
+    const RATE_WORDS = ['', 'سيّئ 😞', 'مش منيح 😕', 'مقبول 🙂', 'منيح 😊', 'ممتاز 🤩'];
+    let rateStars = 0, rateComment = '', rateBusy = false;
+    function ratedAlready() { try { return localStorage.getItem(RATED_KEY); } catch (e) { return null; } }
+    function rateCardHtml() {
+        const done = ratedAlready();
+        if (done) return `<div class="card" style="text-align:center;">
+            <div style="font-size:1.6rem;letter-spacing:4px;">${'⭐'.repeat(Number(done) || 5)}</div>
+            <b>شكراً على تقييمك ❤️</b><p class="muted" style="margin:4px 0 0;">رأيك بيساعدنا نتحسّن</p></div>`;
+        return `<div class="card" style="text-align:center;">
+            <b style="font-size:1.1rem;">⭐ كيف كانت تجربتك؟</b>
+            <div id="rate-stars" style="display:flex;justify-content:center;gap:6px;margin:12px 0 4px;direction:ltr;">
+                ${[1, 2, 3, 4, 5].map(n => `<button type="button" data-s="${n}" aria-label="${n}" style="border:0;background:none;font-size:2.3rem;cursor:pointer;padding:0 2px;filter:${n <= rateStars ? 'none' : 'grayscale(1)'};opacity:${n <= rateStars ? 1 : .35};transition:transform .15s;">⭐</button>`).join('')}
+            </div>
+            <div class="muted" style="min-height:1.3em;font-weight:700;">${RATE_WORDS[rateStars] || 'اختار عدد النجوم'}</div>
+            ${rateStars ? `<textarea id="rate-comment" maxlength="300" rows="2" placeholder="بدك تقلّنا شي؟ (اختياري)" style="width:100%;margin-top:10px;border:1px solid #e3e3e8;border-radius:12px;padding:10px;font-family:inherit;font-size:.95rem;resize:vertical;">${esc(rateComment)}</textarea>
+            <button type="button" class="btn b-red" id="rate-send" style="width:100%;margin-top:8px;" ${rateBusy ? 'disabled' : ''}>${rateBusy ? '⏳...' : '📨 ابعت التقييم'}</button>` : ''}
+        </div>`;
+    }
+    function bindRateCard() {
+        document.querySelectorAll('#rate-stars [data-s]').forEach(b => b.onclick = () => {
+            const c = document.getElementById('rate-comment');
+            if (c) rateComment = c.value;
+            rateStars = Number(b.dataset.s);
+            render();
+        });
+        const c = document.getElementById('rate-comment');
+        if (c) c.oninput = () => { rateComment = c.value; };
+        const send = document.getElementById('rate-send');
+        if (send) send.onclick = async () => {
+            if (rateBusy || !rateStars) return;
+            rateBusy = true; render();
+            const finish = () => { try { localStorage.setItem(RATED_KEY, String(rateStars)); } catch (e) {} };
+            try {
+                await db.collection('order_ratings').doc(t).set({
+                    stars: rateStars,
+                    comment: String(rateComment || '').trim().slice(0, 300),
+                    at: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                finish();
+            } catch (e) {
+                // permission-denied = غالباً تقيّم من قبل (الدوك موجود) → منعتبرو تمّ
+                if (e && e.code === 'permission-denied') finish();
+                else alert('⚠️ ما قدرنا نبعت التقييم، جرّب كمان شوي');
+            }
+            rateBusy = false; render();
+        };
     }
 
     function distKm(a, b) {
@@ -262,7 +315,7 @@
     render();
     listen();
     // تحديث "باقي كم دقيقة" و"آخر تحديث" كل 30 ثانية (بلا قراءات)
-    setInterval(() => { if (data && !map) render(); }, 30000);
+    setInterval(() => { if (data && !map && data.status !== 'delivered') render(); }, 30000);
     window.addEventListener('online', () => { if (!unsub) listen(); });
 })();
 </script>

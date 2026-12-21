@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>المستودع | Stop & Shop</title>
+<link rel="icon" type="image/png" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="product-sync.js"></script>
+<script src="auth-gate.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Tajawal', sans-serif; background: #f1f5f9; color: #0f172a; }
+    header { background: #0f172a; color: #fff; padding: 12px 14px; position: sticky; top: 0; z-index: 20; }
+    header .row1 { display: flex; justify-content: space-between; align-items: center; }
+    header b { font-size: 1.15rem; }
+    header small { opacity: .75; font-size: .8rem; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+    .tab { border: 0; border-radius: 12px; padding: 9px 4px; font-family: inherit; font-weight: 900; font-size: .8rem; background: #1e293b; color: #cbd5e1; cursor: pointer; line-height: 1.3; }
+    .tab span { display: block; font-size: 1.25rem; }
+    .tab.on { background: #fff; color: #0f172a; }
+    main { max-width: 600px; margin: auto; padding: 12px; }
+    .card { background: #fff; border-radius: 18px; padding: 14px; margin-bottom: 12px; box-shadow: 0 4px 18px rgba(15,23,42,.07); }
+    .hint { background: #eff6ff; color: #1e3a8a; border-radius: 14px; padding: 10px 12px; font-size: .9rem; margin-bottom: 12px; line-height: 1.6; }
+    .scan { display: flex; gap: 8px; }
+    .scan input { flex: 1; font-size: 1.1rem; padding: 12px; border: 2px solid #cbd5e1; border-radius: 14px; font-family: inherit; min-width: 0; }
+    .scan input:focus { outline: none; border-color: #2563eb; }
+    .btn { border: 0; border-radius: 14px; padding: 12px 14px; font-weight: 900; font-family: inherit; font-size: 1rem; cursor: pointer; }
+    .b-dark { background: #0f172a; color: #fff; }
+    .b-blue { background: #2563eb; color: #fff; }
+    .b-green { background: #16a34a; color: #fff; }
+    .b-orange { background: #ea580c; color: #fff; }
+    .b-light { background: #e2e8f0; color: #0f172a; }
+    .full { width: 100%; }
+    #sugg div { padding: 10px; border-bottom: 1px solid #eef2f7; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+    #sugg div:active { background: #f1f5f9; }
+    #camera-reader { margin-top: 10px; border-radius: 14px; overflow: hidden; display: none; }
+    #camera-reader.on { display: block; }
+    .pname { font-size: 1.2rem; font-weight: 900; }
+    .muted { color: #64748b; font-size: .85rem; }
+    .stocks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+    .stocks div { background: #f8fafc; border-radius: 14px; padding: 10px; text-align: center; }
+    .stocks b { display: block; font-size: 1.6rem; }
+    .qty { display: flex; align-items: center; gap: 8px; }
+    .qty button { width: 54px; height: 54px; font-size: 1.6rem; border-radius: 14px; border: 0; background: #e2e8f0; font-weight: 900; cursor: pointer; }
+    .qty input { flex: 1; text-align: center; font-size: 1.8rem; font-weight: 900; padding: 8px; border: 2px solid #cbd5e1; border-radius: 14px; font-family: inherit; min-width: 0; }
+    .preview { text-align: center; margin: 10px 0; font-weight: 700; }
+    .list-item { display: flex; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px dashed #e2e8f0; }
+    .list-item:last-child { border-bottom: 0; }
+    .tot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tot div { background: #0f172a; color: #fff; border-radius: 14px; padding: 12px; text-align: center; }
+    .tot b { display: block; font-size: 1.4rem; }
+    #toasts { position: fixed; bottom: 16px; left: 12px; right: 12px; z-index: 99; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+    .toast { background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 12px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: 560px; }
+    .toast.ok { background: #16a34a; } .toast.err { background: #dc2626; } .toast.warn { background: #ea580c; }
+    #login { position: fixed; inset: 0; background: #0f172a; z-index: 50; display: grid; place-items: center; padding: 20px; }
+    #login .box { background: #fff; border-radius: 20px; padding: 20px; width: 100%; max-width: 360px; text-align: center; }
+    #login input { width: 100%; padding: 12px; margin: 6px 0; border: 2px solid #cbd5e1; border-radius: 12px; font-size: 1.05rem; font-family: inherit; text-align: center; }
+    .status { font-size: .75rem; padding: 3px 8px; border-radius: 99px; background: #334155; }
+</style>
+</head>
+<body>
+
+<div id="login">
+    <div class="box">
+        <div style="font-size:2.6rem;">🏚️</div>
+        <h2 style="margin:6px 0;">المستودع</h2>
+        <p class="muted">نفس رمز الجردة</p>
+        <input id="emp-input" placeholder="اسمك" autocomplete="name">
+        <input id="pin-input" type="password" inputmode="numeric" placeholder="الرمز السري" onkeydown="if(event.key==='Enter')doLogin()">
+        <button class="btn b-blue full" style="margin-top:8px;" onclick="doLogin()">دخول</button>
+    </div>
+</div>
+
+<header>
+    <div class="row1">
+        <div><b>🏚️ المستودع</b><br><small id="emp-label"></small></div>
+        <span class="status" id="sync-status">⏳</span>
+    </div>
+    <div class="tabs">
+        <button class="tab on" data-m="count" onclick="setMode('count')"><span>📋</span>جردة</button>
+        <button class="tab" data-m="receive" onclick="setMode('receive')"><span>📥</span>استلام</button>
+        <button class="tab" data-m="move" onclick="setMode('move')"><span>🚚</span>نقل للمحل</button>
+        <button class="tab" data-m="list" onclick="setMode('list')"><span>📦</span>شو عندي</button>
+    </div>
+</header>
+
+<main>
+    <div id="hint" class="hint"></div>
+
+    <div id="scan-area">
+        <div class="card">
+            <div class="scan">
+                <input id="scan-input" placeholder="امسح الباركود أو اكتب الاسم..." autocomplete="off" enterkeyhint="search">
+                <button class="btn b-dark" id="cam-btn" onclick="toggleCamera()">📷</button>
+            </div>
+            <div id="sugg"></div>
+            <div id="camera-reader"></div>
+        </div>
+        <div id="product-card"></div>
+        <div class="card" id="recent-card" style="display:none;">
+            <b>🕘 آخر شي عملتو عهالتلفون</b>
+            <div id="recent"></div>
+        </div>
+    </div>
+
+    <div id="list-area" style="display:none;"></div>
+</main>
+<div id="toasts"></div>
+
+<script>
+const firebaseConfig = {
+    apiKey: "AIzaSyCLBuU3lpqpNKiQvH5hDoQAYtdzePUsxp8",
+    authDomain: "stopandshop-157ff.firebaseapp.com",
+    projectId: "stopandshop-157ff",
+    storageBucket: "stopandshop-157ff.firebasestorage.app",
+    messagingSenderId: "622958508953",
+    appId: "1:622958508953:web:8f2b8f60f1d4e323353108"
+};
+if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+const inc = n => firebase.firestore.FieldValue.increment(n);
+
+const RECENT_KEY = 'stopshop_wh_recent_v1';
+const MODE_KEY = 'stopshop_wh_mode_v1';
+let products = [], barcodeIndex = new Map(), current = null, mode = 'count', busy = false;
+let employee = localStorage.getItem('emp_name') || '';
+
+const HINTS = {
+    count: '📋 <b>جردة المستودع:</b> امسح الصنف، عِدّ كم حبة في منو بالمستودع، اكتب العدد واكبس حفظ. العدد اللي بتكتبو <b>بيحلّ محل</b> القديم.',
+    receive: '📥 <b>استلام بضاعة:</b> وصلتك بضاعة عالمستودع؟ امسح الصنف واكتب كم حبة وصل. <b>بينزاد</b> عالموجود.',
+    move: '🚚 <b>نقل للمحل:</b> أخدت بضاعة من المستودع عالمحل؟ امسح الصنف واكتب كم حبة. بينقص من المستودع و<b>بيزيد بالمحل</b> فوراً (والكاشير والموقع بيشوفوها).',
+    list: '📦 كل الأصناف اللي إلها كمية بالمستودع.'
+};
+
+// ---------- أدوات ----------
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function normalizeCode(val) {
+    if (val === undefined || val === null) return '';
+    const a = '٠١٢٣٤٥٦٧٨٩', b = '۰۱۲۳۴۵۶۷۸۹';
+    let out = String(val).replace(/[\r\n\t]+/g, ' ').trim();
+    for (let i = 0; i < 10; i++) out = out.split(a[i]).join(String(i)).split(b[i]).join(String(i));
+    return out.trim();
+}
+const compact = v => normalizeCode(v).replace(/\s+/g, '').toLowerCase();
+const num = v => Number(v) || 0;
+function toast(msg, kind = '', ms = 2600) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.textContent = msg;
+    document.getElementById('toasts').appendChild(el);
+    setTimeout(() => el.remove(), ms);
+}
+function beep(ok = true) {
+    try {
+        const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = ok ? 1200 : 300; g.gain.value = .08;
+        o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + (ok ? .08 : .3));
+    } catch (e) {}
+    if (!ok && navigator.vibrate) navigator.vibrate(200);
+}
+
+// ---------- الدخول ----------
+let logging = false;
+async function doLogin() {
+    if (logging) return;
+    const emp = document.getElementById('emp-input').value.trim();
+    const pin = document.getElementById('pin-input').value.trim();
+    if (!emp) return toast('اكتب اسمك', 'warn');
+    if (!pin) return toast('اكتب الرمز', 'warn');
+    logging = true;
+    try {
+        if (!window.AuthGate) return alert('ملف auth-gate.js ناقص');
+        await AuthGate.require({ title: 'المستودع — Stop & Shop' });
+        if (!(await AuthGate.checkPin('inventory', pin, 'المستودع'))) { toast('الرمز غلط', 'err'); beep(false); return; }
+    } catch (e) { toast('⚠️ ' + (e.message || e), 'err'); return; }
+    finally { logging = false; }
+    employee = emp;
+    localStorage.setItem('emp_name', emp);
+    sessionStorage.setItem('wh_unlocked', '1');
+    start();
+}
+
+function start() {
+    document.getElementById('login').style.display = 'none';
+    document.getElementById('emp-label').textContent = '👤 ' + employee;
+    setMode(localStorage.getItem(MODE_KEY) || 'count');
+    ProductSync.start(db, {
+        onProducts: list => {
+            products = list;
+            barcodeIndex = new Map();
+            products.forEach(p => {
+                const c = compact(p.barcode);
+                if (!c) return;
+                barcodeIndex.set(c, p);
+                const loose = c.replace(/^0+/, '');
+                if (loose && !barcodeIndex.has(loose)) barcodeIndex.set(loose, p);
+            });
+            if (current) { const f = products.find(p => p.id === current.id); if (f) { current = f; renderCard(true); } }
+            if (mode === 'list') renderList();
+        },
+        onStatus: s => {
+            const el = document.getElementById('sync-status');
+            el.textContent = s === 'live' ? '🟢 متصل' : s === 'full-sync' ? '⬇️ عم ينزّل الأصناف...' : s === 'error' ? '🟠 بلا نت' : '⏳';
+            if (s === 'full-sync') toast('أول مرة عهالتلفون: عم ينزّل كل الأصناف مرة وحدة...', '', 6000);
+        }
+    });
+    renderRecent();
+    focusScan();
+}
+
+// ---------- الأوضاع ----------
+function setMode(m) {
+    if (!HINTS[m]) m = 'count';
+    mode = m;
+    localStorage.setItem(MODE_KEY, m);
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.m === m));
+    document.getElementById('hint').innerHTML = HINTS[m];
+    document.getElementById('scan-area').style.display = m === 'list' ? 'none' : '';
+    document.getElementById('list-area').style.display = m === 'list' ? '' : 'none';
+    if (m === 'list') { stopCamera(); renderList(); }
+    else { if (current) renderCard(); focusScan(); }
+}
+function focusScan() { setTimeout(() => { const i = document.getElementById('scan-input'); if (i && mode !== 'list' && !current) i.focus(); }, 50); }
+
+// ---------- البحث والمسح ----------
+const scanInput = document.getElementById('scan-input');
+scanInput.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const v = scanInput.value;
+    scanInput.value = '';
+    document.getElementById('sugg').innerHTML = '';
+    handleCode(v);
+});
+scanInput.addEventListener('input', () => {
+    const s = normalizeCode(scanInput.value).toLowerCase();
+    const box = document.getElementById('sugg');
+    if (s.length < 2) { box.innerHTML = ''; return; }
+    const res = products.filter(p => String(p.name || '').toLowerCase().includes(s) || compact(p.barcode).includes(s)).slice(0, 8);
+    box.innerHTML = res.map(p => `<div onclick="pick('${esc(p.id)}')"><span>${esc(p.name)}</span><span class="muted">📦 ${num(p.stockWh)}</span></div>`).join('')
+        || '<p class="muted" style="text-align:center;">ما لقيت شي</p>';
+});
+function pick(id) {
+    const p = products.find(x => x.id === id);
+    scanInput.value = '';
+    document.getElementById('sugg').innerHTML = '';
+    if (p) openProduct(p);
+}
+function handleCode(raw) {
+    const c = compact(raw);
+    if (!c) return;
+    const p = barcodeIndex.get(c) || barcodeIndex.get(c.replace(/^0+/, ''));
+    if (!p) {
+        // يمكن كتب اسم وكبس Enter
+        const s = normalizeCode(raw).toLowerCase();
+        const byName = s.length >= 2 ? products.filter(x => String(x.name || '').toLowerCase().includes(s)) : [];
+        if (byName.length === 1) return openProduct(byName[0]);
+        beep(false);
+        toast('❓ هالصنف مش موجود: ' + raw + ' — زيدو من الكاشير أول', 'err', 4000);
+        return;
+    }
+    // نفس الصنف مفتوح؟ كل مسحة = +1
+    if (current && current.id === p.id) {
+        const q = document.getElementById('qty');
+        if (q) { q.value = num(q.value) + 1; updatePreview(); beep(); return; }
+    }
+    openProduct(p);
+}
+function openProduct(p) {
+    beep();
+    current = p;
+    renderCard();
+}
+
+// ---------- كرت الصنف ----------
+const ACTION = {
+    count: { label: '💾 حفظ الجردة', cls: 'b-blue', q: 'كم حبة عدّيت بالمستودع؟' },
+    receive: { label: '📥 زيد عالمستودع', cls: 'b-green', q: 'كم حبة وصل؟' },
+    move: { label: '🚚 انقل للمحل', cls: 'b-orange', q: 'كم حبة نقلت عالمحل؟' }
+};
+function renderCard(keepQty) {
+    const box = document.getElementById('product-card');
+    if (!current || mode === 'list') { box.innerHTML = ''; return; }
+    const p = current, a = ACTION[mode];
+    const prevQty = keepQty && document.getElementById('qty') ? document.getElementById('qty').value : '';
+    const counted = p.whCountedAt ? new Date(num(p.whCountedAt)).toLocaleDateString('ar-LB', { day: 'numeric', month: 'short' }) : '';
+    box.innerHTML = `<div class="card">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+            <div><div class="pname">${esc(p.name)}</div><div class="muted">${esc(p.barcode || '')}${p.category ? ' · ' + esc(p.category) : ''}</div></div>
+            <button class="btn b-light" style="padding:6px 12px;" onclick="closeCard()">✕</button>
+        </div>
+        <div class="stocks">
+            <div><small>🏚️ بالمستودع</small><b>${num(p.stockWh)}</b>${counted ? `<small class="muted">انجرد ${counted}</small>` : ''}</div>
+            <div><small>🏪 بالمحل</small><b>${num(p.stock)}</b></div>
+        </div>
+        <p style="margin:0 0 8px;font-weight:900;">${a.q}</p>
+        <div class="qty">
+            <button onclick="stepQty(-1)">−</button>
+            <input id="qty" type="number" inputmode="numeric" min="0" value="${esc(prevQty)}" placeholder="0" oninput="updatePreview()" onkeydown="if(event.key==='Enter')doAction()">
+            <button onclick="stepQty(1)">+</button>
+        </div>
+        <div class="preview" id="preview"></div>
+        <button class="btn ${a.cls} full" id="act-btn" onclick="doAction()">${a.label}</button>
+        <p class="muted" style="margin:8px 0 0;text-align:center;">💡 إذا مسحت نفس الصنف كمان مرة، بيزيد +1</p>
+    </div>`;
+    updatePreview();
+    if (!keepQty) setTimeout(() => { const q = document.getElementById('qty'); if (q) q.focus(); }, 60);
+}
+function closeCard() { current = null; renderCard(); focusScan(); }
+function stepQty(d) {
+    const q = document.getElementById('qty');
+    q.value = Math.max(0, num(q.value) + d);
+    updatePreview();
+}
+function updatePreview() {
+    const el = document.getElementById('preview');
+    if (!el || !current) return;
+    const qRaw = document.getElementById('qty').value;
+    const q = num(qRaw), wh = num(current.stockWh), sh = num(current.stock);
+    if (qRaw === '') { el.textContent = ''; return; }
+    if (mode === 'count') {
+        const diff = q - wh;
+        el.innerHTML = `المستودع رح يصير <b>${q}</b> ${diff ? `<span style="color:${diff > 0 ? '#16a34a' : '#dc2626'}">(${diff > 0 ? '+' : ''}${diff})</span>` : '✓ نفس القديم'}`;
+    } else if (mode === 'receive') {
+        el.innerHTML = `المستودع: ${wh} ← <b>${wh + q}</b>`;
+    } else {
+        el.innerHTML = `المستودع: ${wh} ← <b style="color:${wh - q < 0 ? '#dc2626' : 'inherit'}">${wh - q}</b> &nbsp;·&nbsp; المحل: ${sh} ← <b>${sh + q}</b>`;
+    }
+}
+
+// ---------- الحفظ ----------
+async function doAction() {
+    if (busy || !current) return;
+    const qRaw = document.getElementById('qty').value;
+    const q = Math.floor(num(qRaw));
+    if (qRaw === '' || q < 0 || (mode !== 'count' && q === 0)) { toast('اكتب العدد', 'warn'); return; }
+    const p = current, wh = num(p.stockWh), sh = num(p.stock);
+    if (mode === 'move' && q > wh && !confirm(`المستودع مسجّل فيه ${wh} بس، وإنت عم تنقل ${q}.\nكمّل؟ (المستودع رح يصير بالسالب — يعني لازم تجردو)`)) return;
+    if (mode === 'count' && q === wh && p.whCountedAt) { toast('✓ نفس العدد، ما في شي يتغيّر', 'ok'); closeCard(); return; }
+
+    busy = true;
+    const btn = document.getElementById('act-btn');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳...'; }
+
+    const ref = db.collection('products').doc(p.id);
+    const logRef = db.collection('warehouse_moves').doc();
+    const batch = db.batch();
+    let upd, local, logText;
+    if (mode === 'count') {
+        upd = { stockWh: q, whCountedAt: Date.now(), whCountedBy: employee, ...ProductSync.stamp() };
+        local = { id: p.id, stockWh: q, whCountedAt: upd.whCountedAt, whCountedBy: employee };
+        logText = `📋 جردة: ${q} (كان ${wh})`;
+    } else if (mode === 'receive') {
+        upd = { stockWh: inc(q), ...ProductSync.stamp() };
+        local = { id: p.id, stockWh: wh + q };
+        logText = `📥 استلام: +${q}`;
+    } else {
+        upd = { stockWh: inc(-q), stock: inc(q), ...ProductSync.stamp() };
+        local = { id: p.id, stockWh: wh - q, stock: sh + q };
+        logText = `🚚 نقل للمحل: ${q}`;
+    }
+    batch.update(ref, upd);
+    batch.set(logRef, {
+        type: mode, productId: p.id, name: p.name || '', barcode: p.barcode || '',
+        qty: q, whBefore: wh, shopBefore: sh, by: employee,
+        at: firebase.firestore.FieldValue.serverTimestamp(), atMs: Date.now()
+    });
+
+    // منحدّث هالتلفون فوراً، والكتابة بتطلع عالسحابة (حتى لو النت ضعيف بالمستودع بتنحفظ وبتطلع لما يرجع)
+    ProductSync.putLocal(local);
+    current = Object.assign({}, p, local);
+    addRecent({ name: p.name, text: logText, at: Date.now() });
+    const commit = batch.commit();
+    let done = false;
+    commit.then(() => { done = true; toast('✅ انحفظ: ' + logText, 'ok'); })
+        .catch(e => {
+            done = true;
+            console.error(e);
+            ProductSync.putLocal({ id: p.id, stockWh: wh, stock: sh });
+            toast('❌ ما انحفظ: ' + (e.code === 'permission-denied' ? 'ما عندك صلاحية' : (e.message || e)), 'err', 6000);
+            beep(false);
+        });
+    setTimeout(() => { if (!done) toast('📴 النت ضعيف — انحفظ عالتلفون وبيطلع لحالو لما يرجع النت', 'warn', 4500); }, 2500);
+
+    busy = false;
+    current = null;
+    renderCard();
+    focusScan();
+}
+
+// ---------- آخر العمليات (عهالتلفون بس، بلا قراءات) ----------
+function getRecent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { return []; } }
+function addRecent(r) {
+    const list = [r, ...getRecent()].slice(0, 30);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    renderRecent();
+}
+function renderRecent() {
+    const list = getRecent();
+    document.getElementById('recent-card').style.display = list.length ? '' : 'none';
+    document.getElementById('recent').innerHTML = list.slice(0, 12).map(r => `<div class="list-item">
+        <span><b>${esc(r.name)}</b><br><small class="muted">${esc(r.text)}</small></span>
+        <small class="muted">${new Date(r.at).toLocaleString('ar-LB', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small></div>`).join('');
+}
+
+// ---------- شو في بالمستودع ----------
+let listFilter = '';
+function renderList() {
+    const box = document.getElementById('list-area');
+    const inWh = products.filter(p => num(p.stockWh) !== 0);
+    const pieces = inWh.reduce((s, p) => s + num(p.stockWh), 0);
+    const value = inWh.reduce((s, p) => s + Math.max(0, num(p.stockWh)) * num(p.cost), 0);
+    const f = listFilter.toLowerCase();
+    const shown = inWh.filter(p => !f || String(p.name || '').toLowerCase().includes(f) || compact(p.barcode).includes(f))
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'));
+    const outOfShop = inWh.filter(p => num(p.stock) <= 0 && num(p.stockWh) > 0);
+    box.innerHTML = `
+        <div class="tot card" style="padding:0;background:none;box-shadow:none;">
+            <div><small>أصناف</small><b>${inWh.length}</b></div>
+            <div><small>قيمتها (بالكلفة)</small><b>$${value.toFixed(0)}</b></div>
+        </div>
+        <p class="muted" style="text-align:center;margin:-4px 0 12px;">مجموع الحبات: ${pieces}</p>
+        ${outOfShop.length ? `<div class="card" style="border:2px solid #ea580c;">
+            <b>⚠️ خلصو من المحل وفي منن بالمستودع (${outOfShop.length})</b>
+            <p class="muted" style="margin:4px 0 0;">جيبن عالمحل وسجّلن بـ 🚚 نقل للمحل</p>
+            ${outOfShop.slice(0, 15).map(p => `<div class="list-item"><span>${esc(p.name)}</span><b>${num(p.stockWh)}</b></div>`).join('')}
+        </div>` : ''}
+        <div class="card">
+            <input placeholder="🔍 فتّش..." value="${esc(listFilter)}" oninput="listFilter=this.value;clearTimeout(window.__lf);window.__lf=setTimeout(renderList,300)" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font-family:inherit;font-size:1rem;margin-bottom:6px;">
+            ${shown.slice(0, 300).map(p => `<div class="list-item" onclick="current=products.find(x=>x.id==='${esc(p.id)}');setMode('move')" style="cursor:pointer;">
+                <span><b>${esc(p.name)}</b><br><small class="muted">🏪 بالمحل: ${num(p.stock)}</small></span>
+                <b style="font-size:1.2rem;color:${num(p.stockWh) < 0 ? '#dc2626' : 'inherit'}">${num(p.stockWh)}</b></div>`).join('')
+                || '<p class="muted" style="text-align:center;">لسا ما في شي مسجّل بالمستودع — بلّش بـ 📋 جردة</p>'}
+            ${shown.length > 300 ? `<p class="muted" style="text-align:center;">+${shown.length - 300} كمان — فتّش لتلاقي</p>` : ''}
+        </div>`;
+    const inp = box.querySelector('input');
+    if (inp && listFilter) { inp.focus(); inp.setSelectionRange(listFilter.length, listFilter.length); }
+}
+
+// ---------- الكاميرا ----------
+let qr = null, cameraOn = false, lastCam = '', lastCamAt = 0;
+async function toggleCamera() {
+    if (cameraOn) return stopCamera();
+    if (typeof Html5Qrcode === 'undefined') return toast('مكتبة الكاميرا ما تحمّلت (بدها نت)', 'err');
+    const box = document.getElementById('camera-reader');
+    box.classList.add('on');
+    qr = qr || new Html5Qrcode('camera-reader');
+    try {
+        await qr.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 260, height: 130 }, aspectRatio: 1.6 }, code => {
+            const now = Date.now();
+            if (code === lastCam && now - lastCamAt < 1800) return;
+            lastCam = code; lastCamAt = now;
+            handleCode(normalizeCode(code));
+        });
+        cameraOn = true;
+        document.getElementById('cam-btn').className = 'btn b-blue';
+    } catch (e) {
+        box.classList.remove('on');
+        toast('ما قدرت شغّل الكاميرا: ' + (e.message || e), 'err', 5000);
+    }
+}
+function stopCamera() {
+    if (qr && cameraOn) qr.stop().catch(() => {});
+    cameraOn = false;
+    document.getElementById('camera-reader').classList.remove('on');
+    document.getElementById('cam-btn').className = 'btn b-dark';
+}
+
+// ---------- البداية ----------
+if (sessionStorage.getItem('wh_unlocked') === '1' && employee) {
+    AuthGate.require({ title: 'المستودع — Stop & Shop' }).then(start).catch(() => { document.getElementById('login').style.display = ''; });
+} else {
+    document.getElementById('emp-input').value = employee;
+}
+</script>
+</body>
+</html>

@@ -1127,6 +1127,7 @@ async function openOrderDetails(id, byDocId) {
                 ${confirmed ? '✔️ مؤكد (انخصم المخزون)' : '⏳ بانتظار التأكيد'}
             </div>
             ${window.OrderStatus ? OrderStatus.controlsHtml(docId, o) : ''}
+            <div id="od-rating"></div>
             ${row('📞 الزبون', phone ? `<a href="tel:${escapeHtml(phone)}" style="direction:ltr;display:inline-block;">${escapeHtml(phone)}</a>` : '')}
             ${row('🕒 وقت الطلب', escapeHtml(when))}
             ${row('🚚 التوصيل', escapeHtml([o.deliveryDate, o.deliveryTime].filter(x => x && x !== 'غير محدد').join(' — ')))}
@@ -1153,12 +1154,90 @@ async function openOrderDetails(id, byDocId) {
                 <button onclick="printArchiveOrder(${jsArg(docId)})" style="background:#334155;color:#fff;border:0;border-radius:10px;padding:10px;cursor:pointer;font-family:inherit;font-weight:bold;">🖨️ طباعة</button>
                 <button onclick="document.getElementById('order-details-modal').remove()" style="background:#e5e7eb;color:#111;border:0;border-radius:10px;padding:10px;cursor:pointer;font-family:inherit;">سكّر</button>
             </div>`);
+        // ⭐ تقييم الزبون (إذا الطلب وصل)
+        if (o.delivery && o.delivery.status === 'delivered') {
+            db.collection('order_ratings').doc(docId).get().then(r => {
+                const el = document.getElementById('od-rating');
+                if (!el) return;
+                if (!r.exists) { el.innerHTML = '<div style="font-size:.85rem;color:#64748b;margin:6px 0;">⭐ الزبون لسا ما قيّم</div>'; return; }
+                const rd = r.data() || {};
+                el.innerHTML = `<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px;margin:6px 0;">
+                    <b>⭐ تقييم الزبون:</b> <span style="color:#f59e0b;font-size:1.1rem;">${starsHtml(Math.max(1, Math.min(5, Number(rd.stars) || 0)))}</span>
+                    ${rd.comment ? `<div style="font-size:.9rem;">💬 ${escapeHtml(rd.comment)}</div>` : ''}</div>`;
+            }).catch(() => {});
+        }
     } catch (e) {
         console.error('openOrderDetails', e);
         box.innerHTML = card(`<p style="text-align:center;">⚠️ ما قدرت جيب الطلب: ${escapeHtml(e.message || e)}</p><button onclick="document.getElementById('order-details-modal').remove()" style="width:100%;padding:10px;border:0;border-radius:10px;background:#475569;color:#fff;font-family:inherit;">سكّر</button>`);
     }
 }
 window.openOrderDetails = openOrderDetails;
+
+// =========================================================
+// 📋 الطلبات الجارية + ⭐ التقييمات (لوحة الإدارة)
+// قراءة: آخر 30 طلب وقت تفتح الشاشة بس، وبتتسكّر المراقبة لما تسكّرها
+// =========================================================
+let activeOrdersUnsub = null;
+function openActiveOrders() {
+    if (!isAdmin) { if (typeof toggleAdmin === 'function') toggleAdmin(); return; }
+    if (!window.OrderStatus) return alert('ملف order-status.js ناقص');
+    let box = document.getElementById('active-orders-modal');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'active-orders-modal';
+        box.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99990;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px;';
+        box.innerHTML = `<div dir="rtl" style="background:#f8fafc;color:#1f2937;border-radius:16px;max-width:620px;width:100%;padding:14px;font-family:Tajawal,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.3);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="margin:0;">🛵 الطلبات الجارية <span id="active-orders-count" style="color:#c8102e;"></span></h3>
+                <button type="button" onclick="closeActiveOrders()" style="background:#ef4444;color:#fff;border:0;border-radius:8px;padding:4px 12px;cursor:pointer;">✕</button>
+            </div>
+            <div id="active-orders-list"><p style="text-align:center;">⏳...</p></div>
+            <div id="ratings-box" style="margin-top:14px;"></div>
+        </div>`;
+        box.addEventListener('click', e => { if (e.target === box) closeActiveOrders(); });
+        document.body.appendChild(box);
+    }
+    if (activeOrdersUnsub) activeOrdersUnsub();
+    activeOrdersUnsub = db.collection('orders').orderBy('timestamp', 'desc').limit(30).onSnapshot(snap => {
+        const list = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        const n = OrderStatus.renderActiveList(document.getElementById('active-orders-list'), list, { onOpen: id => openOrderDetails(id, true) });
+        const c = document.getElementById('active-orders-count');
+        if (c) c.textContent = n ? `(${n})` : '';
+    }, err => {
+        const l = document.getElementById('active-orders-list');
+        if (l) l.innerHTML = `<p style="color:#dc2626;">⚠️ ${escapeHtml(err.message || err)}</p>`;
+    });
+    loadRecentRatings();
+}
+function closeActiveOrders() {
+    if (activeOrdersUnsub) { activeOrdersUnsub(); activeOrdersUnsub = null; }
+    const b = document.getElementById('active-orders-modal');
+    if (b) b.remove();
+}
+const starsHtml = n => '★'.repeat(n) + '<span style="color:#d1d5db;">' + '★'.repeat(5 - n) + '</span>';
+async function loadRecentRatings() {
+    const box = document.getElementById('ratings-box');
+    if (!box) return;
+    try {
+        const snap = await db.collection('order_ratings').orderBy('at', 'desc').limit(15).get();
+        if (snap.empty) { box.innerHTML = '<p style="text-align:center;color:#64748b;font-size:.85rem;">⭐ لسا ما في تقييمات</p>'; return; }
+        const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const avg = rows.reduce((s, r) => s + (Number(r.stars) || 0), 0) / rows.length;
+        box.innerHTML = `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px;">
+            <b>⭐ آخر التقييمات</b> <span style="color:#f59e0b;font-weight:bold;">${avg.toFixed(1)} / 5</span> <small style="color:#64748b;">(آخر ${rows.length})</small>
+            ${rows.map(r => `<div style="border-top:1px dashed #e5e7eb;padding:7px 0;margin-top:7px;">
+                <span style="color:#f59e0b;font-size:1.05rem;">${starsHtml(Math.max(1, Math.min(5, Number(r.stars) || 0)))}</span>
+                <small style="color:#64748b;"> · ${r.at && r.at.toDate ? r.at.toDate().toLocaleString('ar-LB', { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : ''}</small>
+                <a href="#" onclick="openOrderDetails(${jsArg(r.id)}, true);return false;" style="font-size:.8rem;margin-right:6px;">الطلب</a>
+                ${r.comment ? `<div style="font-size:.88rem;color:#334155;">💬 ${escapeHtml(r.comment)}</div>` : ''}
+            </div>`).join('')}
+        </div>`;
+    } catch (e) {
+        box.innerHTML = `<p style="color:#64748b;font-size:.8rem;text-align:center;">⭐ التقييمات: ${escapeHtml(e.message || e)}</p>`;
+    }
+}
+window.openActiveOrders = openActiveOrders;
+window.closeActiveOrders = closeActiveOrders;
 
 function orderConfirmButtonHtml(order, rawId) {
     const viewBtn = `<button onclick="openOrderDetails(${jsArg(rawId)}, true)" style="background: #2563eb; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">👁️ عرض</button>`;
@@ -5908,8 +5987,10 @@ async function enableOwnerOrderPush() {
         PushClient.setConfig(null, key);
     }
     try {
+        // كزبون كمان: حتى يوصلك نفس إشعارات الأسعار والأصناف الجديدة اللي بتوصل للزبائن
+        await PushClient.subscribe('customer');
         await PushClient.subscribe('owner', key);
-        alert('✅ تمام! هالجهاز رح يوصلو إشعار بكل طلب جديد، حتى لو التطبيق مسكّر.');
+        alert('✅ تمام! هالجهاز رح يوصلو:\n🛒 إشعار بكل طلب جديد\n🏷️ ونفس إشعارات الأسعار والأصناف الجديدة اللي بتوصل للزبائن\n(حتى لو التطبيق مسكّر)');
     } catch (e) {
         if (/admin key/i.test(e.message || '')) PushClient.setConfig(null, '');
         alert('⚠️ ' + (e.message || e));

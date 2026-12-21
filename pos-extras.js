@@ -1010,6 +1010,7 @@ async function deleteStaffMember(docId) {
 // 🌐 تنبيه طلبات الموقع على الكاشير
 // ============================================================
 let webOrdersUnsub = null, webOrdersFirst = true, webPendingOrders = [];
+const webOrdersSeen = new Set();
 
 function isPendingWebOrder(o) {
     const s = String(o.status || '').toLowerCase();
@@ -1024,18 +1025,28 @@ function startWebOrdersWatcher() {
     }
     // آخر 20 طلب بس: ~20 قراءة عند فتح الكاشير، وبعدها قراءة وحدة لكل طلب جديد
     webOrdersUnsub = db.collection('orders').orderBy('timestamp', 'desc').limit(20).onSnapshot(snap => {
-        webPendingOrders = snap.docs.map(d => ({ docId: d.id, ...d.data() })).filter(isPendingWebOrder);
+        const allRecent = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        window.webRecentOrders = allRecent;
+        webPendingOrders = allRecent.filter(isPendingWebOrder);
         updateWebOrdersBadge();
-        if (!webOrdersFirst) {
-            snap.docChanges().forEach(ch => {
-                if (ch.type === 'added' && !ch.doc.metadata.hasPendingWrites && isPendingWebOrder(ch.doc.data())) notifyWebOrder(ch.doc.data());
-            });
-        }
+        if (document.getElementById('cashierDeliveries')) renderCashierDeliveries();
+        // منتذكّر شو شفنا: بعد انقطاع ورجعة، الطلبات القديمة ما بترنّ كأنها جديدة
+        snap.docChanges().forEach(ch => {
+            if (ch.type !== 'added') return;
+            const seen = webOrdersSeen.has(ch.doc.id);
+            webOrdersSeen.add(ch.doc.id);
+            const d = ch.doc.data();
+            const ts = d.timestamp && d.timestamp.toMillis ? d.timestamp.toMillis() : Date.now();
+            const fresh = Date.now() - ts < 2 * 3600000; // طلب قديم رجع للائحة (لأنو انمسح واحد) ما منرنّ عليه
+            if (!webOrdersFirst && !seen && fresh && !ch.doc.metadata.hasPendingWrites && isPendingWebOrder(d)) notifyWebOrder(d);
+        });
         webOrdersFirst = false;
         if (document.getElementById('webOrdersModal')) renderWebOrders();
     }, err => {
         console.warn('web orders watcher', err);
         webOrdersUnsub = null;
+        // كان يوقف للأبد بعد أي خطأ — هلق بيرجع يحاول لحالو
+        setTimeout(startWebOrdersWatcher, 30000);
     });
 }
 
@@ -1049,6 +1060,7 @@ function updateWebOrdersBadge() {
 function playOrderDing() {
     try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
         [880, 1175, 1568].forEach((f, i) => {
             const o = ctx.createOscillator(), g = ctx.createGain();
             o.frequency.value = f; o.type = 'sine';
@@ -1063,22 +1075,103 @@ function playOrderDing() {
     } catch (e) {}
 }
 
+// 🛒 طلب جديد: شريط كبير بيضل ظاهر + رنّة بتتكرر + عنوان التبويب بيرمش + إشعار ويندوز
+// لحد ما حدا يفتح "طلبات الموقع" (متل تابلت المطاعم بتوترز)
+let orderAlarm = { timer: null, rings: 0, titleTimer: null, baseTitle: '' };
 function notifyWebOrder(o) {
-    playOrderDing();
     const total = Number(o.total || o.totalPrice) || 0;
-    showToast(`🛒 طلب جديد من الموقع! ${o.orderId ? '#' + o.orderId : ''} — $${total.toFixed(2)} — ${o.customerPhone || ''}`, 'success');
+    const label = `${o.orderId ? '#' + o.orderId : ''} — $${total.toFixed(2)} (${xLBP(total).toLocaleString()} ل.ل)${o.customerPhone ? ' — ' + o.customerPhone : ''}`;
+    showToast('🛒 طلب جديد من الموقع! ' + label, 'success');
     const btn = document.getElementById('web-orders-btn');
     if (btn) { btn.style.animation = 'none'; btn.offsetHeight; btn.style.animation = 'xPulse 0.6s 6'; }
+
+    // الشريط الكبير
+    let bar = document.getElementById('x-order-alarm');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'x-order-alarm';
+        bar.style.cssText = 'position:fixed;top:12px;left:0;right:0;margin:0 auto;width:fit-content;z-index:100000;background:#16a34a;color:#fff;border-radius:14px;padding:14px 18px;font-family:Cairo,sans-serif;font-weight:bold;font-size:1.05rem;box-shadow:0 12px 34px rgba(0,0,0,.35);cursor:pointer;display:flex;gap:12px;align-items:center;max-width:92vw;animation:xPulse .9s infinite;';
+        bar.onclick = () => { stopOrderAlarm(); openWebOrdersModal(); };
+        document.body.appendChild(bar);
+        bar.dataset.n = '0';
+    }
+    bar.dataset.n = String(Number(bar.dataset.n) + 1);
+    const n = Number(bar.dataset.n);
+    bar.innerHTML = `<span style="font-size:1.6rem;">🛒</span><span>${n > 1 ? n + ' طلبات جديدة من الموقع!' : 'طلب جديد من الموقع!'}<br><small style="font-weight:normal;">${xEsc(label)}</small></span><span style="background:#fff;color:#16a34a;border-radius:10px;padding:6px 10px;white-space:nowrap;">👁️ شوف</span>`;
+
+    // رنّة كل 20 ثانية (10 مرات بالكتير) لحد ما تنفتح الطلبات
+    playOrderDing();
+    clearInterval(orderAlarm.timer);
+    orderAlarm.rings = 0;
+    orderAlarm.timer = setInterval(() => {
+        if (++orderAlarm.rings > 10) return clearInterval(orderAlarm.timer);
+        playOrderDing();
+    }, 20000);
+
+    // عنوان التبويب بيرمش (بيبيّن حتى لو الكاشير مش التبويب المفتوح)
+    if (!orderAlarm.titleTimer) {
+        orderAlarm.baseTitle = document.title;
+        let on = false;
+        orderAlarm.titleTimer = setInterval(() => { on = !on; document.title = on ? '🛒 طلب جديد!' : orderAlarm.baseTitle; }, 1000);
+    }
+
+    // إشعار ويندوز (إذا سامح المتصفح) — حتى لو الكاشير ظاهر
     try {
-        if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-            new Notification('🛒 طلب جديد — Stop & Shop', { body: `$${total.toFixed(2)} — ${o.customerPhone || ''}`, icon: 'logo.jpg' });
+        if ('Notification' in window && Notification.permission === 'granted') {
+            const nt = new Notification('🛒 طلب جديد — Stop & Shop', {
+                body: label, icon: 'icon-192.png', tag: 'web-order', renotify: true, requireInteraction: true
+            });
+            nt.onclick = () => { window.focus(); nt.close(); stopOrderAlarm(); openWebOrdersModal(); };
         }
     } catch (e) {}
 }
+function stopOrderAlarm() {
+    clearInterval(orderAlarm.timer); orderAlarm.timer = null;
+    if (orderAlarm.titleTimer) { clearInterval(orderAlarm.titleTimer); orderAlarm.titleTimer = null; document.title = orderAlarm.baseTitle || document.title; }
+    const bar = document.getElementById('x-order-alarm');
+    if (bar) bar.remove();
+}
+
+// زر صغير لتفعيل إشعارات ويندوز (المتصفح بيطلب كبسة من المستخدم)
+function showNotifPermissionHint() {
+    if (!('Notification' in window) || Notification.permission !== 'default' || document.getElementById('x-notif-hint')) return;
+    const b = document.createElement('button');
+    b.id = 'x-notif-hint';
+    b.type = 'button';
+    b.textContent = '🔔 فعّل تنبيه الطلبات الجديدة على هالكمبيوتر';
+    b.style.cssText = 'position:fixed;bottom:14px;left:14px;z-index:99999;background:#f59e0b;color:#111;border:0;border-radius:12px;padding:10px 14px;font-family:Cairo,sans-serif;font-weight:bold;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);';
+    b.onclick = async () => {
+        try {
+            const p = await Notification.requestPermission();
+            if (p === 'granted') { showToast('✅ تمام! رح يطلعلك تنبيه بكل طلب جديد', 'success'); new Notification('✅ تنبيه الطلبات شغّال', { body: 'هيك رح يطلع كل طلب جديد من الموقع', icon: 'icon-192.png' }); }
+            else showToast('⚠️ ما انسمح — فيك تسمح من القفل جنب العنوان فوق', 'error');
+        } catch (e) {}
+        b.remove();
+    };
+    document.body.appendChild(b);
+}
+
+// 🛵 التوصيل الجاري على الكاشير (نفس آخر 20 طلب اللي الكاشير أصلاً عم يراقبها — بلا قراءات زيادة)
+function openCashierDeliveries() {
+    if (!window.OrderStatus) { alert('ملف order-status.js ناقص'); return; }
+    xModal('cashierDeliveries', '🛵 التوصيل الجاري', `
+        <div id="cashier-deliveries-list"><p style="text-align:center;">⏳...</p></div>
+        <p style="font-size:.8rem;color:#64748b;">💡 كل كبسة بتوصّل إشعار للزبون وبتتغيّر صفحة "تتبّع طلبي" عندو. مشاركة موقع السائق من تلفون السائق (من الموقع).</p>`, 680);
+    if (!webOrdersUnsub) startWebOrdersWatcher();
+    renderCashierDeliveries();
+}
+function renderCashierDeliveries() {
+    const box = document.getElementById('cashier-deliveries-list');
+    if (!box || !window.OrderStatus) return;
+    OrderStatus.renderActiveList(box, window.webRecentOrders || []);
+}
 
 function openWebOrdersModal() {
+    stopOrderAlarm();
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
-    xModal('webOrdersModal', '🌐 طلبات الموقع (لسا ما تأكدت)', '<div id="web-orders-list"></div>', 820);
+    xModal('webOrdersModal', '🌐 طلبات الموقع (لسا ما تأكدت)', `
+        <button type="button" onclick="xCloseModal('webOrdersModal');openCashierDeliveries()" style="${X_BTN}background:#2563eb;width:100%;margin-bottom:10px;padding:10px;">🛵 التوصيل الجاري (قبول، تجهيز، بالطريق، وصل)</button>
+        <div id="web-orders-list"></div>`, 820);
     if (!webOrdersUnsub) startWebOrdersWatcher();
     renderWebOrders();
 }
@@ -1168,5 +1261,6 @@ function startPosExtras() {
     }
     try { startOffersListener(); } catch (e) { console.warn(e); }
     try { startWebOrdersWatcher(); } catch (e) { console.warn(e); }
+    setTimeout(showNotifPermissionHint, 4000);
     setTimeout(checkBackupReminder, 8000);
 }

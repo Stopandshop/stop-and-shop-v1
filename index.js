@@ -4455,6 +4455,15 @@ function imgImportParseCSV(text) {
 }
 const imgNormCode = v => String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, '').replace(/^'+/, '').toLowerCase();
 const imgNormName = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+// بالـ system القديم 22 و 022 و 0022 أصناف مختلفة! فالمطابقة "بلا أصفار" بتنقبل بس إذا الاسمين متشابهين
+function prodNameSimilar(a, b) {
+    const ta = normSearchText(a).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(w => w.length > 1);
+    const tb = normSearchText(b).replace(/[^\p{L}\p{N} ]/gu, ' ').split(' ').filter(w => w.length > 1);
+    if (!ta.length || !tb.length) return false;
+    const sb = new Set(tb);
+    const common = ta.filter(w => sb.has(w)).length;
+    return common / Math.min(ta.length, tb.length) >= 0.6;
+}
 function imgHasRealImage(p) { return productImageSrc(p) !== PRODUCT_FALLBACK_IMG; }
 
 async function openImageImport() {
@@ -4533,7 +4542,11 @@ async function imgImportRead(file) {
             if (!hit && code) {
                 const loose = code.replace(/^0+/, '');
                 // 123 بالملف ↔ 0123 بالموقع: بس إذا في صنف واحد بس بيطابق
-                if (loose) { hit = byLoose.get(loose); how = 'zeros'; }
+                if (loose) {
+                    hit = byLoose.get(loose); how = 'zeros';
+                    // 22 و 022 ممكن يكونو صنفين مختلفين: لازم الاسم يشبه (أو باركود طويل إذا ما في اسم)
+                    if (hit && hit.length === 1 && !(name ? prodNameSimilar(name, hit[0].name) : code.length >= 8)) hit = null;
+                }
             }
             if (!hit && name) { hit = byName.get(imgNormName(name)); how = 'name'; }
             if (!hit || !hit.length) { plan.notFound.push({ code: bcI >= 0 ? r[bcI] : '', name, url }); continue; }
@@ -4831,7 +4844,8 @@ async function newProdImportRead(file) {
             seen.add(code);
             if (byCode.has(code)) { plan.exists++; continue; }
             const loose = code.replace(/^0+/, '');
-            if (loose && byLoose.has(loose)) { plan.looseExists.push({ code: raw, name, site: byLoose.get(loose) }); continue; }
+            // بالـ system: 22 و 022 أصناف مختلفة. منعتبرو موجود بس إذا الاسم كمان بيشبه
+            if (loose && byLoose.has(loose) && prodNameSimilar(name, byLoose.get(loose).name)) { plan.looseExists.push({ code: raw, name, site: byLoose.get(loose) }); continue; }
             if (byName.has(imgNormName(name))) { plan.sameName.push({ code: raw, name, site: byName.get(imgNormName(name)) }); continue; }
             let price = usdI >= 0 ? newProdNum(r[usdI]) : NaN;
             let priceLBP = lbpI >= 0 ? newProdNum(r[lbpI]) : NaN;

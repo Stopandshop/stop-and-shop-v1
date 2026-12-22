@@ -1,4 +1,4 @@
-const cacheName = 'stop-shop-v60';
+const cacheName = 'stop-shop-v61';
 const staticAssets = [
   './',
   './cashier.html',
@@ -16,13 +16,15 @@ const staticAssets = [
   './push-client.js',
   './track.html',
   './order-status.js',
-  './wshish.jpg'
+  './wshish.jpg',
+  './sw-update.js'
 ];
 
 // 1. التثبيت وتخزين الملفات الأساسية
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(cacheName).then((cache) => cache.addAll(staticAssets))
+    // cache:'reload' = جيب من السيرفر، مش من كاش المتصفح القديم
+    caches.open(cacheName).then((cache) => cache.addAll(staticAssets.map((u) => new Request(u, { cache: 'reload' }))))
   );
   self.skipWaiting();
 });
@@ -62,7 +64,8 @@ self.addEventListener('fetch', (e) => {
 
   if (url.origin === self.location.origin) {
     if (isHtmlOrScript) {
-      e.respondWith(networkFirst(req));
+      // no-cache: كل مرة منسأل GitHub إذا في نسخة أجدد (بدل ما المتصفح يخبّي القديمة 10 دقايق)
+      e.respondWith(networkFirst(req, true));
     } else {
       e.respondWith(cacheFirst(req));
     }
@@ -139,10 +142,10 @@ async function cacheFirst(req) {
   }
 }
 
-async function networkFirst(req) {
+async function networkFirst(req, fresh) {
   const cache = await caches.open(cacheName);
   try {
-    const networkResponse = await fetch(req);
+    const networkResponse = await (fresh ? fetch(req, { cache: 'no-cache' }) : fetch(req));
     if (networkResponse && networkResponse.ok) {
       cache.put(req, networkResponse.clone());
     }

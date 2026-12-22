@@ -4396,6 +4396,211 @@ window.toggleFilterInputs = function() {
     }
 };
 
+// ============================================================
+// 🖼️ رفع الصور بس من ملف Excel/CSV
+// - ما بيغيّر ولا شي غير الصورة (لا سعر ولا كمية ولا اسم)
+// - ما بيعمل منتجات جديدة (الصنف اللي مش موجود بيطلع بلائحة "ما لقيتو")
+// - الصنف اللي عندو صورة حقيقية ما بينلمس → فيك تعيد رفع نفس الملف كذا مرة بلا مشكلة
+// - الباركود اللي Excel محالو الصفر من أوّلو (0123 → 123) منلاقيه، بس إذا التطابق أكيد (صنف واحد بس)
+// ============================================================
+const IMG_IMPORT_MAX_WRITES = 9000; // حد الكتابة المجاني 20,000 باليوم: منخلّي مجال لشغل المحل
+let imgImportPlan = null;
+
+function imgImportLoadXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+        s.onload = res; s.onerror = () => rej(new Error('ما قدرت حمّل قارئ Excel (بدها نت)'));
+        document.head.appendChild(s);
+    });
+}
+// قارئ CSV حقيقي (بيفهم الخانات اللي فيها فواصل أو "")
+function imgImportParseCSV(text) {
+    text = text.replace(/^\uFEFF/, '');
+    const first = text.split(/\r?\n/)[0] || '';
+    const delim = [',', ';', '\t'].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (q) {
+            if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+            else cell += ch;
+        } else if (ch === '"') q = true;
+        else if (ch === delim) { row.push(cell); cell = ''; }
+        else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && text[i + 1] === '\n') i++;
+            row.push(cell); rows.push(row); row = []; cell = '';
+        } else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => String(c).trim() !== ''));
+}
+const imgNormCode = v => String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, '').replace(/^'+/, '').toLowerCase();
+const imgNormName = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+function imgHasRealImage(p) { return productImageSrc(p) !== PRODUCT_FALLBACK_IMG; }
+
+async function openImageImport() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.xlsx,.xls,.csv';
+    inp.onchange = () => { if (inp.files[0]) imgImportRead(inp.files[0]); };
+    inp.click();
+}
+window.openImageImport = openImageImport;
+
+async function imgImportRead(file) {
+    const box = document.getElementById('img-import-status');
+    const say = (h, c) => { if (box) { box.innerHTML = h; box.style.color = c || '#334155'; } };
+    try {
+        if (productsSource !== 'full' || !Array.isArray(products) || products.length < 100) {
+            return say('⏳ استنّى لتتحمّل كل الأصناف (وضع الإدارة) وجرّب كمان مرة', '#e67e22');
+        }
+        say('⏳ عم إقرا الملف...');
+        let rows;
+        if (/\.csv$/i.test(file.name)) {
+            rows = imgImportParseCSV(await file.text());
+        } else {
+            await imgImportLoadXLSX();
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            // النص متل ما بيبيّن (بيحافظ عالأصفار إذا الخانة منسّقة 0000)، بس الأرقام الطويلة
+            // Excel بيعرضها 6.29E+12 → منرجع للرقم الحقيقي الكامل
+            const txt = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+            const raw = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+            rows = txt.map((r, i) => r.map((v, j) => {
+                const rv = raw[i] ? raw[i][j] : v;
+                if (typeof rv === 'number' && Number.isFinite(rv)) {
+                    const s = String(v).trim();
+                    if (/^0\d+$/.test(s)) return s;               // منسّقة بأصفار: منخلّيها متل ما هيي
+                    if (Number.isInteger(rv)) return rv.toFixed(0); // رقم كامل بلا E+12
+                }
+                return v;
+            }));
+        }
+        if (!rows || rows.length < 2) return say('❌ الملف فاضي', '#e74c3c');
+
+        const head = rows[0].map(h => String(h || '').trim().toLowerCase());
+        const find = (...keys) => head.findIndex(h => keys.some(k => h.includes(k)));
+        const bcI = find('barcode', 'باركود', 'bar code', 'code', 'كود');
+        const imgI = find('image', 'img', 'photo', 'picture', 'صورة', 'صوره', 'url', 'رابط');
+        const nameI = find('name', 'اسم', 'المنتج', 'product');
+        if (imgI < 0) return say('❌ ما لقيت عمود الصورة. لازم يكون اسمو image أو صورة', '#e74c3c');
+        if (bcI < 0 && nameI < 0) return say('❌ ما لقيت عمود الباركود ولا الاسم', '#e74c3c');
+
+        // فهارس من الأصناف الموجودة (بلا ولا قراءة من Firebase)
+        const byCode = new Map(), byLoose = new Map(), byName = new Map();
+        const push = (m, k, p) => { if (!k) return; const a = m.get(k); if (a) { if (!a.includes(p)) a.push(p); } else m.set(k, [p]); };
+        products.forEach(p => {
+            const c = imgNormCode(p.barcode);
+            push(byCode, c, p);
+            push(byCode, imgNormCode(p.id), p);
+            push(byLoose, c.replace(/^0+/, ''), p);
+            push(byName, imgNormName(p.name), p);
+        });
+
+        const plan = { updates: new Map(), already: 0, notFound: [], ambiguous: [], badUrl: 0, spoiled: [], total: 0 };
+        for (let i = 1; i < rows.length; i++) {
+            const r = rows[i];
+            const url = String(r[imgI] || '').trim();
+            const code = bcI >= 0 ? imgNormCode(r[bcI]) : '';
+            const name = nameI >= 0 ? String(r[nameI] || '').trim() : '';
+            if (!url && !code && !name) continue;
+            plan.total++;
+            if (!/^https?:\/\/\S+$/i.test(url) || /via\.placeholder|placehold|unsplash|flaticon\.com\/512\/679/i.test(url)) { plan.badUrl++; continue; }
+            if (/^\d+([.,]\d+)?e\+?\d+$/i.test(code)) { plan.spoiled.push({ code: r[bcI], name, url }); continue; }
+
+            let hit = code ? byCode.get(code) : null;
+            let how = 'barcode';
+            if (!hit && code) {
+                const loose = code.replace(/^0+/, '');
+                // 123 بالملف ↔ 0123 بالموقع: بس إذا في صنف واحد بس بيطابق
+                if (loose) { hit = byLoose.get(loose); how = 'zeros'; }
+            }
+            if (!hit && name) { hit = byName.get(imgNormName(name)); how = 'name'; }
+            if (!hit || !hit.length) { plan.notFound.push({ code: bcI >= 0 ? r[bcI] : '', name, url }); continue; }
+            if (hit.length > 1) { plan.ambiguous.push({ code: bcI >= 0 ? r[bcI] : '', name, url, n: hit.length }); continue; }
+            const p = hit[0];
+            if (imgHasRealImage(p)) { plan.already++; continue; }
+            if (!plan.updates.has(p.id)) plan.updates.set(p.id, { p, url, how });
+        }
+        imgImportPlan = plan;
+        const u = [...plan.updates.values()];
+        const zeros = u.filter(x => x.how === 'zeros').length, byNm = u.filter(x => x.how === 'name').length;
+        const willDo = Math.min(u.length, IMG_IMPORT_MAX_WRITES);
+        say(`
+            <div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
+                <b>📄 ${xEscImg(file.name)} — ${plan.total} سطر</b><br>
+                ✅ رح تنزل صورة لـ <b style="color:#16a34a;">${u.length}</b> صنف
+                ${zeros ? `<small>(منن ${zeros} لقيتن رغم إنو Excel محا الصفر من أوّل الباركود)</small>` : ''}
+                ${byNm ? `<small>(و${byNm} لقيتن بالاسم)</small>` : ''}<br>
+                🖼️ عندن صورة من قبل (ما رح ينلمسو): <b>${plan.already}</b><br>
+                ❓ ما لقيتن بالموقع (ما رح ينضافو): <b>${plan.notFound.length}</b><br>
+                ${plan.ambiguous.length ? `⚠️ أكتر من صنف بنفس الرقم/الاسم (ما رح ينلمسو): <b>${plan.ambiguous.length}</b><br>` : ''}
+                ${plan.spoiled.length ? `🧮 باركود خربان من Excel (متل 6.29E+12): <b>${plan.spoiled.length}</b><br>` : ''}
+                ${plan.badUrl ? `🔗 بلا رابط صورة صحيح: <b>${plan.badUrl}</b><br>` : ''}
+                ${u.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم رح نرفع ${IMG_IMPORT_MAX_WRITES} بس (حد Firebase المجاني). بكرا ارفع نفس الملف وبيكمّل من وين وقف.</span><br>` : ''}
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                    ${u.length ? `<button type="button" onclick="imgImportRun()" style="background:#16a34a;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">🖼️ نزّل الصور (${willDo})</button>` : ''}
+                    ${plan.notFound.length + plan.ambiguous.length + plan.spoiled.length ? `<button type="button" onclick="imgImportDownloadMissing()" style="background:#475569;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">⬇️ نزّل لائحة اللي ما لقيتن</button>` : ''}
+                </div>
+            </div>`);
+    } catch (e) {
+        console.error('image import', e);
+        say('❌ ' + xEscImg(e.message || e), '#e74c3c');
+    }
+}
+function xEscImg(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+let imgImportBusy = false;
+async function imgImportRun() {
+    const plan = imgImportPlan;
+    if (!plan || imgImportBusy) return;
+    const list = [...plan.updates.values()].filter(x => !imgHasRealImage(x.p)).slice(0, IMG_IMPORT_MAX_WRITES);
+    if (!list.length) return alert('ما في شي لينرفع');
+    if (!confirm(`🖼️ رح تنزل صورة لـ ${list.length} صنف.\nما رح يتغيّر ولا شي غير الصورة.\n\nكمّل؟`)) return;
+    imgImportBusy = true;
+    const box = document.getElementById('img-import-status');
+    let done = 0;
+    try {
+        for (let i = 0; i < list.length; i += 400) {
+            const part = list.slice(i, i + 400);
+            const batch = db.batch();
+            part.forEach(x => batch.update(db.collection('products').doc(String(x.p.id)), { image: x.url, imageSource: 'excel', ...productStamp() }));
+            await batch.commit();
+            part.forEach(x => {
+                x.p.image = x.url; x.p.imageSource = 'excel';
+                if (window.ProductSync) ProductSync.putLocal({ id: String(x.p.id), image: x.url, imageSource: 'excel' });
+            });
+            done += part.length;
+            if (box) box.innerHTML = `⏳ نزلت ${done} / ${list.length} صورة...`;
+        }
+        if (box) { box.innerHTML = `✅ نزلت ${done} صورة! الموقع بيبيّنن بعد شوي (لما يتحدّث الكتالوج).`; box.style.color = '#16a34a'; }
+        alert(`✅ نزلت ${done} صورة.\nإذا بقيان أصناف، ارفع نفس الملف بكرا وبيكمّل لحالو.`);
+        try { if (typeof rebuildWebCatalogNow === 'function' && confirm('بدك حدّث كتالوج الموقع هلق حتى تبيّن الصور للزبائن دغري؟')) rebuildWebCatalogNow(); } catch (e) {}
+    } catch (e) {
+        console.error('image import run', e);
+        if (box) { box.innerHTML = `⚠️ وقف بعد ${done} صورة: ${xEscImg(e.message || e)}<br>ارفع نفس الملف كمان مرة وبيكمّل من وين وقف.`; box.style.color = '#e67e22'; }
+    } finally { imgImportBusy = false; }
+}
+window.imgImportRun = imgImportRun;
+
+function imgImportDownloadMissing() {
+    const plan = imgImportPlan;
+    if (!plan) return;
+    const rows = [['barcode', 'name', 'image', 'السبب']];
+    plan.notFound.forEach(x => rows.push([x.code, x.name, x.url, 'مش موجود بالموقع']));
+    plan.ambiguous.forEach(x => rows.push([x.code, x.name, x.url, `${x.n} أصناف بنفس الرقم/الاسم`]));
+    plan.spoiled.forEach(x => rows.push([x.code, x.name, x.url, 'الباركود خربان من Excel']));
+    const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'صور-ما-لقيتن.csv';
+    a.click();
+}
+window.imgImportDownloadMissing = imgImportDownloadMissing;
+
 // الدالة الأساسية والمحمية لقراءة ومعالجة الملف ورفعه لـ Firebase
 window.processAndUploadCSV = function() {
     const fileInput = document.getElementById('csv-file-input');

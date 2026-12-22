@@ -67,30 +67,65 @@ const X_INPUT = 'padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font
 let debtCache = [];
 
 // من حاسبة الدفع: الزبون ما دفع (أو دفع جزء) → الباقي بيصير دين عليه
+// 📒 الدين بيتسجّل بالاسم أو بالرقم: الحساب بالرقم مفتاحو الرقم، وبالاسم بس مفتاحو "n_" + الاسم
+function xNormName(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+function xDebtKeyForName(n) { return 'n_' + xNormName(n).replace(/[\/.#$\[\]]/g, '-').slice(0, 80); }
+function xDebtKey(d) { return String((d && (d.key || d.phone)) || ''); }
+function xDebtLabel(d) { return (d && (d.name || d.phone)) || '-'; }
+function xEnsureDebtCache() {
+    if (!debtCache.length) { try { debtCache = JSON.parse(localStorage.getItem('stopshop_debts_cache_v1') || '[]'); } catch (e) {} }
+}
+function xFindDebtByName(name) {
+    const n = xNormName(name);
+    if (!n) return null;
+    return debtCache.find(d => xNormName(d.name) === n) || null;
+}
+// بيرجع { key, phone, name, existing } أو null إذا لغى
+async function xPickDebtCustomer(opts = {}) {
+    xEnsureDebtCache();
+    let phone = opts.noAuto ? '' : ((document.getElementById('customer-phone')?.value || '').trim() || (wholesaleCustomer && wholesaleCustomer.phone) || '');
+    let name = opts.noAuto ? '' : ((wholesaleCustomer && wholesaleCustomer.name) || '');
+    if (!phone && !name) {
+        const raw = prompt('📒 اسم الزبون (أو رقم تلفونو إذا بدك):', '');
+        if (raw === null || !raw.trim()) return null;
+        const asPhone = xCleanPhone(raw);
+        if (/^[\d\s+\-()]+$/.test(raw.trim()) && xValidPhone(asPhone)) phone = asPhone;
+        else name = raw.trim().slice(0, 60);
+    }
+    let key, existing = null;
+    if (phone) {
+        phone = xCleanPhone(phone);
+        if (!xValidPhone(phone)) { alert('رقم التلفون مش صحيح'); return null; }
+        key = phone;
+        existing = debtCache.find(d => xDebtKey(d) === key) || null;
+    } else {
+        // في حساب بنفس الاسم؟ منكمّل عليه (حتى لو كان مسجّل برقم)
+        existing = xFindDebtByName(name);
+        key = existing ? xDebtKey(existing) : xDebtKeyForName(name);
+        if (existing && existing.phone) phone = existing.phone;
+    }
+    if (navigator.onLine) {
+        try {
+            const snap = await Promise.race([db.collection('debts').doc(key).get(), new Promise(r => setTimeout(() => r(null), 4000))]);
+            if (snap && snap.exists) existing = { key, ...snap.data() };
+        } catch (e) { console.warn('debt lookup', e); }
+    }
+    name = name || (existing && existing.name) || '';
+    if (!name && !opts.skipNameAsk) {
+        const n = prompt('اسم الزبون (لتعرفو بالدفتر):', '');
+        if (n === null) return null;
+        name = n.trim().slice(0, 60);
+    }
+    return { key, phone: phone || '', name, existing };
+}
+
 async function payAsDebt() {
     if (!Array.isArray(cart) || !cart.length) { showToast('⚠️ السلة فارغة!', 'warning'); return; }
     const totals = getCurrentInvoiceTotals();
-    let phone = (document.getElementById('customer-phone')?.value || '').trim() || (wholesaleCustomer && wholesaleCustomer.phone) || '';
-    if (!phone) {
-        phone = prompt('📒 رقم تلفون الزبون (لدفتر الديون):', '');
-        if (!phone) return;
-    }
-    phone = xCleanPhone(phone);
-    if (!xValidPhone(phone)) { alert('رقم التلفون مش صحيح'); return; }
-
-    let existing = debtCache.find(d => d.phone === phone) || null;
-    if (navigator.onLine) {
-        try {
-            const snap = await db.collection('debts').doc(phone).get();
-            if (snap.exists) existing = { phone, ...snap.data() };
-        } catch (e) { console.warn('debt lookup', e); }
-    }
-    let name = (existing && existing.name) || (wholesaleCustomer && wholesaleCustomer.name) || '';
-    if (!name) {
-        const n = prompt('اسم الزبون (لتعرفو بالدفتر):', '');
-        if (n === null) return;
-        name = n.trim().slice(0, 60);
-    }
+    const who = await xPickDebtCustomer();
+    if (!who) return;
+    const { key, phone, existing } = who;
+    const name = who.name;
 
     // شو دفع (دولار + ليرة) وشو ناقصو — نفس حساب شاشة الدفع
     const st = typeof getCalcPaymentState === 'function' ? getCalcPaymentState() : null;
@@ -103,7 +138,7 @@ async function payAsDebt() {
     const paidTxt = st && st.hasInput
         ? [st.usdIn > 0 ? `$${st.usdIn.toFixed(2)}` : '', st.lbpIn > 0 ? `${st.lbpIn.toLocaleString()} ل.ل` : ''].filter(Boolean).join(' + ')
         : '';
-    const msg = `📒 دين على: ${name || phone} (${phone})\n\n` +
+    const msg = `📒 دين على: ${name || phone}${phone && name ? ` (${phone})` : ''}${existing ? '' : '  🆕 حساب جديد'}\n\n` +
         `الفاتورة: ${(st ? st.dueLBP : xLBP(totals.totalUSD)).toLocaleString()} ل.ل ($${totals.totalUSD.toFixed(2)})\n` +
         (paidTxt ? `دفع هلق: ${paidTxt}\n` : 'ما دفع شي\n') +
         `الباقي دين: ${debtLBP.toLocaleString()} ل.ل ($${debtAmt.toFixed(2)})\n\n` +
@@ -111,7 +146,7 @@ async function payAsDebt() {
         `OK = سجّل واطبع الفاتورة`;
     if (!confirm(msg)) return;
 
-    window.pendingDebtSale = { phone, name, amountUSD: debtAmt };
+    window.pendingDebtSale = { key, phone, name, amountUSD: debtAmt };
     lastPaymentMeta = {
         method: wholesaleCustomer ? 'Wholesale Debt' : 'Debt',
         receivedUSD: paidUSD,
@@ -121,9 +156,10 @@ async function payAsDebt() {
         debtUSD: debtAmt, debtLBP, debtName: name, debtPhone: phone,
         debtOldBalanceUSD: oldBal, debtNewBalanceUSD: newBal
     };
-    const idx = debtCache.findIndex(d => d.phone === phone);
-    const updated = { phone, name, balanceUSD: newBal, lastAt: new Date().toISOString(), entries: (existing && existing.entries) || [] };
+    const idx = debtCache.findIndex(d => xDebtKey(d) === key);
+    const updated = { key, phone, name, balanceUSD: newBal, lastAt: new Date().toISOString(), entries: (existing && existing.entries) || [] };
     if (idx >= 0) debtCache[idx] = updated; else debtCache.push(updated);
+    try { localStorage.setItem('stopshop_debts_cache_v1', JSON.stringify(debtCache)); } catch (e) {}
     // فاتورة الدين بتنطبع دايماً (حتى لو فتحنا الشاشة من F9)
     pendingShortcutAction = 'F10';
     await confirmCalcAndProceed({ fromDebt: true });
@@ -168,7 +204,7 @@ async function loadDebtBook(force) {
     try {
         if (!navigator.onLine) throw new Error('offline');
         const snap = await db.collection('debts').where('balanceUSD', '>', 0).get();
-        debtCache = snap.docs.map(d => ({ phone: d.id, ...d.data() }));
+        debtCache = snap.docs.map(d => { const x = d.data() || {}; return { ...x, key: d.id, phone: x.phone !== undefined ? String(x.phone || '') : (d.id.startsWith('n_') ? '' : d.id) }; });
         try { localStorage.setItem('stopshop_debts_cache_v1', JSON.stringify(debtCache)); } catch (e) {}
     } catch (e) {
         try { debtCache = JSON.parse(localStorage.getItem('stopshop_debts_cache_v1') || '[]'); } catch (_) { debtCache = []; }
@@ -183,7 +219,7 @@ function renderDebtBook() {
     const q = (document.getElementById('debt-search')?.value || '').trim().toLowerCase();
     const rows = debtCache
         .filter(d => (Number(d.balanceUSD) || 0) > 0.009)
-        .filter(d => !q || String(d.name || '').toLowerCase().includes(q) || String(d.phone).includes(q))
+        .filter(d => !q || String(d.name || '').toLowerCase().includes(q) || String(d.phone || '').includes(q))
         .sort((a, b) => (Number(b.balanceUSD) || 0) - (Number(a.balanceUSD) || 0));
     const total = debtCache.reduce((s, d) => s + Math.max(0, Number(d.balanceUSD) || 0), 0);
     const sum = document.getElementById('debt-summary');
@@ -193,14 +229,14 @@ function renderDebtBook() {
             <thead><tr><th>الزبون</th><th>الرقم</th><th>الدين</th><th>آخر حركة</th><th></th></tr></thead>
             <tbody>${rows.map(d => `
                 <tr>
-                    <td><b>${xEsc(d.name || '-')}</b></td>
-                    <td style="direction:ltr;">${xEsc(d.phone)}</td>
+                    <td><b>${xEsc(xDebtLabel(d))}</b></td>
+                    <td style="direction:ltr;">${d.phone ? xEsc(d.phone) : '<span style="color:#94a3b8;">—</span>'}</td>
                     <td style="color:#7c3aed;font-weight:900;">${xMoney(d.balanceUSD)}</td>
                     <td>${xFmtDate(d.lastAt)}</td>
                     <td style="white-space:nowrap;">
-                        <button type="button" onclick="payDebt('${xEsc(d.phone)}')" style="${X_BTN}background:#16a34a;">💰 تسديد</button>
-                        <button type="button" onclick="showDebtHistory('${xEsc(d.phone)}')" style="${X_BTN}background:#475569;">📜</button>
-                        <button type="button" onclick="remindDebt('${xEsc(d.phone)}')" style="${X_BTN}background:#25D366;">📲</button>
+                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="payDebt(this.dataset.k)" style="${X_BTN}background:#16a34a;">💰 تسديد</button>
+                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="showDebtHistory(this.dataset.k)" style="${X_BTN}background:#475569;">📜</button>
+                        ${d.phone ? `<button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="remindDebt(this.dataset.k)" style="${X_BTN}background:#25D366;">📲</button>` : ''}
                     </td>
                 </tr>`).join('')}</tbody>
         </table>` : '<p style="text-align:center;color:#64748b;padding:20px;">✓ ما في ديون مسجّلة</p>';
@@ -213,11 +249,12 @@ function xParseAmount(raw) {
     return n >= 1000 ? { usd: xRound2(n / xRate()), lbp: n, isLBP: true } : { usd: xRound2(n), lbp: xLBP(n), isLBP: false };
 }
 
-async function payDebt(phone) {
-    const d = debtCache.find(x => x.phone === phone);
+async function payDebt(key) {
+    const d = debtCache.find(x => xDebtKey(x) === key);
+    const phone = d ? d.phone : '';
     if (!d) return;
     const bal = Number(d.balanceUSD) || 0;
-    const raw = prompt(`💰 تسديد من ${d.name || phone}\nالدين: $${bal.toFixed(2)} (${xLBP(bal).toLocaleString()} ل.ل)\n\nاكتب المبلغ بالدولار (مثلاً 10)\nأو بالليرة (مثلاً 500000):`, bal.toFixed(2));
+    const raw = prompt(`💰 تسديد من ${xDebtLabel(d)}\nالدين: $${bal.toFixed(2)} (${xLBP(bal).toLocaleString()} ل.ل)\n\nاكتب المبلغ بالدولار (مثلاً 10)\nأو بالليرة (مثلاً 500000):`, bal.toFixed(2));
     if (raw === null) return;
     const amt = xParseAmount(raw);
     if (!amt) { alert('مبلغ مش صحيح'); return; }
@@ -226,11 +263,11 @@ async function payDebt(phone) {
         if (!confirm(`المبلغ ($${usd.toFixed(2)}) أكبر من الدين. منسجّل $${bal.toFixed(2)} بس (والباقي رجّعو للزبون). ماشي؟`)) return;
         usd = xRound2(bal);
     }
-    if (!confirm(`تأكيد: قبضت $${usd.toFixed(2)}${amt.isLBP ? ` (${amt.lbp.toLocaleString()} ل.ل)` : ''} من ${d.name || phone}؟`)) return;
+    if (!confirm(`تأكيد: قبضت $${usd.toFixed(2)}${amt.isLBP ? ` (${amt.lbp.toLocaleString()} ل.ل)` : ''} من ${xDebtLabel(d)}؟`)) return;
     if (!navigator.onLine) { showToast('📴 لازم يكون في إنترنت لتسجيل التسديد', 'error'); return; }
 
     try {
-        const ref = db.collection('debts').doc(phone);
+        const ref = db.collection('debts').doc(key);
         const left = await db.runTransaction(async tx => {
             const s = await tx.get(ref);
             if (!s.exists) throw new Error('الزبون مش موجود بالدفتر');
@@ -243,12 +280,12 @@ async function payDebt(phone) {
             tx.update(ref, { balanceUSD: next, entries, lastAt: new Date().toISOString(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
             return { next, pay };
         });
-        recordShiftSale({ kind: 'debt_payment', employee: currentEmployee, phone, amountUSD: left.pay, method: 'Cash', date: new Date().toISOString() });
+        recordShiftSale({ kind: 'debt_payment', employee: currentEmployee, phone, debtName: d.name || '', amountUSD: left.pay, method: 'Cash', date: new Date().toISOString() });
         d.balanceUSD = left.next;
         d.lastAt = new Date().toISOString();
         renderDebtBook();
         showToast(`✅ انسجّل التسديد $${left.pay.toFixed(2)} — باقي عليه $${left.next.toFixed(2)}`, 'success');
-        if (confirm('بدك تبعتلو رسالة واتساب بالتسديد والرصيد الباقي؟')) {
+        if (phone && confirm('بدك تبعتلو رسالة واتساب بالتسديد والرصيد الباقي؟')) {
             window.open(xWhatsAppUrl(phone, `مرحبا ${d.name || ''} 👋\nوصلنا منك $${left.pay.toFixed(2)} — شكراً 🙏\nالباقي على حسابك عند Stop & Shop: $${left.next.toFixed(2)} (${xLBP(left.next).toLocaleString()} ل.ل)`), '_blank');
         }
     } catch (e) {
@@ -259,18 +296,16 @@ async function payDebt(phone) {
 
 async function addManualDebt() {
     if (!(await verifyReportsArchivePin())) return;
-    const p = prompt('رقم تلفون الزبون:', '');
-    if (!p) return;
-    const phone = xCleanPhone(p);
-    if (!xValidPhone(phone)) { alert('رقم مش صحيح'); return; }
-    const existing = debtCache.find(d => d.phone === phone);
-    const name = (prompt('اسم الزبون:', existing ? existing.name || '' : '') || '').trim().slice(0, 60);
-    const amt = xParseAmount(prompt('قيمة الدين (بالدولار، أو بالليرة إذا رقم كبير):', ''));
+    if (!navigator.onLine) { showToast('📴 لازم يكون في إنترنت', 'error'); return; }
+    const who = await xPickDebtCustomer({ noAuto: true });
+    if (!who) return;
+    const { key, phone } = who;
+    const name = who.name;
+    const amt = xParseAmount(prompt(`قيمة الدين على ${name || phone} (بالدولار، أو بالليرة إذا رقم كبير):`, ''));
     if (!amt) return;
     const note = (prompt('ملاحظة (اختياري):', 'دين قديم من الدفتر') || '').slice(0, 120);
-    if (!navigator.onLine) { showToast('📴 لازم يكون في إنترنت', 'error'); return; }
     try {
-        const ref = db.collection('debts').doc(phone);
+        const ref = db.collection('debts').doc(key);
         await db.runTransaction(async tx => {
             const s = await tx.get(ref);
             const dd = s.exists ? (s.data() || {}) : {};
@@ -290,12 +325,12 @@ async function addManualDebt() {
     }
 }
 
-function showDebtHistory(phone) {
-    const d = debtCache.find(x => x.phone === phone);
+function showDebtHistory(key) {
+    const d = debtCache.find(x => xDebtKey(x) === key);
     if (!d) return;
     const label = { sale: '🧾 فاتورة', payment: '💰 تسديد', manual: '✍️ يدوي', refund: '↩️ مرتجع' };
     const entries = (d.entries || []).slice().reverse();
-    xModal('debtHistoryModal', `📜 حساب ${xEsc(d.name || phone)}`, `
+    xModal('debtHistoryModal', `📜 حساب ${xEsc(xDebtLabel(d))}`, `
         <div style="margin-bottom:8px;font-weight:bold;">الرصيد الحالي: <span style="color:#7c3aed;">${xMoney(d.balanceUSD)}</span></div>
         <table class="report-table" style="width:100%;">
             <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>تفاصيل</th></tr></thead>
@@ -310,9 +345,10 @@ function showDebtHistory(phone) {
         <p style="font-size:.78rem;color:#64748b;">آخر 80 حركة بس بتنعرض.</p>`, 640);
 }
 
-function remindDebt(phone) {
-    const d = debtCache.find(x => x.phone === phone);
-    if (!d) return;
+function remindDebt(key) {
+    const d = debtCache.find(x => xDebtKey(x) === key);
+    if (!d || !d.phone) return;
+    const phone = d.phone;
     window.open(xWhatsAppUrl(phone, `مرحبا ${d.name || ''} 👋\nتذكير لطيف من Stop & Shop 🛒\nالرصيد على حسابك: $${(Number(d.balanceUSD) || 0).toFixed(2)} (${xLBP(d.balanceUSD).toLocaleString()} ل.ل)\nشكراً إلك 🙏`), '_blank');
 }
 

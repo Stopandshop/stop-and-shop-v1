@@ -3011,10 +3011,10 @@
                 const uSnap = uRef ? await tx.get(uRef) : null;
 
                 // 📒 إذا الفاتورة كانت دين: الإرجاع بينقّص الدين أولاً، والباقي بيرجع كاش
-                const saleDebt = fd.debt && Number(fd.debt.amountUSD) > 0 && fd.debt.phone ? fd.debt : null;
+                const saleDebt = fd.debt && Number(fd.debt.amountUSD) > 0 && (fd.debt.key || fd.debt.phone) ? fd.debt : null;
                 const debtLeftOnSale = saleDebt ? Math.max(0, Number(saleDebt.amountUSD) - (Number(fd.debtRefundedUSD) || 0)) : 0;
                 const debtCut = Math.round(Math.min(refundUSD, debtLeftOnSale) * 100) / 100;
-                const dRef = debtCut > 0 ? db.collection('debts').doc(String(saleDebt.phone)) : null;
+                const dRef = debtCut > 0 ? db.collection('debts').doc(String(saleDebt.key || saleDebt.phone)) : null;
                 const dSnap = dRef ? await tx.get(dRef) : null;
 
                 // ---- الكتابات ----
@@ -3294,9 +3294,9 @@
         const loyaltyUserSnap = loyaltyUserRef ? await transaction.get(loyaltyUserRef) : null;
 
         // 📒 دفتر الديون (قراءة قبل الكتابة)
-        const debtInfo = invoicePayload.debt && Number(invoicePayload.debt.amountUSD) > 0 && invoicePayload.debt.phone
+        const debtInfo = invoicePayload.debt && Number(invoicePayload.debt.amountUSD) > 0 && (invoicePayload.debt.key || invoicePayload.debt.phone)
             ? invoicePayload.debt : null;
-        const debtRef = debtInfo ? db.collection('debts').doc(String(debtInfo.phone)) : null;
+        const debtRef = debtInfo ? db.collection('debts').doc(String(debtInfo.key || debtInfo.phone)) : null;
         const debtSnap = debtRef ? await transaction.get(debtRef) : null;
 
         // كل القراءات تسبق الكتابات داخل Firestore Transaction.
@@ -3412,7 +3412,7 @@
             entries.push({ type: 'sale', invoice: recordId, amountUSD: amt, totalUSD: Number(invoicePayload.totalUSD) || 0,
                 at: invoicePayload.date || new Date().toISOString(), employee: invoicePayload.employee || '' });
             transaction.set(debtRef, {
-                phone: String(debtInfo.phone),
+                phone: String(debtInfo.phone || ''),
                 name: debtInfo.name || dd.name || '',
                 balanceUSD: nextBal,
                 entries,

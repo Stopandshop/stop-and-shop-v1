@@ -1,4 +1,4 @@
-const cacheName = 'stop-shop-v63';
+const cacheName = 'stop-shop-v64';
 const staticAssets = [
   './',
   './cashier.html',

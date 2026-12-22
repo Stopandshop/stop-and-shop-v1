@@ -278,6 +278,15 @@
                 </div>
                 <div id="names-import-status" style="margin-top:10px;font-weight:bold;"></div>
             </div>
+            <div style="background:#fff7ed;padding:16px;border-radius:12px;border:2px solid #fb923c;margin:20px 0;font-family:'Tajawal',sans-serif;">
+                <h4 style="margin:0 0 6px;color:#9a3412;">➕ زيد الأصناف الجديدة بس (من Excel)</h4>
+                <p style="font-size:.88rem;color:#475569;margin:0 0 10px;line-height:1.7;">
+                    ارفع ملف الـ system كلو. بيزيد بس الأصناف اللي <b>مش موجودة</b> بالموقع.<br>
+                    🔒 الصنف الموجود <b>ما بينلمس أبداً</b>: لا صورة ولا سعر ولا كمية ولا اسم.
+                </p>
+                <button type="button" onclick="openNewProductsImport()" style="background:#ea580c;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:bold;cursor:pointer;font-family:inherit;">📂 اختار الملف</button>
+                <div id="newprod-import-status" style="margin-top:10px;font-weight:bold;"></div>
+            </div>
             <div id="csv-upload-section" style="background: #f8f9fa; padding: 20px; border-radius: 12px; border: 2px dashed #3498db; margin: 20px 0; font-family: 'Tajawal', sans-serif;">
     <p style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 10px;font-size:.85rem;margin:0 0 10px;">⚠️ انتبه: هيدا الاستيراد بيكتب فوق <b>السعر والكمية والكلفة والصورة</b> لكل صنف بالملف. للصور بس استعمل المربّع الأخضر فوق.</p>
     <h3 style="color: #2c3e50; margin-top: 0;"><i class="fas fa-file-upload"></i> استيراد المنتجات من ملف CSV إلى Firebase</h3>

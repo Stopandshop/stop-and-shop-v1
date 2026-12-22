@@ -4755,6 +4755,184 @@ async function namesImportRun() {
 }
 window.namesImportRun = namesImportRun;
 
+// ============================================================
+// ➕ زيادة الأصناف الجديدة بس من ملف الـ system
+// الصنف الموجود (بالباركود، أو نفس الباركود بلا أصفار، أو نفس الاسم) ما بينلمس أبداً
+// قبل الكتابة منتأكّد من السيرفر إنو الـ doc مش موجود (قراءة وحدة لكل صنف موجود بس)
+// ============================================================
+let newProdPlan = null;
+function openNewProductsImport() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.xlsx,.xls,.csv';
+    inp.onchange = () => { if (inp.files[0]) newProdImportRead(inp.files[0]); };
+    inp.click();
+}
+window.openNewProductsImport = openNewProductsImport;
+
+function newProdNum(v) {
+    const n = parseFloat(String(v == null ? '' : v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,\s$]/g, ''));
+    return Number.isFinite(n) ? n : NaN;
+}
+function newProdDocId(code) {
+    if (/^[A-Za-z0-9_-]{1,100}$/.test(code) && !/^__.*__$/.test(code)) return code;
+    let h = 5381;
+    for (let i = 0; i < code.length; i++) h = ((h << 5) + h + code.charCodeAt(i)) >>> 0;
+    return 'product_bc_' + h.toString(36);
+}
+
+async function newProdImportRead(file) {
+    const box = document.getElementById('newprod-import-status');
+    const say = (h, c) => { if (box) { box.innerHTML = h; box.style.color = c || '#334155'; } };
+    try {
+        if (productsSource !== 'full' || products.length < 100) return say('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة', '#e67e22');
+        say('⏳ عم إقرا الملف...');
+        let rows;
+        if (/\.csv$/i.test(file.name)) rows = imgImportParseCSV(await file.text());
+        else {
+            await imgImportLoadXLSX();
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        }
+        const head = (rows[0] || []).map(h => String(h || '').trim().toLowerCase());
+        const col = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+        const bcI = col('barcode', 'باركود', 'الباركود');
+        const nameI = col('descrip', 'name', 'اسم', 'الاسم', 'اسم المنتج');
+        const usdI = col('بيع', 'price', 'sell');
+        const lbpI = col('سعر البيع', 'pricelbp');
+        const costI = col('شراء', 'cost');
+        const qtyI = col('qty', 'stock', 'الكمية', 'كمية');
+        if (bcI < 0 || nameI < 0 || (usdI < 0 && lbpI < 0)) return say('❌ ما لقيت أعمدة الباركود والاسم والسعر بالملف', '#e74c3c');
+        const rate = typeof exchangeRate === 'number' && exchangeRate > 0 ? exchangeRate : 89500;
+
+        const byCode = new Map(), byLoose = new Map(), byName = new Map();
+        products.forEach(p => {
+            [imgNormCode(p.barcode), imgNormCode(p.id)].forEach(c => {
+                if (!c) return;
+                byCode.set(c, p);
+                const l = c.replace(/^0+/, '');
+                if (l) byLoose.set(l, p);
+            });
+            const n = imgNormName(p.name);
+            if (n) byName.set(n, p);
+        });
+        const plan = { add: [], exists: 0, looseExists: [], sameName: [], noCode: 0, spoiled: [], badPrice: [], dupInFile: 0 };
+        const seen = new Set();
+        for (let i = 1; i < rows.length; i++) {
+            const r = rows[i];
+            const raw = String(r[bcI] == null ? '' : r[bcI]).trim();
+            const name = String(r[nameI] || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+            if (!name) continue;
+            if (!raw) { plan.noCode++; continue; }
+            if (/e\+/i.test(raw)) { plan.spoiled.push({ code: raw, name }); continue; }
+            const code = imgNormCode(raw);
+            if (seen.has(code)) { plan.dupInFile++; continue; }
+            seen.add(code);
+            if (byCode.has(code)) { plan.exists++; continue; }
+            const loose = code.replace(/^0+/, '');
+            if (loose && byLoose.has(loose)) { plan.looseExists.push({ code: raw, name, site: byLoose.get(loose) }); continue; }
+            if (byName.has(imgNormName(name))) { plan.sameName.push({ code: raw, name, site: byName.get(imgNormName(name)) }); continue; }
+            let price = usdI >= 0 ? newProdNum(r[usdI]) : NaN;
+            let priceLBP = lbpI >= 0 ? newProdNum(r[lbpI]) : NaN;
+            if (!(price > 0) && priceLBP > 0) price = Math.round((priceLBP / rate) * 100) / 100;
+            if (!(price > 0)) { plan.badPrice.push({ code: raw, name }); continue; }
+            if (!(priceLBP > 0)) priceLBP = Math.round((price * rate) / 500) * 500;
+            const cost = costI >= 0 ? Math.max(0, newProdNum(r[costI]) || 0) : 0;
+            const stock = qtyI >= 0 ? Math.max(0, Math.floor(newProdNum(r[qtyI]) || 0)) : 0;
+            plan.add.push({ docId: newProdDocId(raw), code: raw, name, price, priceLBP, cost, stock });
+        }
+        newProdPlan = plan;
+        const short = plan.add.filter(x => x.code.length <= 3).length;
+        const willDo = Math.min(plan.add.length, IMG_IMPORT_MAX_WRITES);
+        const skipped = plan.looseExists.length + plan.sameName.length + plan.spoiled.length + plan.badPrice.length;
+        say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
+            <b>📄 ${xEscImg(file.name)}</b><br>
+            ➕ أصناف جديدة رح تنزاد: <b style="color:#ea580c;font-size:1.1rem;">${plan.add.length}</b>${short ? ` (منهن ${short} باركودها رقمين أو 3)` : ''}<br>
+            🔒 موجودة بالموقع وما رح تنلمس: <b>${plan.exists}</b><br>
+            ${plan.looseExists.length ? `⚠️ موجودة بس الباركود مختلف بالأصفار (تركناها): ${plan.looseExists.length}<br>` : ''}
+            ${plan.sameName.length ? `⚠️ في صنف بالموقع بنفس الاسم (تركناها حتى ما تتكرّر): ${plan.sameName.length}<br>` : ''}
+            ${plan.badPrice.length ? `💲 بلا سعر (تركناها): ${plan.badPrice.length}<br>` : ''}
+            ${plan.spoiled.length ? `❌ باركود خربان من Excel: ${plan.spoiled.length}<br>` : ''}
+            ${plan.noCode ? `· بلا باركود: ${plan.noCode}` : ''}${plan.dupInFile ? ` · مكرّرة بالملف: ${plan.dupInFile}` : ''}<br>
+            ${plan.add.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ أمثلة</summary>${plan.add.slice(0, 15).map(x => `<div style="font-size:.85rem;">${xEscImg(x.code)} — ${xEscImg(x.name)} — <b>$${x.price}</b> · كمية ${x.stock}</div>`).join('')}</details>` : ''}
+            ${plan.add.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم ${IMG_IMPORT_MAX_WRITES} بس. بكرا ارفع نفس الملف وبيكمّل.</span><br>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            ${plan.add.length ? `<button type="button" onclick="newProdImportRun()" style="background:#ea580c;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">➕ زيد ${willDo} صنف</button>` : ''}
+            <button type="button" onclick="newProdDownloadReport()" style="background:#475569;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">⬇️ لائحة الجديد واللي تركناه</button>
+            </div>
+            ${skipped ? '<small style="color:#64748b;">اللي تركناهن بتلاقيهن باللائحة، فيك تزيدهن بإيدك إذا بدك.</small>' : ''}
+        </div>`);
+    } catch (e) { console.error('new products import', e); say('❌ ' + xEscImg(e.message || e), '#e74c3c'); }
+}
+
+function newProdDownloadReport() {
+    const plan = newProdPlan;
+    if (!plan) return;
+    const rows = [['barcode', 'name', 'price_usd', 'stock', 'الحالة', 'الصنف بالموقع']];
+    plan.add.forEach(x => rows.push([x.code, x.name, x.price, x.stock, 'جديد رح ينزاد', '']));
+    plan.looseExists.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: باركود قريب موجود', `${x.site.barcode || x.site.id} — ${x.site.name || ''}`]));
+    plan.sameName.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: نفس الاسم موجود', `${x.site.barcode || x.site.id} — ${x.site.name || ''}`]));
+    plan.badPrice.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: بلا سعر', '']));
+    plan.spoiled.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: الباركود خربان', '']));
+    namesCsvDownload(rows, `اصناف-جديدة-${new Date().toISOString().slice(0, 10)}.csv`);
+}
+window.newProdDownloadReport = newProdDownloadReport;
+
+let newProdBusy = false;
+async function newProdImportRun() {
+    const plan = newProdPlan;
+    if (!plan || newProdBusy) return;
+    const list = plan.add.slice(0, IMG_IMPORT_MAX_WRITES);
+    if (!confirm(`➕ رح ينزاد ${list.length} صنف جديد.\nالأصناف الموجودة ما رح تنلمس.\n\nكمّل؟`)) return;
+    newProdBusy = true;
+    const box = document.getElementById('newprod-import-status');
+    let done = 0, already = 0;
+    const FP = firebase.firestore.FieldPath;
+    try {
+        for (let i = 0; i < list.length; i += 300) {
+            const part = list.slice(i, i + 300);
+            // تأكيد من السيرفر: إذا الـ doc موجود (حتى لو مش بالنسخة المحلية) منتركو
+            const exist = new Set();
+            for (let j = 0; j < part.length; j += 30) {
+                const ids = part.slice(j, j + 30).map(x => x.docId);
+                const snap = await db.collection('products').where(FP.documentId(), 'in', ids).get();
+                snap.forEach(d => exist.add(d.id));
+            }
+            const batch = db.batch();
+            const written = [];
+            part.forEach(x => {
+                if (exist.has(x.docId)) { already++; return; }
+                const now = Date.now();
+                const data = {
+                    id: x.docId, name: x.name, price: x.price, priceLBP: x.priceLBP, cost: x.cost,
+                    category: 'عام', image: '', barcode: x.code, stock: x.stock, isOutOfStock: x.stock <= 0,
+                    oldPrice: null, unitType: 'piece', linkedPieceId: '', piecesPerBox: 0,
+                    createdAt: now, importSource: 'system-new',
+                    pushNotifiedPrice: x.price, // ما نبعت 1000 إشعار "صنف جديد"
+                    ...productStamp()
+                };
+                batch.set(db.collection('products').doc(x.docId), data);
+                written.push(data);
+            });
+            if (written.length) await batch.commit();
+            written.forEach(d => {
+                products.push({ ...d });
+                if (window.ProductSync) ProductSync.putLocal({ ...d });
+            });
+            done += written.length;
+            if (box) box.innerHTML = `⏳ ${done + already} / ${list.length}...`;
+        }
+        plan.add = plan.add.slice(list.length);
+        if (box) { box.innerHTML = `✅ انزاد ${done} صنف جديد!${already ? ` (${already} طلعو موجودين أصلاً وتركناهن)` : ''}`; box.style.color = '#16a34a'; }
+        try { if (typeof rebuildWebCatalogNow === 'function' && confirm('بدك حدّث كتالوج الموقع هلق حتى تبيّن الأصناف الجديدة للزبائن؟')) rebuildWebCatalogNow(); } catch (e) {}
+    } catch (e) {
+        console.error('new products run', e);
+        if (box) { box.innerHTML = `⚠️ وقف بعد ${done}: ${xEscImg(e.message || e)} — ارفع نفس الملف وبيكمّل (اللي انزاد ما بيتكرّر).`; box.style.color = '#e67e22'; }
+    } finally { newProdBusy = false; }
+}
+window.newProdImportRun = newProdImportRun;
+
 // الدالة الأساسية والمحمية لقراءة ومعالجة الملف ورفعه لـ Firebase
 window.processAndUploadCSV = function() {
     const fileInput = document.getElementById('csv-file-input');

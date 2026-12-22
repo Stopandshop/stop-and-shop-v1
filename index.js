@@ -520,16 +520,33 @@ function applyProductsList(list) {
 }
 
 // 2. الدالة المحسنة لـ searchProducts (بدون حذف أي سطر منطقي وبأعلى سرعة)
+// تفتيش بالعربي بلا ما يفرق الهمزات والتاء المربوطة والألف المقصورة والتشكيل
+function normSearchText(s) {
+    return String(s || '').toLowerCase()
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+        .replace(/\s+/g, ' ').trim();
+}
+// منحسبها مرة وحدة لكل صنف (15,000 صنف × كل حرف كان رح يبطّئ التلفون)
+const productSearchCache = new WeakMap();
+function productSearchKey(p) {
+    let k = productSearchCache.get(p);
+    if (k === undefined || k.n !== p.name || k.a !== p.nameAr) {
+        k = { n: p.name, a: p.nameAr, s: normSearchText(p.name) + ' | ' + normSearchText(p.nameAr) };
+        productSearchCache.set(p, k);
+    }
+    return k.s;
+}
 function searchProducts() {
     const term = document.getElementById('search-input').value.toLowerCase().trim();
-    // البحث في كل المنتجات الأصلية
+    const termN = normSearchText(term);
+    // البحث بالاسم (إنجليزي أو عربي، بلا فرق بين أ/ا وة/ه وى/ي) والقسم والباركود
     const filtered = products.filter(p => {
         const name = (p.name || "").toLowerCase();
         const cat = (p.category || "").toLowerCase();
-        // --- الإضافة الجديدة للباركود دون حذف القديم ---
-        const barcode = (p.barcode || "").toLowerCase();       
-        // تعديل سطر الـ return ليشمل مطابقة الباركود أيضاً
-        return name.includes(term) || cat.includes(term) || barcode === term;
+        const barcode = (p.barcode || "").toLowerCase();
+        return name.includes(term) || cat.includes(term) || barcode === term ||
+            (termN && productSearchKey(p).includes(termN));
     });
     // 🔥 تأمين البحث: فرز النتيجة المفلترة فوراً ليظهر المنتج المستورد من الملف (الذي يملك باركود) بالصدارة أولاً
     filtered.sort((a, b) => {
@@ -4601,6 +4618,116 @@ function imgImportDownloadMissing() {
 }
 window.imgImportDownloadMissing = imgImportDownloadMissing;
 
+// ============================================================
+// ✍️ تحسين أسماء الأصناف
+// 1) "نزّل الأسماء" = ملف فيه id + الاسم (من النسخة اللي عالجهاز، بلا قراءات)
+// 2) بعد التحسين: "ارفع الأسماء" = بيغيّر name و/أو nameAr بس، للأصناف اللي تغيّرت
+// ============================================================
+function namesCsvDownload(rows, fname) {
+    const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = fname;
+    a.click();
+}
+function exportProductNames() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    if (productsSource !== 'full' || products.length < 100) return alert('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة');
+    const rows = [['id', 'barcode', 'name', 'name_new', 'name_ar', 'category']];
+    products.forEach(p => rows.push([p.id, p.barcode || '', p.name || '', '', p.nameAr || '', p.category || '']));
+    namesCsvDownload(rows, `اسماء-الاصناف-${new Date().toISOString().slice(0, 10)}.csv`);
+}
+window.exportProductNames = exportProductNames;
+
+let namesPlan = null;
+function openNamesImport() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.xlsx,.xls,.csv';
+    inp.onchange = () => { if (inp.files[0]) namesImportRead(inp.files[0]); };
+    inp.click();
+}
+window.openNamesImport = openNamesImport;
+
+async function namesImportRead(file) {
+    const box = document.getElementById('names-import-status');
+    const say = (h, c) => { if (box) { box.innerHTML = h; box.style.color = c || '#334155'; } };
+    try {
+        if (productsSource !== 'full' || products.length < 100) return say('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة', '#e67e22');
+        say('⏳ عم إقرا الملف...');
+        let rows;
+        if (/\.csv$/i.test(file.name)) rows = imgImportParseCSV(await file.text());
+        else {
+            await imgImportLoadXLSX();
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        }
+        const head = (rows[0] || []).map(h => String(h || '').trim().toLowerCase());
+        const idI = head.indexOf('id'), newI = head.indexOf('name_new'), arI = head.indexOf('name_ar');
+        if (idI < 0 || (newI < 0 && arI < 0)) return say('❌ الملف لازم يكون فيه عمود id وعمود name_new أو name_ar (متل الملف اللي بتنزّلو من زر "نزّل الأسماء")', '#e74c3c');
+        const byId = new Map(products.map(p => [String(p.id), p]));
+        const plan = { updates: [], notFound: 0, same: 0 };
+        for (let i = 1; i < rows.length; i++) {
+            const r = rows[i];
+            const id = String(r[idI] || '').trim();
+            if (!id) continue;
+            const p = byId.get(id);
+            if (!p) { plan.notFound++; continue; }
+            const upd = {};
+            const nn = newI >= 0 ? String(r[newI] || '').trim().replace(/\s+/g, ' ').slice(0, 120) : '';
+            const ar = arI >= 0 ? String(r[arI] || '').trim().replace(/\s+/g, ' ').slice(0, 120) : '';
+            if (nn && nn !== p.name) upd.name = nn;
+            if (ar && ar !== (p.nameAr || '')) upd.nameAr = ar;
+            if (!Object.keys(upd).length) { plan.same++; continue; }
+            plan.updates.push({ p, upd });
+        }
+        namesPlan = plan;
+        const nName = plan.updates.filter(x => x.upd.name).length, nAr = plan.updates.filter(x => x.upd.nameAr).length;
+        const sample = plan.updates.filter(x => x.upd.name).slice(0, 12);
+        const willDo = Math.min(plan.updates.length, IMG_IMPORT_MAX_WRITES);
+        say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
+            <b>📄 ${xEscImg(file.name)}</b><br>
+            ✏️ اسم رح يتصلّح: <b style="color:#2563eb;">${nName}</b> · 🇱🇧 اسم عربي رح ينضاف: <b style="color:#16a34a;">${nAr}</b><br>
+            ✓ ما تغيّرو (ما رح ينلمسو): ${plan.same}${plan.notFound ? ` · ❓ id مش موجود: ${plan.notFound}` : ''}<br>
+            ${sample.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ أمثلة على التصليح</summary>${sample.map(x => `<div style="font-size:.85rem;">${xEscImg(x.p.name)} ← <b>${xEscImg(x.upd.name)}</b></div>`).join('')}</details>` : ''}
+            ${plan.updates.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم ${IMG_IMPORT_MAX_WRITES} بس (حد Firebase). بكرا ارفع نفس الملف وبيكمّل.</span><br>` : ''}
+            ${plan.updates.length ? `<button type="button" onclick="namesImportRun()" style="background:#2563eb;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;margin-top:6px;">✍️ نزّل الأسماء (${willDo})</button>` : ''}
+        </div>`);
+    } catch (e) { console.error('names import', e); say('❌ ' + xEscImg(e.message || e), '#e74c3c'); }
+}
+
+let namesBusy = false;
+async function namesImportRun() {
+    const plan = namesPlan;
+    if (!plan || namesBusy) return;
+    const list = plan.updates.slice(0, IMG_IMPORT_MAX_WRITES);
+    if (!confirm(`✍️ رح يتغيّر الاسم لـ ${list.length} صنف.\nما رح يتغيّر سعر ولا كمية.\n\nكمّل؟`)) return;
+    namesBusy = true;
+    const box = document.getElementById('names-import-status');
+    let done = 0;
+    try {
+        for (let i = 0; i < list.length; i += 400) {
+            const part = list.slice(i, i + 400);
+            const batch = db.batch();
+            part.forEach(x => batch.update(db.collection('products').doc(String(x.p.id)), { ...x.upd, ...productStamp() }));
+            await batch.commit();
+            part.forEach(x => {
+                Object.assign(x.p, x.upd);
+                if (window.ProductSync) ProductSync.putLocal({ id: String(x.p.id), ...x.upd });
+            });
+            done += part.length;
+            if (box) box.innerHTML = `⏳ ${done} / ${list.length}...`;
+        }
+        if (box) { box.innerHTML = `✅ اتغيّر ${done} اسم!`; box.style.color = '#16a34a'; }
+        try { if (typeof rebuildWebCatalogNow === 'function' && confirm('بدك حدّث كتالوج الموقع هلق حتى تبيّن الأسماء للزبائن؟')) rebuildWebCatalogNow(); } catch (e) {}
+    } catch (e) {
+        console.error('names run', e);
+        if (box) { box.innerHTML = `⚠️ وقف بعد ${done}: ${xEscImg(e.message || e)} — ارفع نفس الملف وبيكمّل.`; box.style.color = '#e67e22'; }
+    } finally { namesBusy = false; }
+}
+window.namesImportRun = namesImportRun;
+
 // الدالة الأساسية والمحمية لقراءة ومعالجة الملف ورفعه لـ Firebase
 window.processAndUploadCSV = function() {
     const fileInput = document.getElementById('csv-file-input');
@@ -6060,6 +6187,7 @@ function displayProducts(productsList) {
             ${badgeHTML} <img src="${productImageSrc(product)}" loading="lazy" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}';this.classList.add('img-fallback')" class="${productImageSrc(product) === PRODUCT_FALLBACK_IMG ? 'img-fallback' : ''}">
             ${adminButtons}
             <h3>${product.name}</h3>
+            ${product.nameAr && product.nameAr !== product.name ? `<p style="margin:-4px 0 6px;font-size:.8rem;color:#64748b;font-weight:bold;">${xEscImg(product.nameAr)}</p>` : ''}
             <div class="price-container">
                 <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">
                     <p class="price-usd" style="margin:0;">$${parseFloat(product.price).toFixed(2)}</p>

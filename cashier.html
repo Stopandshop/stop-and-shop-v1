@@ -4095,7 +4095,13 @@
         const lower = clean.toLowerCase();
         const exact = productExactNameIndex.get(lower);
         if (exact) return exact;
-        return products.find(p => String(p.name || '').toLowerCase().includes(lower)) || null;
+        return products.find(p => String(p.name || '').toLowerCase().includes(lower)) ||
+            // الاسم العربي، بلا فرق بين أ/ا وة/ه وى/ي
+            (() => { const n = cashierNormAr(lower); return n ? products.find(p => p.nameAr && cashierNormAr(p.nameAr).includes(n)) : null; })() || null;
+    }
+    function cashierNormAr(s) {
+        return String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+            .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/\s+/g, ' ').trim();
     }
 
     function findLinkedBoxForPiece(pieceProduct, includeEmpty = false) {
@@ -4222,7 +4228,8 @@
         if (!container) return;
         const q = String(document.getElementById('quick-search')?.value || '').trim().toLowerCase();
         const all = Array.isArray(products) ? products : [];
-        const match = p => !q || String(p.name || '').toLowerCase().includes(q) || String(p.barcode || '').toLowerCase().includes(q);
+        const qn = cashierNormAr(q);
+        const match = p => !q || String(p.name || '').toLowerCase().includes(q) || String(p.barcode || '').toLowerCase().includes(q) || (p.nameAr && cashierNormAr(p.nameAr).includes(qn));
 
         // السريعة: الأكتر مبيعاً أول شي
         const quickProducts = all

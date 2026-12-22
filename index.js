@@ -525,6 +525,7 @@ function normSearchText(s) {
     return String(s || '').toLowerCase()
         .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
         .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+        .replace(/ظ/g, 'ض') // حفاظات = حفاضات بالبحث
         .replace(/\s+/g, ' ').trim();
 }
 // منحسبها مرة وحدة لكل صنف (15,000 صنف × كل حرف كان رح يبطّئ التلفون)

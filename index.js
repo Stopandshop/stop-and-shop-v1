@@ -2009,6 +2009,11 @@ async function saveProduct() {
         data.createdAt = existingProduct.createdAt;
     }
 
+    // 🔔 إشعار للزبائن: صنف جديد أو سعر تغيّر. الموقع بيبعتو بنفسو، ومنعلّم الصنف حتى الكاشير ما يبعتو مرة تانية
+    const pushOldPrice = existingProduct ? (Number(existingProduct.price) || 0) : 0;
+    const pushType = !existingProduct ? 'new' : (price !== pushOldPrice ? (price < pushOldPrice ? 'down' : 'up') : '');
+    if (pushType && price > 0 && webPushCanSend()) data.pushNotifiedPrice = price;
+
     // 📦 الشحنة الجديدة (+) والتالف: كانوا بس عالحاسبة وما ينحفظوا. هلق بينضافوا/بينخصموا فعلياً
     const stockEl = document.getElementById('new-stock');
     const damagedEl = document.getElementById('damaged-stock');
@@ -2077,6 +2082,9 @@ async function saveProduct() {
         if (damagedDelta > 0) extra += `\n⚠️ انخصم تالف: -${damagedDelta}`;
         if (extra) extra += `\n= الكمية الحالية: ${finalStock}`;
         alert(((id || existingProduct) ? "تم تحديث بيانات المنتج بنجاح! ✅" : "تمت إضافة المنتج الجديد بنجاح! ✨") + extra);
+        if (pushType && price > 0) {
+            try { webPushQueue({ type: pushType, id: docId, name, price, oldPrice: pushOldPrice, image, already: data.pushNotifiedPrice === price }); } catch (e) { console.warn('push', e); }
+        }
 
         if (typeof printProductLabel === "function") {
             printProductLabel({ name, price, barcode: finalBarcode });
@@ -5997,6 +6005,95 @@ async function enableOwnerOrderPush() {
     }
 }
 window.enableOwnerOrderPush = enableOwnerOrderPush;
+
+// ============================================================
+// 🔔 إشعار للزبائن لما تغيّر سعر أو تزيد صنف من لوحة الإدارة بالموقع
+// منجمّع التغييرات 20 ثانية (إذا غيّرت كذا سعر ورا بعض = إشعار واحد)
+// ============================================================
+const WEB_PUSH_Q = 'stopshop_web_push_q_v1';
+let webPushTimer = null, webPushAskedKey = false;
+function webPushToast(msg, kind) {
+    const el = document.createElement('div');
+    const bg = { success: '#16a34a', error: '#dc2626', warning: '#ea580c' }[kind] || '#111';
+    el.textContent = msg;
+    el.style.cssText = 'position:fixed;bottom:18px;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:92vw;z-index:100001;background:' + bg + ';color:#fff;padding:11px 16px;border-radius:12px;font-weight:bold;font-family:Tajawal,Cairo,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);direction:rtl;';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 4000);
+}
+function webPushCanSend() { return !!(window.PushClient && PushClient.baseUrl() && PushClient.adminKey()); }
+function webPushRead() { try { return JSON.parse(localStorage.getItem(WEB_PUSH_Q) || '[]'); } catch (e) { return []; } }
+function webPushQueue(item) {
+    if (!window.PushClient || !PushClient.baseUrl()) return;
+    if (!PushClient.adminKey()) {
+        if (webPushAskedKey) return;
+        webPushAskedKey = true;
+        const key = prompt('🔔 بدك يوصل إشعار للزبائن إنو السعر تغيّر؟\nحط كلمة سر الإشعارات (ADMIN_KEY) مرة وحدة عهالجهاز:\n(أو كبس Cancel إذا ما بدك)');
+        if (!key || !key.trim()) return;
+        PushClient.setConfig(null, key.trim());
+    }
+    const img = typeof item.image === 'string' && /^https:\/\//.test(item.image) ? item.image : '';
+    const q = webPushRead().filter(x => x.id !== String(item.id));
+    q.push({ id: String(item.id), type: item.type, name: String(item.name || '').slice(0, 60), price: Number(item.price) || 0, oldPrice: Number(item.oldPrice) || 0, image: img });
+    localStorage.setItem(WEB_PUSH_Q, JSON.stringify(q.slice(-100)));
+    clearTimeout(webPushTimer);
+    webPushTimer = setTimeout(webPushFlush, 20000);
+    webPushToast(`🔔 رح ينبعت إشعار للزبائن بعد 20 ثانية (${q.length} تغيير)`, 'info');
+}
+function webPushLBP(usd) {
+    const r = typeof exchangeRate === 'number' && exchangeRate > 0 ? exchangeRate : 89500;
+    return (Math.round((Number(usd) || 0) * r / 500) * 500).toLocaleString('en-US') + ' ل.ل';
+}
+let webPushBusy = false;
+async function webPushFlush() {
+    clearTimeout(webPushTimer); webPushTimer = null;
+    const items = webPushRead();
+    if (webPushBusy || !items.length || !webPushCanSend()) return;
+    webPushBusy = true;
+    let msg;
+    if (items.length === 1) {
+        const i = items[0];
+        msg = i.type === 'new'
+            ? { title: '🆕 صنف جديد بـ Stop & Shop', body: `${i.name} — ${webPushLBP(i.price)}` }
+            : i.type === 'down'
+                ? { title: '🔻 نزل السعر!', body: `${i.name}: كان ${webPushLBP(i.oldPrice)} وصار ${webPushLBP(i.price)}` }
+                : { title: '🏷️ سعر جديد', body: `${i.name}: صار ${webPushLBP(i.price)}` };
+        msg.tag = 'p-' + i.id;
+        if (i.image) msg.image = i.image;
+    } else {
+        const n = items.filter(i => i.type === 'new').length, d = items.filter(i => i.type === 'down').length, u = items.filter(i => i.type === 'up').length;
+        const parts = [];
+        if (n) parts.push(`🆕 ${n} صنف جديد`);
+        if (d) parts.push(`🔻 ${d} سعر نزل`);
+        if (u) parts.push(`🏷️ ${u} سعر تغيّر`);
+        msg = { title: '🛒 جديد بـ Stop & Shop', body: `${parts.join(' · ')}\n${items.slice(0, 4).map(i => i.name).join('، ')}${items.length > 4 ? '…' : ''}`, tag: 'digest' };
+        const im = items.find(i => i.image);
+        if (im) msg.image = im.image;
+    }
+    msg.url = './index.html';
+    // السيرفر بيقصّ المفتاح لـ100 حرف، فمنعمل منو رقم قصير (hash) حتى ما يتشابهو إشعارين مختلفين
+    const sig = items.map(i => i.id + ':' + i.price).sort().join(',');
+    let h = 5381;
+    for (let k = 0; k < sig.length; k++) h = ((h * 33) ^ sig.charCodeAt(k)) >>> 0;
+    msg.dedupe = 'web-' + h.toString(36) + '-' + items.length;
+    // منشيلن من الدور بس بعد ما ينبعتو (إذا انسكّرت الصفحة بالنص، بينبعتو بالمرة الجاية — والسيرفر بيمنع التكرار)
+    const removeSent = () => {
+        const sentKeys = new Set(items.map(i => i.id + ':' + i.price));
+        localStorage.setItem(WEB_PUSH_Q, JSON.stringify(webPushRead().filter(x => !sentKeys.has(x.id + ':' + x.price))));
+    };
+    try {
+        const r = await PushClient.broadcast(msg);
+        removeSent();
+        if (!r.skipped) webPushToast(r.sent ? `✅ انبعت إشعار لـ ${r.sent} زبون: ${msg.title}` : '🔔 ما في ولا تلفون مشترك بالإشعارات لسا', r.sent ? 'success' : 'warning');
+    } catch (e) {
+        console.warn('web push', e);
+        if (/admin key|403/i.test(e.message || '')) { removeSent(); PushClient.setConfig(null, ''); webPushToast('❌ كلمة سر الإشعارات غلط', 'error'); }
+        else webPushTimer = setTimeout(webPushFlush, 60000);
+    } finally { webPushBusy = false; }
+}
+// إذا سكّرت الصفحة قبل الـ20 ثانية: منبعت فوراً. وإذا ضلّ شي بالدور من قبل، منبعتو بعد ما تفتح
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && webPushRead().length) webPushFlush(); });
+setTimeout(() => { if (webPushRead().length) webPushFlush(); }, 8000);
+window.webPushFlush = webPushFlush;
 
 // 🔔 كبسة على إشعار طلب: الرابط فيه ?order=SS123456 (أو رسالة من الـ sw إذا التطبيق مفتوح)
 function handleOrderFromNotification(id) {

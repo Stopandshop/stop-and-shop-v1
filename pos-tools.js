@@ -635,9 +635,11 @@ function trackPriceChanges(list, changedIds) {
         const old = priceSnapshot.get(String(id));
         priceSnapshot.set(String(id), now);
         // 🔔 إشعار للزبائن: صنف جديد أو سعر تغيّر
-        if (old === undefined) { if (now > 0) pushQueueAdd('new', p, 0); return; }
+        // إذا الموقع بعت الإشعار بنفسو (pushNotifiedPrice = السعر الحالي) ما منبعتو مرة تانية
+        const webSent = Number(p.pushNotifiedPrice) === now;
+        if (old === undefined) { if (now > 0 && !webSent) pushQueueAdd('new', p, 0); return; }
         if (old === now || now <= 0) return;
-        pushQueueAdd(now < old ? 'down' : 'up', p, old);
+        if (!webSent) pushQueueAdd(now < old ? 'down' : 'up', p, old);
         const i = queue.findIndex(q => q.id === String(id));
         const item = { id: String(id), name: p.name || '', barcode: p.barcode || '', price: now, oldPrice: old, at: new Date().toISOString() };
         if (i >= 0) queue[i] = { ...item, oldPrice: queue[i].oldPrice }; else { queue.push(item); added++; }

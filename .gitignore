@@ -4,3 +4,10 @@ logo - Copy.jpg
 WhatsApp Image *.jpeg
 *.bak
 *.tmp
+
+# كود سيرفر الإشعارات (مكانو Cloudflare) وتشغيل الكاشير عالكمبيوتر
+push-worker.js
+start-cashier.bat
+
+# نسخ احتياطية من ويندوز ("... - Copy")
+* - Copy.*

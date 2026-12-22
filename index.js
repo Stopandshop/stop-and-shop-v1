@@ -4664,16 +4664,43 @@ async function namesImportRead(file) {
             rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
         }
         const head = (rows[0] || []).map(h => String(h || '').trim().toLowerCase());
-        const idI = head.indexOf('id'), newI = head.indexOf('name_new'), arI = head.indexOf('name_ar');
-        if (idI < 0 || (newI < 0 && arI < 0)) return say('❌ الملف لازم يكون فيه عمود id وعمود name_new أو name_ar (متل الملف اللي بتنزّلو من زر "نزّل الأسماء")', '#e74c3c');
+        const idI = head.indexOf('id'), bcI = head.indexOf('barcode'), oldI = head.indexOf('name'), newI = head.indexOf('name_new'), arI = head.indexOf('name_ar');
+        if ((idI < 0 && bcI < 0) || (newI < 0 && arI < 0)) return say('❌ الملف لازم يكون فيه عمود id أو barcode، وعمود name_new أو name_ar', '#e74c3c');
         const byId = new Map(products.map(p => [String(p.id), p]));
-        const plan = { updates: [], notFound: 0, same: 0 };
+        // مطابقة بالباركود: دقيقة أولاً، بعدين بلا أصفار بالأول (بس إذا وحيدة)
+        const byCode = new Map(), byLoose = new Map();
+        const push = (m, k, p) => { if (!k) return; const a = m.get(k); if (a) { if (!a.includes(p)) a.push(p); } else m.set(k, [p]); };
+        products.forEach(p => {
+            [imgNormCode(p.barcode), imgNormCode(p.id)].forEach(c => {
+                push(byCode, c, p);
+                push(byLoose, c.replace(/^0+/, ''), p);
+            });
+        });
+        const findByCode = raw => {
+            const c = imgNormCode(raw);
+            if (!c) return null;
+            const ex = byCode.get(c);
+            if (ex) return ex.length === 1 ? ex[0] : 'amb';
+            const lo = byLoose.get(c.replace(/^0+/, ''));
+            if (lo) return lo.length === 1 ? lo[0] : 'amb';
+            return null;
+        };
+        const plan = { updates: [], notFound: 0, same: 0, ambiguous: 0, changedOnSite: 0 };
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
-            const id = String(r[idI] || '').trim();
-            if (!id) continue;
-            const p = byId.get(id);
-            if (!p) { plan.notFound++; continue; }
+            const id = idI >= 0 ? String(r[idI] || '').trim() : '';
+            let p = id ? byId.get(id) : null;
+            if (!p && bcI >= 0) {
+                const f = findByCode(r[bcI]);
+                if (f === 'amb') { plan.ambiguous++; continue; }
+                p = f;
+            }
+            if (!p) { if (id || (bcI >= 0 && String(r[bcI] || '').trim())) plan.notFound++; continue; }
+            // إذا الاسم بالموقع صار غير الاسم القديم بالملف (حدا عدّلو)، ما منلمسو
+            if (oldI >= 0 && newI >= 0) {
+                const oldName = imgNormName(r[oldI]);
+                if (oldName && imgNormName(p.name) !== oldName && imgNormName(p.name) !== imgNormName(r[newI])) { plan.changedOnSite++; continue; }
+            }
             const upd = {};
             const nn = newI >= 0 ? String(r[newI] || '').trim().replace(/\s+/g, ' ').slice(0, 120) : '';
             const ar = arI >= 0 ? String(r[arI] || '').trim().replace(/\s+/g, ' ').slice(0, 120) : '';
@@ -4689,7 +4716,7 @@ async function namesImportRead(file) {
         say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
             <b>📄 ${xEscImg(file.name)}</b><br>
             ✏️ اسم رح يتصلّح: <b style="color:#2563eb;">${nName}</b> · 🇱🇧 اسم عربي رح ينضاف: <b style="color:#16a34a;">${nAr}</b><br>
-            ✓ ما تغيّرو (ما رح ينلمسو): ${plan.same}${plan.notFound ? ` · ❓ id مش موجود: ${plan.notFound}` : ''}<br>
+            ✓ ما تغيّرو (ما رح ينلمسو): ${plan.same}${plan.notFound ? ` · ❓ مش موجود بالموقع: ${plan.notFound}` : ''}${plan.ambiguous ? ` · ⚠️ باركود مكرّر (تركناه): ${plan.ambiguous}` : ''}${plan.changedOnSite ? ` · 🔒 اسمو متعدّل بالموقع (تركناه): ${plan.changedOnSite}` : ''}<br>
             ${sample.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ أمثلة على التصليح</summary>${sample.map(x => `<div style="font-size:.85rem;">${xEscImg(x.p.name)} ← <b>${xEscImg(x.upd.name)}</b></div>`).join('')}</details>` : ''}
             ${plan.updates.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم ${IMG_IMPORT_MAX_WRITES} بس (حد Firebase). بكرا ارفع نفس الملف وبيكمّل.</span><br>` : ''}
             ${plan.updates.length ? `<button type="button" onclick="namesImportRun()" style="background:#2563eb;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;margin-top:6px;">✍️ نزّل الأسماء (${willDo})</button>` : ''}

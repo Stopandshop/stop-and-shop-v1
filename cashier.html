@@ -1274,7 +1274,7 @@
         </button>
 
         <div style="display: flex; gap: 8px;">
-            <button id="modalConfirmBtn" onclick="confirmCalcAndProceed()" style="flex: 2; background: #27ae60; color: white; border: none; padding: 12px; font-size: 0.95rem; font-weight: bold; border-radius: 8px; cursor: pointer; font-family: 'Cairo';">تأكيد وإتمام العملية</button>
+            <button id="modalConfirmBtn" onclick="confirmCalcAndProceed()" style="flex: 2; background: #27ae60; color: white; border: none; padding: 12px; font-size: 0.95rem; font-weight: bold; border-radius: 8px; cursor: pointer; font-family: 'Cairo';">تأكيد وإتمام العملية <small style="opacity:.85;font-weight:normal;">(Enter · F9 بلا طباعة · F10 مع طباعة)</small></button>
             <button type="button" onclick="document.getElementById('calcModal').style.display='none'; focusBarcodeInput();" style="flex: 1; background: #e2e8f0; color: #475569; border: none; padding: 12px; font-size: 0.95rem; font-weight: bold; border-radius: 8px; cursor: pointer; font-family: 'Cairo';">إغلاق</button>
         </div>
         <p style="font-size: 0.72rem; color: #94a3b8; text-align: center; margin: 6px 0 0;">💡 الليرة بتتقرّب لأقرب 500. إذا الزبون ناقصو، اكبس "عالدفتر" والباقي بيصير دين وبتنطبع الفاتورة.</p>
@@ -5584,7 +5584,14 @@
         }
     }
 
+    let calcConfirmBusy = false;
     async function confirmCalcAndProceed(opts = {}) {
+        // منع الحفظ مرتين إذا انكبس Enter/F9 بسرعة ورا بعض
+        if (calcConfirmBusy) return;
+        calcConfirmBusy = true;
+        try { await confirmCalcAndProceedInner(opts); } finally { calcConfirmBusy = false; }
+    }
+    async function confirmCalcAndProceedInner(opts = {}) {
         // الزبون دفع أقل من المطلوب وما اخترنا دين: منسأل قبل ما نسكّر الفاتورة
         if (!opts.fromDebt && !window.pendingDebtSale && typeof getCalcPaymentState === 'function') {
             const s = getCalcPaymentState();
@@ -5625,8 +5632,31 @@
             return;
         }
 
-        if (e.key === 'F9' || e.code === 'F9' || e.key === 'BrowserHome' || e.key === 'Home') { 
-            e.preventDefault(); 
+        // ⚡ شاشة الدفع مفتوحة: F9 = تأكيد وحفظ بلا طباعة · F10 = تأكيد وحفظ مع طباعة · Enter/Space = تأكيد
+        // (يعني F9 مرتين = فاتورة محفوظة بثانية)
+        const calcModalEl = document.getElementById('calcModal');
+        const calcOpen = calcModalEl && window.getComputedStyle(calcModalEl).display !== 'none';
+        if (calcOpen && !e.repeat) {
+            const k = e.key, c = e.code;
+            const tag = (document.activeElement && document.activeElement.tagName) || '';
+            if (k === 'F9' || c === 'F9' || k === 'F10' || c === 'F10') {
+                e.preventDefault(); e.stopPropagation();
+                const print = (k === 'F10' || c === 'F10');
+                window.isPrintDisabled = !print;
+                pendingShortcutAction = print ? 'F10' : 'F9';
+                confirmCalcAndProceed();
+                return;
+            }
+            // Enter جوّا خانة المبلغ بيشتغل أصلاً؛ هون منغطّي لما يكون التركيز على زر أو برّا الخانات
+            if ((k === 'Enter' || c === 'NumpadEnter') && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+                e.preventDefault(); e.stopPropagation();
+                confirmCalcAndProceed();
+                return;
+            }
+        }
+
+        if (e.key === 'F9' || e.code === 'F9' || e.key === 'BrowserHome' || e.key === 'Home') {
+            e.preventDefault();
             e.stopPropagation();
             window.isPrintDisabled = true; 
             pendingShortcutAction = 'F9';

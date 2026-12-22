@@ -4653,6 +4653,19 @@ function exportProductNames() {
 }
 window.exportProductNames = exportProductNames;
 
+// 💲 لائحة الأصناف اللي سعرها 0 أو فاضي (من النسخة اللي عالجهاز، بلا قراءات)
+function exportNoPriceProducts() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    if (productsSource !== 'full' || products.length < 100) return alert('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة');
+    const list = products.filter(p => !(Number(p.price) > 0));
+    if (!list.length) return alert('✅ ما في ولا صنف بلا سعر!');
+    const rows = [['barcode', 'name', 'category', 'stock', 'cost']];
+    list.forEach(p => rows.push([p.barcode || p.id, p.name || '', p.category || '', p.stock ?? '', p.cost ?? '']));
+    namesCsvDownload(rows, `اصناف-بلا-سعر-${new Date().toISOString().slice(0, 10)}.csv`);
+    alert(`💲 في ${list.length} صنف بلا سعر. نزّلتلك اللائحة.`);
+}
+window.exportNoPriceProducts = exportNoPriceProducts;
+
 let namesPlan = null;
 function openNamesImport() {
     if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
@@ -4678,8 +4691,11 @@ async function namesImportRead(file) {
             rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
         }
         const head = (rows[0] || []).map(h => String(h || '').trim().toLowerCase());
-        const idI = head.indexOf('id'), bcI = head.indexOf('barcode'), oldI = head.indexOf('name'), newI = head.indexOf('name_new'), arI = head.indexOf('name_ar');
-        if ((idI < 0 && bcI < 0) || (newI < 0 && arI < 0)) return say('❌ الملف لازم يكون فيه عمود id أو barcode، وعمود name_new أو name_ar', '#e74c3c');
+        const idI = head.indexOf('id'), bcI = head.indexOf('barcode'), oldI = head.indexOf('name'), newI = head.indexOf('name_new'), arI = head.indexOf('name_ar'), catI = head.indexOf('category');
+        if ((idI < 0 && bcI < 0) || (newI < 0 && arI < 0 && catI < 0)) return say('❌ الملف لازم يكون فيه عمود id أو barcode، وعمود name_new أو name_ar أو category', '#e74c3c');
+        // القسم: منعبّيه بس للصنف اللي ما إلو قسم (فاضي أو "عام" أو قسم مش من لائحة الأقسام). القسم اللي إنت حاططو بإيدك ما بينلمس
+        const knownCats = new Set([...document.querySelectorAll('#category-list option')].map(o => o.value.trim()).filter(Boolean));
+        const catIsEmpty = c => { c = String(c || '').trim(); return !c || c === 'عام' || !knownCats.has(c); };
         const byId = new Map(products.map(p => [String(p.id), p]));
         // مطابقة بالباركود: دقيقة أولاً، بعدين بلا أصفار بالأول (بس إذا وحيدة)
         const byCode = new Map(), byLoose = new Map();
@@ -4699,7 +4715,7 @@ async function namesImportRead(file) {
             if (lo) return lo.length === 1 ? lo[0] : 'amb';
             return null;
         };
-        const plan = { updates: [], notFound: 0, same: 0, ambiguous: 0, changedOnSite: 0 };
+        const plan = { updates: [], notFound: 0, same: 0, ambiguous: 0, changedOnSite: 0, catKept: 0 };
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
             const id = idI >= 0 ? String(r[idI] || '').trim() : '';
@@ -4708,10 +4724,15 @@ async function namesImportRead(file) {
                 const f = findByCode(r[bcI]);
                 if (f === 'amb') { plan.ambiguous++; continue; }
                 p = f;
+                // 22 و 022 أصناف مختلفة: إذا لقيناه بلا أصفار، لازم الاسم يشبه
+                if (p && imgNormCode(p.barcode) !== imgNormCode(r[bcI]) && imgNormCode(p.id) !== imgNormCode(r[bcI])) {
+                    const fileName = (oldI >= 0 && r[oldI]) || (newI >= 0 && r[newI]) || '';
+                    if (!fileName || !prodNameSimilar(fileName, p.name)) p = null;
+                }
             }
             if (!p) { if (id || (bcI >= 0 && String(r[bcI] || '').trim())) plan.notFound++; continue; }
             // إذا الاسم بالموقع صار غير الاسم القديم بالملف (حدا عدّلو)، ما منلمسو
-            if (oldI >= 0 && newI >= 0) {
+            if (oldI >= 0 && newI >= 0 && String(r[newI] || '').trim()) {
                 const oldName = imgNormName(r[oldI]);
                 if (oldName && imgNormName(p.name) !== oldName && imgNormName(p.name) !== imgNormName(r[newI])) { plan.changedOnSite++; continue; }
             }
@@ -4720,16 +4741,25 @@ async function namesImportRead(file) {
             const ar = arI >= 0 ? String(r[arI] || '').trim().replace(/\s+/g, ' ').slice(0, 120) : '';
             if (nn && nn !== p.name) upd.name = nn;
             if (ar && ar !== (p.nameAr || '')) upd.nameAr = ar;
+            const cat = catI >= 0 ? String(r[catI] || '').trim().slice(0, 60) : '';
+            if (cat && cat !== String(p.category || '').trim()) {
+                if (catIsEmpty(p.category)) upd.category = cat; else plan.catKept++;
+            }
             if (!Object.keys(upd).length) { plan.same++; continue; }
             plan.updates.push({ p, upd });
         }
         namesPlan = plan;
-        const nName = plan.updates.filter(x => x.upd.name).length, nAr = plan.updates.filter(x => x.upd.nameAr).length;
+        const nName = plan.updates.filter(x => x.upd.name).length, nAr = plan.updates.filter(x => x.upd.nameAr).length, nCat = plan.updates.filter(x => x.upd.category).length;
+        const catCounts = {};
+        plan.updates.forEach(x => { if (x.upd.category) catCounts[x.upd.category] = (catCounts[x.upd.category] || 0) + 1; });
+        const catSummary = Object.entries(catCounts).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${xEscImg(c)}: ${n}`).join(' · ');
         const sample = plan.updates.filter(x => x.upd.name).slice(0, 12);
         const willDo = Math.min(plan.updates.length, IMG_IMPORT_MAX_WRITES);
         say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
             <b>📄 ${xEscImg(file.name)}</b><br>
-            ✏️ اسم رح يتصلّح: <b style="color:#2563eb;">${nName}</b> · 🇱🇧 اسم عربي رح ينضاف: <b style="color:#16a34a;">${nAr}</b><br>
+            ✏️ اسم رح يتصلّح: <b style="color:#2563eb;">${nName}</b> · 🇱🇧 اسم عربي رح ينضاف: <b style="color:#16a34a;">${nAr}</b>${catI >= 0 ? ` · 🗂️ قسم رح ينحط: <b style="color:#9333ea;">${nCat}</b>` : ''}<br>
+            ${plan.catKept ? `🔒 أصناف إلها قسم إنت حاططو (ما رح ينلمس): ${plan.catKept}<br>` : ''}
+            ${catSummary ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">🗂️ الأقسام</summary><div style="font-size:.85rem;">${catSummary}</div></details>` : ''}
             ✓ ما تغيّرو (ما رح ينلمسو): ${plan.same}${plan.notFound ? ` · ❓ مش موجود بالموقع: ${plan.notFound}` : ''}${plan.ambiguous ? ` · ⚠️ باركود مكرّر (تركناه): ${plan.ambiguous}` : ''}${plan.changedOnSite ? ` · 🔒 اسمو متعدّل بالموقع (تركناه): ${plan.changedOnSite}` : ''}<br>
             ${sample.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ أمثلة على التصليح</summary>${sample.map(x => `<div style="font-size:.85rem;">${xEscImg(x.p.name)} ← <b>${xEscImg(x.upd.name)}</b></div>`).join('')}</details>` : ''}
             ${plan.updates.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم ${IMG_IMPORT_MAX_WRITES} بس (حد Firebase). بكرا ارفع نفس الملف وبيكمّل.</span><br>` : ''}
@@ -4743,7 +4773,7 @@ async function namesImportRun() {
     const plan = namesPlan;
     if (!plan || namesBusy) return;
     const list = plan.updates.slice(0, IMG_IMPORT_MAX_WRITES);
-    if (!confirm(`✍️ رح يتغيّر الاسم لـ ${list.length} صنف.\nما رح يتغيّر سعر ولا كمية.\n\nكمّل؟`)) return;
+    if (!confirm(`✍️ رح يتغيّر الاسم أو القسم لـ ${list.length} صنف.\nما رح يتغيّر سعر ولا كمية ولا صورة.\n\nكمّل؟`)) return;
     namesBusy = true;
     const box = document.getElementById('names-import-status');
     let done = 0;

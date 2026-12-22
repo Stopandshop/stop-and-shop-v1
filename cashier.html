@@ -4930,7 +4930,9 @@
         cart.forEach((item, index) => {
             const itemTotal = item.price * item.qty;
             // بلا صورة (أو الصورة ما فتحت) = لوغو المحل، متل الموقع. logo.jpg محلي فبيبيّن حتى بلا نت
-            const hasImg = typeof item.image === 'string' && item.image.trim() !== '';
+            // الأصناف القديمة صورتها رابط وهمي (placeholder / أيقونة الكرتونة) = منعتبرها بلا صورة، متل الموقع
+            const imgStr = typeof item.image === 'string' ? item.image.trim() : '';
+            const hasImg = imgStr !== '' && !/via\.placeholder\.com|source\.unsplash\.com|dummyjson\.com|placehold|flaticon\.com\/512\/679\/679821/i.test(imgStr);
             const productImg = hasImg ? item.image : 'logo.jpg';
 
             let stockStatusHTML = '';

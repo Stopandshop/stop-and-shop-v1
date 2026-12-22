@@ -117,7 +117,7 @@ function markProductDeleted(docId, batch) {
 const PRODUCT_FALLBACK_IMG = 'logo.jpg';
 function productImageSrc(p) {
     const img = (p && typeof p.image === 'string') ? p.image.trim() : '';
-    if (!img || /via\.placeholder\.com|source\.unsplash\.com|dummyjson\.com|placehold/i.test(img)) return PRODUCT_FALLBACK_IMG;
+    if (!img || /via\.placeholder\.com|source\.unsplash\.com|dummyjson\.com|placehold|flaticon\.com\/512\/679\/679821/i.test(img)) return PRODUCT_FALLBACK_IMG;
     return img;
 }
 

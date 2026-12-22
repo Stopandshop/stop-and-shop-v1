@@ -4088,6 +4088,8 @@
         if (isBarcodeLike) {
             const direct = productBarcodeIndex.get(compactCode);
             if (direct) return direct;
+            // الأرقام القصيرة (22 / 022 / 0022) أصناف مختلفة: لازم تطابق بالزبط
+            if (compactCode.length < 6) return null;
             const loose = compactCode.replace(/^0+/, '') || '0';
             return productBarcodeLooseIndex.get(loose) || null;
         }

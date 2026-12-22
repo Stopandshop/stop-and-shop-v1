@@ -4821,16 +4821,17 @@ async function newProdImportRead(file) {
 
         const byCode = new Map(), byLoose = new Map(), byName = new Map();
         products.forEach(p => {
-            [imgNormCode(p.barcode), imgNormCode(p.id)].forEach(c => {
-                if (!c) return;
-                byCode.set(c, p);
+            // الباركود هو المرجع؛ الـ id بس إذا الصنف ما إلو باركود
+            const c = imgNormCode(p.barcode) || imgNormCode(p.id);
+            if (c) {
+                if (!byCode.has(c)) byCode.set(c, p);
                 const l = c.replace(/^0+/, '');
-                if (l) byLoose.set(l, p);
-            });
+                if (l && !byLoose.has(l)) byLoose.set(l, p);
+            }
             const n = imgNormName(p.name);
             if (n) byName.set(n, p);
         });
-        const plan = { add: [], exists: 0, looseExists: [], sameName: [], noCode: 0, spoiled: [], badPrice: [], dupInFile: 0 };
+        const plan = { add: [], exists: 0, looseExists: [], sameName: [], noCode: 0, spoiled: [], badPrice: [], dupInFile: 0, file };
         const seen = new Set();
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
@@ -4856,15 +4857,25 @@ async function newProdImportRead(file) {
             const stock = qtyI >= 0 ? Math.max(0, Math.floor(newProdNum(r[qtyI]) || 0)) : 0;
             plan.add.push({ docId: newProdDocId(raw), code: raw, name, price, priceLBP, cost, stock });
         }
+        // الصنف اللي باركودو بالموقع موجود أصلاً كرقم بالملف ما منصلّحو (ما منلعب فيه)، وكل صنف بالموقع بينصلّح مرّة وحدة
+        const claimed = new Set();
+        plan.looseExists = plan.looseExists.filter(x => {
+            const sc = imgNormCode(x.site.barcode) || imgNormCode(x.site.id);
+            if (seen.has(sc) || claimed.has(String(x.site.id))) { plan.sameName.push(x); return false; }
+            claimed.add(String(x.site.id));
+            return true;
+        });
         newProdPlan = plan;
-        const short = plan.add.filter(x => x.code.length <= 3).length;
+        const short =plan.add.filter(x => x.code.length <= 3).length;
         const willDo = Math.min(plan.add.length, IMG_IMPORT_MAX_WRITES);
         const skipped = plan.looseExists.length + plan.sameName.length + plan.spoiled.length + plan.badPrice.length;
         say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
             <b>📄 ${xEscImg(file.name)}</b><br>
             ➕ أصناف جديدة رح تنزاد: <b style="color:#ea580c;font-size:1.1rem;">${plan.add.length}</b>${short ? ` (منهن ${short} باركودها رقمين أو 3)` : ''}<br>
             🔒 موجودة بالموقع وما رح تنلمس: <b>${plan.exists}</b><br>
-            ${plan.looseExists.length ? `⚠️ موجودة بس الباركود مختلف بالأصفار (تركناها): ${plan.looseExists.length}<br>` : ''}
+            ${plan.looseExists.length ? `<div style="background:#fef3c7;border-radius:8px;padding:8px;margin:4px 0;">🔧 <b>${plan.looseExists.length}</b> صنف موجود بالموقع بس الصفر ناقص من الباركود (مثلاً <b>${xEscImg(plan.looseExists[0].site.barcode || plan.looseExists[0].site.id)}</b> بدل <b>${xEscImg(plan.looseExists[0].code)}</b>).<br>
+                <b>صلّحهن أول</b> (بيتغيّر الباركود بس، الصورة والسعر والكمية بيضلّو)، وبعدها بيرجع يقرا الملف لحالو.<br>
+                <button type="button" onclick="newProdFixZeros()" style="background:#d97706;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:bold;cursor:pointer;font-family:inherit;margin-top:4px;">🔧 رجّع الصفر لـ ${plan.looseExists.length} باركود</button></div>` : ''}
             ${plan.sameName.length ? `⚠️ في صنف بالموقع بنفس الاسم (تركناها حتى ما تتكرّر): ${plan.sameName.length}<br>` : ''}
             ${plan.badPrice.length ? `💲 بلا سعر (تركناها): ${plan.badPrice.length}<br>` : ''}
             ${plan.spoiled.length ? `❌ باركود خربان من Excel: ${plan.spoiled.length}<br>` : ''}
@@ -4872,7 +4883,7 @@ async function newProdImportRead(file) {
             ${plan.add.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ أمثلة</summary>${plan.add.slice(0, 15).map(x => `<div style="font-size:.85rem;">${xEscImg(x.code)} — ${xEscImg(x.name)} — <b>$${x.price}</b> · كمية ${x.stock}</div>`).join('')}</details>` : ''}
             ${plan.add.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم ${IMG_IMPORT_MAX_WRITES} بس. بكرا ارفع نفس الملف وبيكمّل.</span><br>` : ''}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
-            ${plan.add.length ? `<button type="button" onclick="newProdImportRun()" style="background:#ea580c;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">➕ زيد ${willDo} صنف</button>` : ''}
+            ${plan.add.length && !plan.looseExists.length ? `<button type="button" onclick="newProdImportRun()" style="background:#ea580c;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">➕ زيد ${willDo} صنف</button>` : ''}
             <button type="button" onclick="newProdDownloadReport()" style="background:#475569;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">⬇️ لائحة الجديد واللي تركناه</button>
             </div>
             ${skipped ? '<small style="color:#64748b;">اللي تركناهن بتلاقيهن باللائحة، فيك تزيدهن بإيدك إذا بدك.</small>' : ''}
@@ -4894,6 +4905,39 @@ function newProdDownloadReport() {
 window.newProdDownloadReport = newProdDownloadReport;
 
 let newProdBusy = false;
+// 🔧 الصنف موجود بس الصفر ناقص من الباركود (12 بدل 012): منغيّر الباركود بس
+async function newProdFixZeros() {
+    const plan = newProdPlan;
+    if (!plan || newProdBusy || !plan.looseExists.length) return;
+    const list = plan.looseExists.slice(0, IMG_IMPORT_MAX_WRITES);
+    const ex = list.slice(0, 3).map(x => `${x.site.barcode || x.site.id} ← ${x.code} (${x.name})`).join('\n');
+    if (!confirm(`🔧 رح يرجع الصفر لباركود ${list.length} صنف، متل:\n${ex}\n\nبيتغيّر الباركود بس. الصورة والسعر والكمية والاسم بيضلّو.\nكمّل؟`)) return;
+    newProdBusy = true;
+    const box = document.getElementById('newprod-import-status');
+    let done = 0;
+    try {
+        for (let i = 0; i < list.length; i += 400) {
+            const part = list.slice(i, i + 400);
+            const batch = db.batch();
+            part.forEach(x => batch.update(db.collection('products').doc(String(x.site.id)), { barcode: x.code, ...productStamp() }));
+            await batch.commit();
+            part.forEach(x => {
+                x.site.barcode = x.code;
+                if (window.ProductSync) ProductSync.putLocal({ id: String(x.site.id), barcode: x.code });
+            });
+            done += part.length;
+            if (box) box.innerHTML = `⏳ ${done} / ${list.length}...`;
+        }
+        newProdBusy = false;
+        alert(`✅ رجع الصفر لـ ${done} باركود. هلق رح إرجع إقرا الملف.`);
+        if (plan.file) newProdImportRead(plan.file);
+    } catch (e) {
+        console.error('fix zeros', e);
+        if (box) { box.innerHTML = `⚠️ وقف بعد ${done}: ${xEscImg(e.message || e)} — جرّب كمان مرة.`; box.style.color = '#e67e22'; }
+    } finally { newProdBusy = false; }
+}
+window.newProdFixZeros = newProdFixZeros;
+
 async function newProdImportRun() {
     const plan = newProdPlan;
     if (!plan || newProdBusy) return;
@@ -4904,6 +4948,16 @@ async function newProdImportRun() {
     let done = 0, already = 0;
     const FP = firebase.firestore.FieldPath;
     try {
+        // إذا رقم الـ doc محجوز لصنف تاني بباركود غير (متل doc "12" باركودو صار "012")، منعطي الجديد رقم doc تاني
+        const localById = new Map(products.map(p => [String(p.id), p]));
+        list.forEach(x => {
+            const other = localById.get(x.docId);
+            if (other && imgNormCode(other.barcode) !== imgNormCode(x.code)) {
+                let h = 5381;
+                for (let k = 0; k < x.code.length; k++) h = ((h << 5) + h + x.code.charCodeAt(k)) >>> 0;
+                x.docId = 'product_bc_' + x.code.replace(/[^A-Za-z0-9_-]/g, '') + '_' + h.toString(36);
+            }
+        });
         for (let i = 0; i < list.length; i += 300) {
             const part = list.slice(i, i + 300);
             // تأكيد من السيرفر: إذا الـ doc موجود (حتى لو مش بالنسخة المحلية) منتركو

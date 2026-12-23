@@ -130,19 +130,45 @@
 
             </div>
 
-            <div id="secure-password-modal" style="display: none; position: fixed; z-index: 99999; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.6); align-items: center; justify-content: center;">
-                <div style="background: #ffffff; padding: 25px; border-radius: 12px; width: 310px; text-align: center; box-shadow: 0 5px 20px rgba(0,0,0,0.3); font-family: 'Cairo'; direction: rtl;">
-                    <h3 style="margin-top: 0; color: #2c3e50;"><i class="fas fa-lock"></i> دخول المسؤول</h3>
-                    <p style="font-size: 0.85rem; color: #7f8c8d; margin-bottom: 15px;">يرجى كتابة كلمة المرور السرية:</p>
-                    
-                    <input type="password" id="secure-admin-input" placeholder="••••••••" style="width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #bdc3c7; border-radius: 6px; box-sizing: border-box; text-align: center; font-size: 1.2rem;" onkeyup="if(event.key === 'Enter') submitSecureAdmin()">
-                    
-                    <div style="display: flex; gap: 10px;">
-                        <button onclick="submitSecureAdmin()" style="flex: 1; background: #27ae60; color: white; border: none; padding: 8px 15px; border-radius: 6px; font-family: 'Cairo'; font-weight: bold; cursor: pointer;">تأكيد</button>
-                        <button onclick="closeSecureModal()" style="flex: 1; background: #7f8c8d; color: white; border: none; padding: 8px 15px; border-radius: 6px; font-family: 'Cairo'; font-weight: bold; cursor: pointer;">إلغاء</button>
+            <style>
+                #secure-password-modal { display:none; position:fixed; z-index:99999; inset:0; background:rgba(15,23,42,.65); backdrop-filter:blur(3px); align-items:center; justify-content:center; padding:16px; }
+                #secure-password-modal .sp-box { background:#fff; padding:26px 22px 20px; border-radius:18px; width:100%; max-width:340px; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.35); font-family:'Cairo',Tahoma,sans-serif; direction:rtl; animation:spIn .18s ease-out; }
+                #secure-password-modal .sp-icon { width:58px; height:58px; margin:0 auto 8px; border-radius:50%; background:#fdecee; color:#e84855; display:flex; align-items:center; justify-content:center; font-size:1.6rem; }
+                #secure-password-modal h3 { margin:0 0 2px; color:#1e293b; font-size:1.2rem; }
+                #secure-password-modal .sp-sub { font-size:.85rem; color:#64748b; margin:0 0 14px; }
+                #secure-password-modal .sp-field { position:relative; }
+                #secure-admin-input { width:100%; box-sizing:border-box; padding:12px 44px; border:2px solid #e2e8f0; border-radius:12px; text-align:center; font-size:1.3rem; letter-spacing:4px; outline:none; transition:border-color .15s, box-shadow .15s; direction:ltr; font-family:inherit; }
+                #secure-admin-input:focus { border-color:#e84855; box-shadow:0 0 0 4px rgba(232,72,85,.15); }
+                #secure-password-modal .sp-eye { position:absolute; left:8px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94a3b8; font-size:1.05rem; cursor:pointer; padding:8px; }
+                #secure-password-modal .sp-err { color:#dc2626; font-weight:700; font-size:.85rem; min-height:1.3em; margin:8px 0 6px; }
+                #secure-password-modal .sp-btns { display:flex; gap:10px; }
+                #secure-password-modal .sp-btns button { flex:1; border:none; padding:11px 12px; border-radius:12px; font-family:inherit; font-weight:800; font-size:1rem; cursor:pointer; transition:opacity .15s, transform .1s; }
+                #secure-password-modal .sp-btns button:active { transform:scale(.97); }
+                #secure-password-modal .sp-btns button:disabled { opacity:.7; cursor:wait; }
+                #secure-admin-ok { background:#16a34a; color:#fff; }
+                #secure-admin-cancel { background:#f1f5f9; color:#475569; }
+                #secure-password-modal .sp-shake { animation:spShake .35s; }
+                @keyframes spIn { from { transform:scale(.94); opacity:0; } to { transform:scale(1); opacity:1; } }
+                @keyframes spShake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+                #admin-opening-toast { display:none; position:fixed; z-index:99998; top:18px; left:50%; transform:translateX(-50%); background:#1e293b; color:#fff; padding:10px 18px; border-radius:999px; font-family:'Cairo',Tahoma,sans-serif; font-weight:700; box-shadow:0 8px 24px rgba(0,0,0,.3); direction:rtl; }
+            </style>
+            <div id="secure-password-modal" onclick="if(event.target === this) closeSecureModal()">
+                <div class="sp-box">
+                    <div class="sp-icon"><i class="fas fa-user-shield"></i></div>
+                    <h3>دخول الإدارة</h3>
+                    <p class="sp-sub">اكتب الرمز السري</p>
+                    <div class="sp-field">
+                        <input type="password" id="secure-admin-input" placeholder="••••" autocomplete="current-password" onkeydown="if(event.key === 'Enter') submitSecureAdmin(); else if(event.key === 'Escape') closeSecureModal();" oninput="document.getElementById('secure-admin-error').textContent=''">
+                        <button type="button" class="sp-eye" title="إظهار الرمز" onclick="const i=document.getElementById('secure-admin-input'); i.type = i.type === 'password' ? 'text' : 'password'; this.firstElementChild.className = i.type === 'password' ? 'fas fa-eye' : 'fas fa-eye-slash'; i.focus();"><i class="fas fa-eye"></i></button>
+                    </div>
+                    <div class="sp-err" id="secure-admin-error"></div>
+                    <div class="sp-btns">
+                        <button type="button" id="secure-admin-ok" onclick="submitSecureAdmin()">دخول</button>
+                        <button type="button" id="secure-admin-cancel" onclick="closeSecureModal()">إلغاء</button>
                     </div>
                 </div>
             </div>
+            <div id="admin-opening-toast"><i class="fas fa-spinner fa-spin"></i> عم نفتح لوحة الإدارة...</div>
                             
             <div class="cart-info" id="cart-info-btn" onclick="toggleCartPopup()">
                 <i class="fas fa-shopping-cart"></i>

@@ -115,7 +115,7 @@
         try {
             const snap = await Promise.race([
                 pinsRef().get(),
-                new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000))
+                new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))
             ]);
             pinsCache = snap.exists ? (snap.data() || {}) : {};
             try { localStorage.setItem(PIN_CACHE_KEY, JSON.stringify(pinsCache)); } catch (e) {}
@@ -143,9 +143,17 @@
             entered = String(entered == null ? '' : entered).trim();
             if (!entered) return false;
             if (!auth().currentUser) { alert('لازم تسجيل دخول حساب المتجر أولاً'); return false; }
+            const h = await pinHash(kind, entered);
+            // ⚡ سريع: إذا الرمز مطابق للنسخة المحفوظة عالجهاز منفتح فوراً، ومنحدّث النسخة من السيرفر بالخلفية
+            let local = pinsCache;
+            if (!local) { try { local = JSON.parse(localStorage.getItem(PIN_CACHE_KEY) || 'null'); } catch (e) { local = null; } }
+            if (local && local[kind] && local[kind] === h) {
+                pinsCache = local;
+                loadPins(true).catch(() => {});
+                return true;
+            }
             let pins;
             try { pins = await loadPins(); } catch (e) { alert('⚠️ ' + e.message); return false; }
-            const h = await pinHash(kind, entered);
             if (pins[kind]) {
                 if (pins[kind] === h) return true;
                 // يمكن انغيّر الرمز من جهاز تاني: منعيد القراءة مرة

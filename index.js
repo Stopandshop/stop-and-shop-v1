@@ -1793,14 +1793,27 @@ function toggleAdmin() {
     }
 
     // بدلاً من الـ prompt، نقوم بإظهار النافذة المخفية الاحترافية
+    const input = document.getElementById('secure-admin-input');
     document.getElementById('secure-password-modal').style.display = 'flex';
-    document.getElementById('secure-admin-input').value = '';
-    document.getElementById('secure-admin-input').focus();
+    input.value = '';
+    input.type = 'password';
+    setSecureAdminError('');
+    setTimeout(() => input.focus(), 50);
 }
 
 // دالة إغلاق النافذة عند الضغط على إلغاء
 function closeSecureModal() {
+    if (secureAdminBusy) return;
     document.getElementById('secure-password-modal').style.display = 'none';
+}
+
+function setSecureAdminError(msg) {
+    const el = document.getElementById('secure-admin-error');
+    if (el) el.textContent = msg || '';
+    if (msg) {
+        const box = document.querySelector('#secure-password-modal .sp-box');
+        if (box) { box.classList.remove('sp-shake'); void box.offsetWidth; box.classList.add('sp-shake'); }
+    }
 }
 
 // دالة التحقق والمعالجة (تضم كافة أكوادك الأصلية الحالية للتشفير والفايربيس والإحصائيات)
@@ -1843,18 +1856,27 @@ async function submitSecureAdmin() {
     const password = document.getElementById('secure-admin-input').value;
     if (!password) return;
 
+    const okBtn = document.getElementById('secure-admin-ok');
+    const input = document.getElementById('secure-admin-input');
     secureAdminBusy = true;
+    if (okBtn) { okBtn.disabled = true; okBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> لحظة...'; }
+    setSecureAdminError('');
+    let ok = false;
     try {
-        if (await verifyStaffPin('admin', password, 'لوحة الإدارة')) {
-            document.getElementById('secure-password-modal').style.display = 'none';
-            enterAdminMode();
-        } else {
-            alert("كلمة المرور خاطئة!");
-            document.getElementById('secure-admin-input').value = '';
-            document.getElementById('secure-admin-input').focus();
-        }
+        ok = await verifyStaffPin('admin', password, 'لوحة الإدارة');
+    } catch (e) {
+        console.warn(e);
     } finally {
         secureAdminBusy = false;
+        if (okBtn) { okBtn.disabled = false; okBtn.textContent = 'دخول'; }
+    }
+    if (ok) {
+        document.getElementById('secure-password-modal').style.display = 'none';
+        enterAdminMode();
+    } else {
+        setSecureAdminError('❌ الرمز غلط، جرّب مرة تانية');
+        input.value = '';
+        input.focus();
     }
 }
 
@@ -1863,42 +1885,50 @@ function enterAdminMode() {
     const dashboard = document.getElementById('admin-dashboard');
     {
         isAdmin = true;
-        startAdminListeners();
-        // إذا فات من إشعار طلب: منفتح الطلب بعد الدخول
-        if (window.__pendingOrderOpen) {
-            const pend = window.__pendingOrderOpen;
-            window.__pendingOrderOpen = null;
-            setTimeout(() => openOrderDetails(pend.id, pend.byDocId), 600);
-        }
-        switchProductsToFullSync(); // الإدارة بتحتاج كل الحقول (الكلفة...)
-
+        // ⚡ أول شي منفرجي اللوحة فوراً، وبعدين منشغّل الشغلات التقيلة وحدة ورا التانية
+        // (كانت كلها تشتغل بنفس اللحظة والصفحة تعلق)
         document.getElementById('add-product-form').style.display = 'block';
-        dashboard.style.display = 'block'; 
+        dashboard.style.display = 'block';
         loginBtn.innerHTML = '<i class="fas fa-user-shield"></i> خروج';
-        
-        // تفعيل الإشعارات والإحصائيات الأصلية الخاصة بك كاملة
-        if ("Notification" in window) Notification.requestPermission();
-        updateDashboardStats();
-        
-        // 🛠️ تعديل أمان وسرعة: تصفير عداد الواجهة الرئيسية عند الدخول وتطبيق التجزئة الذكية
+        const toast = document.getElementById('admin-opening-toast');
+        if (toast) toast.style.display = 'block';
+
         displayedProductsCount = 50;
         if (typeof adminDisplayedCount !== 'undefined') adminDisplayedCount = 50;
 
-        if (typeof activeFilteredProducts !== 'undefined' && activeFilteredProducts.length > 0) {
-            displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
-        } else {
-            activeFilteredProducts = [...products];
-            displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
-        }
-
-        // تشغيل المخزن بالتجزئة السريعة 50 سطر فقط بدلاً من تعليق المتصفح
-        if (typeof loadInventory === 'function') {
-            loadInventory();
-        }
-
-        watchNewOrders();
-        
-        console.log("تم الدخول بنجاح");
+        const steps = [
+            () => {
+                updateDashboardStats();
+                if (typeof activeFilteredProducts !== 'undefined' && activeFilteredProducts.length > 0) {
+                    displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
+                } else {
+                    activeFilteredProducts = [...products];
+                    displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
+                }
+            },
+            () => { if (typeof loadInventory === 'function') loadInventory(); },
+            () => switchProductsToFullSync(), // الإدارة بتحتاج كل الحقول (الكلفة...)
+            () => startAdminListeners(),
+            () => watchNewOrders(),
+            () => {
+                // إذا فات من إشعار طلب: منفتح الطلب بعد الدخول
+                if (window.__pendingOrderOpen) {
+                    const pend = window.__pendingOrderOpen;
+                    window.__pendingOrderOpen = null;
+                    openOrderDetails(pend.id, pend.byDocId);
+                }
+                if ("Notification" in window && Notification.permission === 'default') Notification.requestPermission();
+            }
+        ];
+        let i = 0;
+        const runNext = () => {
+            if (!isAdmin) { if (toast) toast.style.display = 'none'; return; }
+            if (i >= steps.length) { if (toast) toast.style.display = 'none'; console.log("تم الدخول بنجاح"); return; }
+            try { steps[i++](); } catch (e) { console.warn(e); }
+            setTimeout(runNext, 120);
+        };
+        // منترك المتصفح يرسم اللوحة قبل ما نبلّش
+        requestAnimationFrame(() => setTimeout(runNext, 30));
     }
 }
 

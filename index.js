@@ -1794,7 +1794,12 @@ function toggleAdmin() {
 
     // بدلاً من الـ prompt، نقوم بإظهار النافذة المخفية الاحترافية
     const input = document.getElementById('secure-admin-input');
-    document.getElementById('secure-password-modal').style.display = 'flex';
+    const modal = document.getElementById('secure-password-modal');
+    // النافذة جوّا الـ header (فيه blur) فكانت تنقص وتطلع فوق: منقلها لآخر الصفحة لتطلع بالنص
+    [modal, document.getElementById('admin-opening-toast')].forEach(el => {
+        if (el && el.parentElement !== document.body) document.body.appendChild(el);
+    });
+    modal.style.display = 'flex';
     input.value = '';
     input.type = 'password';
     setSecureAdminError('');

@@ -469,34 +469,882 @@ async function uploadProductPhoto(file) {
         const blob = await shrinkImageFile(file);
         if (preview) { preview.src = URL.createObjectURL(blob); preview.style.display = 'block'; }
         setStatus('⏳ عم نرفع الصورة...');
-        let url = '';
-        const imgbbKey = getImgbbKey();
-        if (imgbbKey) {
-            const fd = new FormData();
-            fd.append('image', blob, 'product.jpg');
-            const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(imgbbKey)}`, { method: 'POST', body: fd });
-            const j = await res.json().catch(() => ({}));
-            const d = j && j.data;
-            url = d ? ((d.medium && d.medium.url) || d.display_url || d.url || '') : '';
-            if (res.status === 400 && /key/i.test(JSON.stringify(j))) { try { localStorage.removeItem(IMGBB_KEY_STORE); } catch (e) {} throw new Error('مفتاح ImgBB غلط — كبّس 📷 كمان مرة وحط المفتاح الصح'); }
-            if (!res.ok || !url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
-        } else {
-            const fd = new FormData();
-            fd.append('file', blob, 'product.jpg');
-            fd.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
-            fd.append('folder', 'stopshop-products');
-            const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD_NAME)}/image/upload`, { method: 'POST', body: fd });
-            const j = await res.json().catch(() => ({}));
-            if (!res.ok || !j.secure_url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
-            // رابط محسّن للموقع: حجم 400px وصيغة وجودة تلقائية
-            url = j.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_400/');
-        }
+        const url = await uploadImageBlobToHost(blob);
         if (field) field.value = url;
         if (preview) preview.src = url;
         setStatus('✅ انرفعت! اضغط "حفظ" لتثبيت الصورة على الصنف', '#16a34a');
     } catch (e) {
         console.error('رفع الصورة', e);
         setStatus('❌ ما زبط الرفع: ' + (e.message || e), '#dc2626');
+    }
+}
+
+// رفع صورة جاهزة (Blob) على خدمة الصور ورجوع الرابط — للفورم ولوضع التصوير السريع
+async function uploadImageBlobToHost(blob) {
+    const imgbbKey = getImgbbKey();
+    if (imgbbKey) {
+        const fd = new FormData();
+        fd.append('image', blob, 'product.jpg');
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 45000);
+        let res;
+        try {
+            res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(imgbbKey)}`, { method: 'POST', body: fd, signal: ctrl.signal });
+        } catch (e) {
+            throw new Error(e && e.name === 'AbortError' ? 'الرفع طوّل كتير — تأكد من النت وجرّب كمان مرة' : 'ما في نت، أو موقع الصور مش عم يرد');
+        } finally {
+            clearTimeout(timer);
+        }
+        const j = await res.json().catch(() => ({}));
+        const d = j && j.data;
+        const url = d ? ((d.medium && d.medium.url) || d.display_url || d.url || '') : '';
+        if (res.status === 400 && /key/i.test(JSON.stringify(j))) { try { localStorage.removeItem(IMGBB_KEY_STORE); } catch (e) {} throw new Error('مفتاح ImgBB غلط — كبّس 📷 كمان مرة وحط المفتاح الصح'); }
+        if (!res.ok || !url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+        return url;
+    }
+    if (CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET) {
+        const fd = new FormData();
+        fd.append('file', blob, 'product.jpg');
+        fd.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+        fd.append('folder', 'stopshop-products');
+        const res = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(CLOUDINARY_CLOUD_NAME)}/image/upload`, { method: 'POST', body: fd });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.secure_url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+        // رابط محسّن للموقع: حجم 400px وصيغة وجودة تلقائية
+        return j.secure_url.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_400/');
+    }
+    throw new Error('ما في مفتاح ImgBB — كبّس 📷 وحط المفتاح');
+}
+
+// =========================================================
+// 📷 وضع التصوير السريع: امسح الباركود ← صوّر ← بتنحفظ لحالها ← اللي بعدو
+// - الصورة بتنرفع عـ ImgBB (مش من حصة Firebase)، والحفظ = كتابة وحدة بـ Firebase لكل صنف
+// - إذا الحفظ ما زبط (خلصت الحصة أو ما في نت) الرابط بيضل محفوظ عالجهاز وبينحفظ لحالو بعدين
+// =========================================================
+const QP_PENDING_KEY = 'stopshop_qp_pending_v1';
+const QP_COUNT_KEY = 'stopshop_qp_count_v1';
+const QP_CAT_KEY = 'stopshop_qp_cat_v1';
+const qp = {
+    open: false, built: false, scanner: null, scanning: false, camOp: Promise.resolve(), camFailed: '',
+    product: null, choosing: false, busy: false, flushing: false,
+    byId: new Map(), byCode: new Map(), byLoose: new Map(), searchKey: new Map(), missing: [], listLimit: 40,
+    ignoreCode: '', ignoreUntil: 0, lastScan: '', lastScanAt: 0,
+    attempted: new Set(), sessionSaved: 0, wakeLock: null, torchOn: false, ac: null,
+    histPushed: false, prevOverflow: '', toastTimer: null, doneTimer: null, searchTimer: null
+};
+const qpColl = (typeof Intl !== 'undefined' && Intl.Collator) ? new Intl.Collator('ar') : null;
+const qpCmp = (a, b) => qpColl ? qpColl.compare(a, b) : (a < b ? -1 : a > b ? 1 : 0);
+const qpEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const qpHasImage = p => productImageSrc(p) !== PRODUCT_FALLBACK_IMG;
+const qpIsTouch = () => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } };
+const qpCatOf = p => String((p && p.category) || '').trim() || 'بلا قسم';
+const qpWithTimeout = (promise, ms) => Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+function qpPendingGet() { try { const a = JSON.parse(localStorage.getItem(QP_PENDING_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function qpPendingSet(list) { try { localStorage.setItem(QP_PENDING_KEY, JSON.stringify(list)); } catch (e) {} }
+function qpPendingAdd(item) { qpPendingSet(qpPendingGet().filter(x => x.id !== item.id).concat([item])); }
+function qpPendingRemove(id) { qpPendingSet(qpPendingGet().filter(x => x.id !== id)); }
+
+function qpTodayKey() { return new Date().toLocaleDateString('en-CA'); }
+function qpTodayCount() { try { const o = JSON.parse(localStorage.getItem(QP_COUNT_KEY) || '{}'); return o.d === qpTodayKey() ? (o.n || 0) : 0; } catch (e) { return 0; } }
+function qpBumpCount() { const n = qpTodayCount() + 1; try { localStorage.setItem(QP_COUNT_KEY, JSON.stringify({ d: qpTodayKey(), n })); } catch (e) {} return n; }
+
+function qpBuildUI() {
+    if (qp.built) return;
+    qp.built = true;
+    const style = document.createElement('style');
+    style.textContent = `
+#qp-overlay{position:fixed;inset:0;z-index:100000;background:#0f172a;color:#e2e8f0;display:none;flex-direction:column;font-family:'Cairo',Tahoma,sans-serif;direction:rtl}
+#qp-overlay.on{display:flex}
+#qp-overlay .qp-fixed{flex:none;width:100%;max-width:560px;margin:0 auto}
+#qp-overlay .qp-scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;width:100%;max-width:560px;margin:0 auto;padding:0 10px 24px;box-sizing:border-box}
+#qp-overlay .qp-top{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1e293b}
+#qp-overlay .qp-top b{font-size:1.05rem;flex:1}
+#qp-overlay .qp-chip{background:#0f766e;color:#fff;border-radius:999px;padding:3px 10px;font-size:.8rem;font-weight:700;white-space:nowrap}
+#qp-overlay .qp-icon{background:#334155;color:#fff;border:none;border-radius:10px;width:40px;height:40px;font-size:1.1rem;cursor:pointer;flex:none}
+#qp-overlay .qp-icon.on{background:#facc15;color:#111}
+#qp-cam{position:relative;background:#000;height:min(42vh,360px);overflow:hidden}
+#qp-reader{position:absolute!important;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
+#qp-reader video{width:100%!important;height:100%!important;object-fit:cover;display:block}
+#qp-reader.qp-photo #qr-shaded-region{display:none!important}
+#qp-cam-msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:18px;color:#cbd5e1;font-weight:700;line-height:1.8;background:#0b1220}
+#qp-cam-msg button{background:#0f766e;color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:800;font-family:inherit;cursor:pointer}
+#qp-hint{position:absolute;left:0;right:0;bottom:0;padding:10px 8px 8px;text-align:center;font-weight:700;font-size:.9rem;background:linear-gradient(transparent,rgba(0,0,0,.75));color:#fff;pointer-events:none}
+#qp-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#qp-toast{position:absolute;top:8px;left:8px;right:8px;display:none;padding:8px 10px;border-radius:10px;font-weight:700;font-size:.88rem;text-align:center;z-index:2}
+#qp-toast.err{background:#dc2626;color:#fff}#qp-toast.ok{background:#16a34a;color:#fff}#qp-toast.info{background:#1e293b;color:#fff}
+#qp-done{position:absolute;left:8px;right:8px;bottom:8px;display:none;align-items:center;gap:10px;background:#fff;color:#0f172a;border-radius:12px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);z-index:2}
+#qp-done img{width:52px;height:52px;object-fit:cover;border-radius:8px;background:#f1f5f9;flex:none}
+#qp-done .qp-done-txt{flex:1;min-width:0}#qp-done b{display:block}#qp-done small{display:block;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qp-done button{background:#0f766e;color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:800;font-family:inherit;cursor:pointer;flex:none}
+#qp-card{display:none;background:#fff;color:#0f172a;padding:10px 12px}
+#qp-card .qp-prod{display:flex;gap:10px;align-items:center}
+#qp-card .qp-prod img{width:64px;height:64px;object-fit:contain;border-radius:10px;background:#f1f5f9;flex:none}
+#qp-card .qp-info{flex:1;min-width:0}#qp-card .qp-info b{display:block;font-size:1rem;line-height:1.4}
+#qp-card .qp-info small{display:block;color:#64748b;font-size:.8rem}#qp-card .qp-info .qp-warn{color:#b45309;font-weight:700}
+#qp-card .qp-actions{display:flex;gap:8px;margin-top:10px}
+#qp-card .qp-actions button,#qp-card .qp-wide{flex:1;border:none;border-radius:12px;padding:12px 8px;font-family:inherit;font-weight:800;font-size:.95rem;cursor:pointer}
+#qp-card .qp-actions .qp-shoot{background:#e84855;color:#fff;flex:2;font-size:1.15rem}
+#qp-card .qp-alt{background:#f1f5f9;color:#334155}
+#qp-card button:disabled{opacity:.55;cursor:wait}
+#qp-card .qp-wide{width:100%;margin-top:4px}
+#qp-card-status{font-weight:700;font-size:.88rem;margin-top:6px;min-height:1.2em}
+#qp-card-status.qp-st-err{color:#dc2626}#qp-card-status.qp-st-ok{color:#16a34a}
+#qp-card .qp-choices-title{font-weight:700;margin-bottom:8px}
+#qp-pending{display:none;background:#78350f;color:#fef3c7;padding:8px 12px;font-size:.85rem;font-weight:700;align-items:center;gap:8px}
+#qp-pending button{background:#fbbf24;color:#111;border:none;border-radius:8px;padding:6px 10px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap}
+#qp-overlay .qp-tools{display:flex;gap:8px;position:sticky;top:0;background:#0f172a;padding:10px 0 6px;z-index:1}
+#qp-overlay .qp-tools input,#qp-overlay .qp-tools select{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid #334155;background:#1e293b;color:#fff;font-family:inherit;font-size:.95rem}
+#qp-overlay .qp-tools select{flex:0 1 42%}
+#qp-stats{font-size:.85rem;color:#94a3b8;margin:4px 2px 8px}
+#qp-overlay .qp-row{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:#1e293b;color:#e2e8f0;border:1px solid #273449;border-radius:12px;padding:10px 12px;margin-bottom:6px;font-family:inherit;cursor:pointer}
+#qp-card .qp-row{background:#f8fafc;color:#0f172a;border-color:#e2e8f0}
+#qp-overlay .qp-row-main{flex:1;min-width:0}#qp-overlay .qp-row-main b{display:block;font-size:.95rem}
+#qp-overlay .qp-row-main small{display:block;color:#94a3b8;font-size:.78rem}#qp-card .qp-row-main small{color:#64748b}
+#qp-overlay .qp-row-cam{font-size:1.3rem;flex:none}
+#qp-overlay .qp-more{width:100%;padding:12px;border-radius:12px;border:1px dashed #475569;background:transparent;color:#cbd5e1;font-family:inherit;font-weight:700;cursor:pointer}
+#qp-overlay .qp-empty{text-align:center;color:#94a3b8;padding:30px 10px;line-height:1.8}`;
+    document.head.appendChild(style);
+
+    const ov = document.createElement('div');
+    ov.id = 'qp-overlay';
+    ov.setAttribute('dir', 'rtl');
+    ov.innerHTML = `
+        <div class="qp-fixed">
+            <div class="qp-top">
+                <b>📷 تصوير سريع</b>
+                <span class="qp-chip" id="qp-today">اليوم: 0</span>
+                <button type="button" class="qp-icon" id="qp-torch" title="ضو الكاميرا" style="display:none">🔦</button>
+                <button type="button" class="qp-icon" title="سكّر" onclick="closeQuickPhotoMode()">✕</button>
+            </div>
+            <div id="qp-cam">
+                <div id="qp-reader"></div>
+                <div id="qp-cam-msg"></div>
+                <div id="qp-flash"></div>
+                <div id="qp-toast"></div>
+                <div id="qp-done"></div>
+                <div id="qp-hint"></div>
+            </div>
+            <div id="qp-card"></div>
+            <div id="qp-pending"></div>
+        </div>
+        <div class="qp-scroll">
+            <div class="qp-tools">
+                <input id="qp-search" type="search" placeholder="🔎 فتّش بالاسم أو اكتب الباركود" enterkeyhint="search" autocomplete="off">
+                <select id="qp-cat"></select>
+            </div>
+            <div id="qp-stats"></div>
+            <div id="qp-list"></div>
+        </div>`;
+    document.body.appendChild(ov);
+
+    const pick = e => { const b = e.target.closest('[data-id]'); if (b) qpSelect(b.getAttribute('data-id')); };
+    document.getElementById('qp-list').addEventListener('click', e => {
+        if (e.target.closest('[data-more]')) { qp.listLimit += 40; qpRenderList(); return; }
+        pick(e);
+    });
+    document.getElementById('qp-card').addEventListener('click', e => {
+        if (e.target.closest('[data-cancel]')) { qpCancel(); return; }
+        if (qp.choosing) pick(e);
+    });
+    document.getElementById('qp-done').addEventListener('click', e => {
+        const b = e.target.closest('[data-redo]');
+        if (b) qpSelect(b.getAttribute('data-redo'));
+    });
+    document.getElementById('qp-pending').addEventListener('click', e => { if (e.target.closest('[data-flush]')) qpFlushPending(true); });
+    document.getElementById('qp-cam-msg').addEventListener('click', e => {
+        if (e.target.closest('[data-retrycam]')) { qp.camFailed = ''; qpCamMsg(''); qpStartScanner(); }
+    });
+    const search = document.getElementById('qp-search');
+    search.addEventListener('input', () => {
+        clearTimeout(qp.searchTimer);
+        qp.searchTimer = setTimeout(() => { qp.listLimit = 40; qpRenderList(); }, 200);
+    });
+    search.addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const v = search.value.trim();
+        if (/^[0-9٠-٩]{3,}$/.test(v)) {
+            const found = qpFindByCode(v);
+            if (found.length === 1) { search.value = ''; search.blur(); qpRenderList(); qpSelect(found[0].id); return; }
+            if (found.length > 1) { search.blur(); qpShowChoices(found, v); return; }
+            qpToast(`❌ ما في صنف بالباركود <b dir="ltr">${qpEsc(v)}</b>`, 'err');
+        }
+        search.blur();
+        qp.listLimit = 40;
+        qpRenderList();
+    });
+    document.getElementById('qp-cat').addEventListener('change', e => {
+        try { localStorage.setItem(QP_CAT_KEY, e.target.value); } catch (err) {}
+        qp.listLimit = 40;
+        qpRenderList();
+    });
+    // زر الرجوع بالتلفون بيسكّر وضع التصوير بدل ما يطلع من الموقع
+    window.addEventListener('popstate', () => { if (qp.open) { qp.histPushed = false; closeQuickPhotoMode(true); } });
+    // إذا برم التلفون: منعيد تشغيل الكاميرا على العرض الجديد (تغيّر الطول لحالو = الكيبورد، ما منلمس شي)
+    window.addEventListener('resize', () => {
+        clearTimeout(qp.resizeTimer);
+        qp.resizeTimer = setTimeout(() => {
+            const c = document.getElementById('qp-cam');
+            if (qp.open && qp.scanning && c && Math.abs(c.clientWidth - qp.camWidth) > 20) qpRestartScanner();
+        }, 400);
+    });
+    // بعد ما يرجع من تطبيق الكاميرا أو من برّا الموقع: منرجّع الكاميرا والشاشة المضوية
+    document.addEventListener('visibilitychange', () => {
+        if (!qp.open || document.visibilityState !== 'visible') return;
+        qpWakeLock(true);
+        setTimeout(() => {
+            if (!qp.open) return;
+            const v = document.querySelector('#qp-reader video');
+            const tracks = (v && v.srcObject && v.srcObject.getVideoTracks) ? v.srcObject.getVideoTracks() : [];
+            const dead = !v || !tracks.length || tracks.every(t => t.readyState === 'ended');
+            if (qp.scanning && dead) qpRestartScanner(); else qpEnsureScanner();
+        }, 500);
+    });
+}
+
+function openQuickPhotoMode() {
+    if (!isAdmin) return alert('ادخل على الإدارة أولاً');
+    if (productsSource !== 'full' || !window.ProductSync || !ProductSync.size) {
+        return alert('⏳ استنى كم ثانية لتتحمّل كل الأصناف وجرّب كمان مرة');
+    }
+    if (!getImgbbKey() && !(CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET)) {
+        if (!setupImgbbKey()) return;
+    }
+    qpBuildUI();
+    // صوت "بيب" لازم ينخلق بعد كبسة من المستخدم
+    try {
+        const C = window.AudioContext || window.webkitAudioContext;
+        if (C && !qp.ac) qp.ac = new C();
+        if (qp.ac && qp.ac.state === 'suspended') qp.ac.resume();
+    } catch (e) {}
+    qp.open = true;
+    qp.product = null; qp.choosing = false; qp.busy = false; qp.sessionSaved = 0; qp.listLimit = 40; qp.camFailed = '';
+    qp.prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.getElementById('qp-overlay').classList.add('on');
+    if (!qp.histPushed) { try { history.pushState({ qp: 1 }, ''); qp.histPushed = true; } catch (e) {} }
+    const search = document.getElementById('qp-search');
+    if (search) search.value = '';
+    qpBuildIndex();
+    qpComputeMissing();
+    qpRenderTop();
+    qpRenderCats();
+    qpRenderList();
+    qpRenderCard();
+    qpRenderPending();
+    qpHideDone();
+    qpHint('📦 وجّه الكاميرا عالباركود');
+    qpWakeLock(true);
+    requestAnimationFrame(() => qpStartScanner());
+    if (qpPendingGet().length) setTimeout(() => qpFlushPending(), 1500);
+}
+
+function closeQuickPhotoMode(fromPop) {
+    if (!qp.open) return;
+    if (qp.busy && fromPop !== true && !confirm('عم نرفع صورة هلق. أكيد بدك تسكّر؟')) return;
+    qp.open = false;
+    qp.product = null; qp.choosing = false;
+    qpStopScanner();
+    qpWakeLock(false);
+    const ov = document.getElementById('qp-overlay');
+    if (ov) ov.classList.remove('on');
+    document.body.style.overflow = qp.prevOverflow || '';
+    if (fromPop !== true && qp.histPushed) { qp.histPushed = false; try { history.back(); } catch (e) {} }
+    const n = qp.sessionSaved;
+    qp.sessionSaved = 0;
+    if (n > 0) {
+        setTimeout(() => {
+            if (confirm(`👏 صوّرت ${n} صنف هالمرة.\n\nبدك تحدّث كتالوج الموقع هلق لتبيّن الصور للزباين؟\n(وإلا بيتحدّث لحالو خلال نص ساعة)`)) rebuildWebCatalogNow();
+        }, 300);
+    }
+}
+
+// فهرس الأصناف: بالـ id، بالباركود، وبالباركود بلا أصفار بالأول (للباركودات الطويلة بس)
+function qpBuildIndex() {
+    const all = (window.ProductSync && ProductSync.size) ? ProductSync.getAll() : products;
+    qp.byId = new Map(); qp.byCode = new Map(); qp.byLoose = new Map(); qp.searchKey = new Map();
+    const push = (m, k, id) => { if (!k) return; const a = m.get(k); if (a) { if (!a.includes(id)) a.push(id); } else m.set(k, [id]); };
+    all.forEach(p => {
+        if (!p || p.id == null) return;
+        const id = String(p.id);
+        qp.byId.set(id, p);
+        const bc = imgNormCode(p.barcode);
+        const code = bc || (/^\d{3,}$/.test(imgNormCode(id)) ? imgNormCode(id) : '');
+        if (!code) return;
+        push(qp.byCode, code, id);
+        const loose = code.replace(/^0+/, '');
+        if (loose.length >= 6) push(qp.byLoose, loose, id);
+    });
+}
+
+function qpFindByCode(raw) {
+    const c = imgNormCode(raw);
+    if (!c) return [];
+    let ids = qp.byCode.get(c);
+    // 22 و 022 أصناف مختلفة: المطابقة بلا أصفار بس للباركودات الطويلة (متل الكاشير)
+    if (!ids && c.replace(/^0+/, '').length >= 6) ids = qp.byLoose.get(c.replace(/^0+/, ''));
+    return (ids || []).map(id => qp.byId.get(id)).filter(Boolean);
+}
+
+function qpSearchKeyOf(p) {
+    const id = String(p.id);
+    let k = qp.searchKey.get(id);
+    if (k === undefined) {
+        k = normSearchText(p.name) + ' ' + normSearchText(p.nameAr) + ' ' + imgNormCode(p.barcode);
+        qp.searchKey.set(id, k);
+    }
+    return k;
+}
+
+// الأصناف اللي بلا صورة: الموجودة بالمحل (مخزون) أول شي، بعدين حسب القسم والاسم
+function qpComputeMissing() {
+    const pend = new Set(qpPendingGet().map(x => x.id));
+    qp.missing = [];
+    qp.byId.forEach((p, id) => { if (!qpHasImage(p) && !pend.has(id)) qp.missing.push(p); });
+    qp.missing.sort((a, b) =>
+        ((Number(b.stock) > 0) - (Number(a.stock) > 0)) ||
+        qpCmp(qpCatOf(a), qpCatOf(b)) ||
+        qpCmp(String(a.name || ''), String(b.name || '')));
+}
+
+function qpRenderTop() {
+    const t = document.getElementById('qp-today');
+    if (t) t.textContent = 'صوّرت اليوم: ' + qpTodayCount();
+}
+
+function qpRenderCats() {
+    const sel = document.getElementById('qp-cat');
+    if (!sel) return;
+    const counts = new Map();
+    qp.missing.forEach(p => { const c = qpCatOf(p); counts.set(c, (counts.get(c) || 0) + 1); });
+    let cur = sel.value;
+    if (!cur) { try { cur = localStorage.getItem(QP_CAT_KEY) || ''; } catch (e) { cur = ''; } }
+    sel.innerHTML = `<option value="">كل الأقسام (${qp.missing.length.toLocaleString()})</option>` +
+        [...counts.entries()].sort((a, b) => b[1] - a[1])
+            .map(([c, n]) => `<option value="${qpEsc(c)}">${qpEsc(c)} (${n.toLocaleString()})</option>`).join('');
+    sel.value = counts.has(cur) ? cur : '';
+}
+
+function qpRowHtml(p, showCat) {
+    const price = Number(p.price) > 0 ? '$' + Number(p.price).toFixed(2) : 'بلا سعر';
+    const bits = [`<span dir="ltr">${qpEsc(p.barcode || p.id)}</span>`, qpEsc(price)];
+    if (Number(p.stock) > 0) bits.push('📦 ' + qpEsc(p.stock));
+    if (showCat) bits.push(qpEsc(qpCatOf(p)));
+    return `<button type="button" class="qp-row" data-id="${qpEsc(p.id)}">
+        <span class="qp-row-main"><b>${qpEsc(p.name || 'بلا اسم')}</b><small>${bits.join(' · ')}</small></span>
+        <span class="qp-row-cam">${qpHasImage(p) ? '🖼️' : '📷'}</span></button>`;
+}
+
+function qpRenderList() {
+    const box = document.getElementById('qp-list');
+    if (!box) return;
+    const cat = (document.getElementById('qp-cat') || {}).value || '';
+    const q = normSearchText((document.getElementById('qp-search') || {}).value || '');
+    let list;
+    if (q) {
+        // التفتيش بيشمل كل الأصناف (حتى اللي إلها صورة، إذا بدك تبدّلها)
+        list = [];
+        qp.byId.forEach(p => { if (qpSearchKeyOf(p).includes(q)) list.push(p); });
+        if (cat) list = list.filter(p => qpCatOf(p) === cat);
+        list.sort((a, b) => (qpHasImage(a) - qpHasImage(b)) || qpCmp(String(a.name || ''), String(b.name || '')));
+    } else {
+        list = cat ? qp.missing.filter(p => qpCatOf(p) === cat) : qp.missing;
+    }
+    const stats = document.getElementById('qp-stats');
+    if (stats) {
+        stats.innerHTML = q
+            ? `🔎 ${list.length.toLocaleString()} نتيجة`
+            : `📷 <b>${list.length.toLocaleString()}</b> صنف بلا صورة${cat ? ' بقسم ' + qpEsc(cat) : ''} — الموجودين بالمحل أول شي`;
+    }
+    if (!list.length) {
+        box.innerHTML = `<div class="qp-empty">${q ? 'ما في نتيجة' : '🎉 ما في أصناف بلا صورة هون'}</div>`;
+        return;
+    }
+    const shown = list.slice(0, qp.listLimit);
+    const rest = list.length - shown.length;
+    box.innerHTML = shown.map(p => qpRowHtml(p, !cat)).join('') +
+        (rest > 0 ? `<button type="button" class="qp-more" data-more="1">عرض ${Math.min(40, rest)} كمان (باقي ${rest.toLocaleString()})</button>` : '');
+}
+
+function qpRenderPending(msg) {
+    const el = document.getElementById('qp-pending');
+    if (!el) return;
+    const n = qpPendingGet().length;
+    if (!n && !msg) { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    el.innerHTML = n
+        ? `<span style="flex:1">⏳ ${n} صورة انرفعت بس لسا ما انحفظت عالأصناف. ${qpEsc(msg || 'رح تنحفظ لحالها لما يرجع Firebase يقبل.')}</span><button type="button" data-flush="1">🔁 احفظ هلق</button>`
+        : `<span style="flex:1">${qpEsc(msg)}</span>`;
+    if (!n) setTimeout(() => { if (!qpPendingGet().length) el.style.display = 'none'; }, 4000);
+}
+
+function qpHint(t) {
+    const h = document.getElementById('qp-hint');
+    if (h) { h.textContent = t || ''; h.style.display = t ? 'block' : 'none'; }
+}
+function qpToast(html, kind, ms) {
+    const el = document.getElementById('qp-toast');
+    if (!el) return;
+    el.className = kind || 'info';
+    el.innerHTML = html;
+    el.style.display = 'block';
+    clearTimeout(qp.toastTimer);
+    qp.toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms || 2800);
+}
+function qpCamMsg(html) {
+    const m = document.getElementById('qp-cam-msg');
+    if (m) { m.innerHTML = html || ''; m.style.display = html ? 'flex' : 'none'; }
+}
+function qpHideDone() {
+    const el = document.getElementById('qp-done');
+    if (el) el.style.display = 'none';
+    clearTimeout(qp.doneTimer);
+}
+function qpShowDone(p, url, pending) {
+    const el = document.getElementById('qp-done');
+    if (!el) return;
+    el.innerHTML = `<img src="${qpEsc(url)}" alt="">
+        <span class="qp-done-txt"><b>${pending ? '⏳ انرفعت، ناطرة حفظ' : '✅ انحفظت'}</b><small>${qpEsc(p.name || '')}</small></span>
+        <button type="button" data-redo="${qpEsc(p.id)}">🔁 عيد</button>`;
+    el.style.display = 'flex';
+    clearTimeout(qp.doneTimer);
+    qp.doneTimer = setTimeout(qpHideDone, pending ? 6000 : 4000);
+}
+function qpBeep(ok) {
+    try {
+        if (qp.ac) {
+            const t = qp.ac.currentTime, o = qp.ac.createOscillator(), g = qp.ac.createGain();
+            o.type = 'square';
+            o.frequency.value = ok ? 1250 : 260;
+            g.gain.setValueAtTime(0.06, t);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + (ok ? 0.09 : 0.25));
+            o.connect(g); g.connect(qp.ac.destination);
+            o.start(t); o.stop(t + (ok ? 0.1 : 0.26));
+        }
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 50 : [60, 50, 60]); } catch (e) {}
+}
+function qpShutter() {
+    const f = document.getElementById('qp-flash');
+    if (f) {
+        f.style.transition = 'none';
+        f.style.opacity = '0.85';
+        void f.offsetWidth;
+        f.style.transition = 'opacity .35s';
+        f.style.opacity = '0';
+    }
+    try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+}
+async function qpWakeLock(on) {
+    try {
+        if (on && 'wakeLock' in navigator && !qp.wakeLock) {
+            qp.wakeLock = await navigator.wakeLock.request('screen');
+            qp.wakeLock.addEventListener('release', () => { qp.wakeLock = null; });
+        } else if (!on && qp.wakeLock) {
+            const w = qp.wakeLock;
+            qp.wakeLock = null;
+            await w.release();
+        }
+    } catch (e) {}
+}
+
+// ---------- الكاميرا (السكانر) ----------
+function qpCam(fn) {
+    qp.camOp = qp.camOp.then(fn).catch(e => console.warn('[QuickPhoto] camera', e));
+    return qp.camOp;
+}
+function qpStartScanner() { return qpCam(qpDoStart); }
+function qpStopScanner() { return qpCam(qpDoStop); }
+function qpRestartScanner() { return qpCam(async () => { await qpDoStop(); await qpDoStart(); }); }
+function qpEnsureScanner() { if (qp.open && !qp.scanning && !qp.camFailed) qpStartScanner(); }
+
+function qpScannerOpts() {
+    const opts = { verbose: false, useBarCodeDetectorIfSupported: true, experimentalFeatures: { useBarCodeDetectorIfSupported: true } };
+    const F = (typeof Html5QrcodeSupportedFormats !== 'undefined') ? Html5QrcodeSupportedFormats
+        : (window.__Html5QrcodeLibrary__ && window.__Html5QrcodeLibrary__.Html5QrcodeSupportedFormats);
+    if (F) {
+        const f = [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF].filter(v => typeof v === 'number');
+        if (f.length) opts.formatsToSupport = f;
+    }
+    return opts;
+}
+
+async function qpDoStart() {
+    if (!qp.open || qp.scanning) return;
+    if (typeof Html5Qrcode === 'undefined') {
+        qp.camFailed = 'lib';
+        qpCamMsg('📵 مكتبة السكانر ما تحمّلت — تأكد من النت وسكّر وافتح وضع التصوير.<br>فيك تفتّش عالصنف تحت وتختار صورة.');
+        return;
+    }
+    // سكانر الموقع العادي لازم يكون مسكّر (ما بيصير تنين عالكاميرا)
+    if (html5QrCode) {
+        try { await html5QrCode.stop(); } catch (e) {}
+        html5QrCode = null;
+        const w = document.getElementById('scanner-wrapper');
+        if (w) w.style.display = 'none';
+    }
+    if (!qp.scanner) qp.scanner = new Html5Qrcode('qp-reader', qpScannerOpts());
+    // المكتبة بتقرا الباركود بحجم الصورة عالشاشة (مش بدقة الكاميرا)، فالخطوط الرفيعة كانت تضيع.
+    // منكبّر مساحة الشغل لحوالي 1100px ومنصغّر المنظر بس بالـ CSS (scale ما بيأثّر على القراءة)
+    const cam = document.getElementById('qp-cam'), reader = document.getElementById('qp-reader');
+    const cw = cam.clientWidth || 390, ch = cam.clientHeight || 320;
+    const zoom = Math.min(3, Math.max(1, 1100 / cw));
+    reader.style.width = Math.round(cw * zoom) + 'px';
+    reader.style.height = Math.round(ch * zoom) + 'px';
+    reader.style.transform = `scale(${1 / zoom})`;
+    qp.camWidth = cw;
+    const base = {
+        fps: 10,
+        qrbox: (w, h) => ({ width: Math.max(60, Math.round(w * 0.8)), height: Math.max(50, Math.round(h * 0.42)) })
+    };
+    qpCamMsg('⏳ عم نفتح الكاميرا...');
+    let lastErr = null;
+    try {
+        // دقة أعلى للصورة (إذا الكاميرا بتقبل)
+        await qp.scanner.start({ facingMode: 'environment' },
+            Object.assign({}, base, { videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } }),
+            qpOnScan, () => {});
+    } catch (e1) {
+        lastErr = e1;
+        try { qp.scanner.clear(); } catch (e) {}
+        qp.scanner = new Html5Qrcode('qp-reader', qpScannerOpts());
+        try {
+            await qp.scanner.start({ facingMode: 'environment' }, base, qpOnScan, () => {});
+            lastErr = null;
+        } catch (e2) { lastErr = e2; }
+    }
+    if (lastErr) {
+        qp.scanning = false;
+        const msg = String((lastErr && (lastErr.name || lastErr.message)) || lastErr);
+        qp.camFailed = msg || 'error';
+        let why;
+        if (location.protocol === 'file:') why = '📵 الكاميرا ما بتشتغل من ملف عالكمبيوتر.<br>افتح الموقع من التلفون وادخل عالإدارة.<br>هون فيك تفتّش عالصنف تحت وتختار صورة من الجهاز.';
+        else if (/NotAllowed|Permission/i.test(msg)) why = '📵 ما في إذن للكاميرا.<br>اسمح بالكاميرا من إعدادات المتصفح (🔒 حد العنوان) وجرّب كمان مرة.';
+        else if (/NotFound|Requested device not found|DevicesNotFound/i.test(msg)) why = '📵 ما لقينا كاميرا على هالجهاز.<br>فيك تفتّش عالصنف تحت وتختار صورة.';
+        else if (/NotReadable|TrackStart|in use/i.test(msg)) why = '📵 الكاميرا مشغولة ببرنامج تاني.<br>سكّر البرنامج التاني وجرّب كمان مرة.';
+        else why = '📵 الكاميرا ما اشتغلت.<br>فيك تفتّش عالصنف تحت وتصوّر بـ "كاميرا التلفون".';
+        qpCamMsg(why + '<button type="button" data-retrycam="1">🔁 جرّب الكاميرا كمان مرة</button>');
+        qpHint('');
+        qpAfterCamChange();
+        return;
+    }
+    qp.scanning = true;
+    qp.camFailed = '';
+    qpCamMsg('');
+    if (!qp.product) qpHint('📦 وجّه الكاميرا عالباركود');
+    // تركيز تلقائي مستمر إذا الكاميرا بتدعمو (بيتجاهلو إذا لأ)
+    try { const r = qp.scanner.applyVideoConstraints({ advanced: [{ focusMode: 'continuous' }] }); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+    qpSetupTorch();
+    qpAfterCamChange();
+}
+
+async function qpDoStop() {
+    if (qp.scanner && qp.scanning) {
+        if (qp.torchOn) { try { await qpTorchFeature().apply(false); } catch (e) {} }
+        try { await qp.scanner.stop(); } catch (e) {}
+    }
+    qp.scanning = false;
+    qp.torchOn = false;
+    const t = document.getElementById('qp-torch');
+    if (t) { t.style.display = 'none'; t.classList.remove('on'); }
+    qpAfterCamChange();
+}
+
+function qpTorchFeature() {
+    try {
+        const caps = qp.scanner && typeof qp.scanner.getRunningTrackCameraCapabilities === 'function' ? qp.scanner.getRunningTrackCameraCapabilities() : null;
+        const tf = caps && typeof caps.torchFeature === 'function' ? caps.torchFeature() : null;
+        return tf && tf.isSupported() ? tf : null;
+    } catch (e) { return null; }
+}
+function qpSetupTorch() {
+    const btn = document.getElementById('qp-torch');
+    if (!btn) return;
+    const tf = qpTorchFeature();
+    btn.style.display = tf ? '' : 'none';
+    btn.classList.toggle('on', !!qp.torchOn);
+    btn.onclick = async () => {
+        const f = qpTorchFeature();
+        if (!f) return;
+        const want = !qp.torchOn;
+        try { await f.apply(want); qp.torchOn = want; } catch (e) {}
+        btn.classList.toggle('on', qp.torchOn);
+    };
+}
+
+// لما الكاميرا تشتغل أو توقف: منحدّث أزرار بطاقة الصنف (زر "صوّر" بدّو الكاميرا شغّالة)
+function qpAfterCamChange() {
+    if (qp.product && !qp.busy) {
+        const st = document.getElementById('qp-card-status');
+        qpRenderCard(st ? st.innerHTML : '', st ? st.className : '');
+    }
+}
+
+function qpOnScan(text) {
+    if (!qp.open || qp.product || qp.busy || qp.choosing) return;
+    const code = String(text || '').trim();
+    if (!code) return;
+    const norm = imgNormCode(code);
+    const now = Date.now();
+    if (norm === qp.ignoreCode && now < qp.ignoreUntil) return;    // نفس الصنف اللي خلصنا منو هلق
+    if (norm === qp.lastScan && now - qp.lastScanAt < 3000) return; // نفس الباركود ورا بعض
+    qp.lastScan = norm; qp.lastScanAt = now;
+    const found = qpFindByCode(code);
+    if (!found.length) {
+        qpBeep(false);
+        qpToast(`❌ ما في صنف بالباركود <b dir="ltr">${qpEsc(code)}</b> — فتّش بالاسم تحت`, 'err', 3500);
+        return;
+    }
+    qpBeep(true);
+    if (found.length === 1) qpSelect(found[0].id);
+    else qpShowChoices(found, code);
+}
+
+function qpShowChoices(list, code) {
+    qp.product = null;
+    qp.choosing = true;
+    qpHideDone();
+    const card = document.getElementById('qp-card');
+    if (!card) return;
+    card.style.display = 'block';
+    card.innerHTML = `<div class="qp-choices-title">في ${list.length} أصناف بالباركود <b dir="ltr">${qpEsc(code)}</b> — اختار:</div>` +
+        list.slice(0, 8).map(p => qpRowHtml(p, true)).join('') +
+        `<button type="button" class="qp-alt qp-wide" data-cancel="1">✖ رجوع</button>`;
+    qpHint('');
+}
+
+function qpSelect(id) {
+    const p = qp.byId.get(String(id));
+    if (!p) return;
+    qp.product = p;
+    qp.choosing = false;
+    qpHideDone();
+    qpRenderCard();
+    qpHint(qp.scanning ? '📸 وجّه الكاميرا عالصنف من قدّام وكبّس "صوّر"' : '');
+}
+
+function qpCancel() {
+    if (qp.busy) return;
+    if (qp.product) { qp.ignoreCode = imgNormCode(qp.product.barcode || qp.product.id); qp.ignoreUntil = Date.now() + 4000; }
+    qp.product = null;
+    qp.choosing = false;
+    qpRenderCard();
+    qpHint(qp.scanning ? '📦 وجّه الكاميرا عالباركود' : '');
+}
+
+function qpRenderCard(statusHtml, statusClass) {
+    const card = document.getElementById('qp-card');
+    const reader = document.getElementById('qp-reader');
+    if (!card) return;
+    const p = qp.product;
+    if (reader) reader.classList.toggle('qp-photo', !!p);
+    if (!p) {
+        if (!qp.choosing) { card.innerHTML = ''; card.style.display = 'none'; }
+        return;
+    }
+    const has = qpHasImage(p);
+    const pend = qpPendingGet().some(x => x.id === String(p.id));
+    const price = Number(p.price) > 0 ? '$' + Number(p.price).toFixed(2) : 'بلا سعر';
+    const live = qp.scanning;
+    card.style.display = 'block';
+    card.innerHTML = `
+        <div class="qp-prod">
+            <img src="${qpEsc(productImageSrc(p))}" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}'" alt="">
+            <div class="qp-info">
+                <b>${qpEsc(p.name || 'بلا اسم')}</b>
+                <small><span dir="ltr">${qpEsc(p.barcode || p.id)}</span> · ${qpEsc(price)}${Number(p.stock) > 0 ? ' · 📦 ' + qpEsc(p.stock) : ''} · ${qpEsc(qpCatOf(p))}</small>
+                ${has ? '<small class="qp-warn">⚠️ إلو صورة — إذا صوّرت بتتبدّل</small>' : ''}
+                ${pend ? '<small class="qp-warn">⏳ صورتو ناطرة حفظ — إذا صوّرت بتتبدّل</small>' : ''}
+            </div>
+        </div>
+        <div class="qp-actions">
+            ${live ? '<button type="button" class="qp-shoot" onclick="qpCaptureLive()">📸 صوّر</button>' : ''}
+            <button type="button" class="${live ? 'qp-alt' : 'qp-shoot'}" onclick="qpCaptureNative()">${qpIsTouch() ? '📷 كاميرا التلفون' : '🖼️ اختار صورة'}</button>
+            <button type="button" class="qp-alt" data-cancel="1">✖ رجوع</button>
+        </div>
+        <div id="qp-card-status" class="${qpEsc(statusClass || '')}">${statusHtml || ''}</div>`;
+}
+
+function qpCardStatus(html, kind) {
+    const el = document.getElementById('qp-card-status');
+    if (el) { el.innerHTML = html || ''; el.className = kind ? 'qp-st-' + kind : ''; }
+}
+function qpSetBusy(b) {
+    qp.busy = b;
+    document.querySelectorAll('#qp-card button').forEach(x => { x.disabled = b; });
+}
+
+// 📸 صورة من نفس الكاميرا الشغّالة (بلا ما يفتح تطبيق الكاميرا) — منقصّ نفس الجزء اللي بيبيّن عالشاشة
+async function qpCaptureLive() {
+    const p = qp.product;
+    if (!p || qp.busy) return;
+    let v = document.querySelector('#qp-reader video');
+    // الكاميرا لسا عم تفتح: منستنى أول صورة لحد 3 ثواني بدل ما نرفض
+    if (!v || !v.videoWidth) {
+        qpSetBusy(true);
+        qpCardStatus('⏳ لحظة، الكاميرا عم تجهز...');
+        for (let i = 0; i < 30 && !(v && v.videoWidth); i++) {
+            await new Promise(r => setTimeout(r, 100));
+            v = document.querySelector('#qp-reader video');
+        }
+        qpSetBusy(false);
+        if (qp.product !== p) return;
+    }
+    if (!v || !v.videoWidth || !v.videoHeight) { qpCardStatus('⚠️ الكاميرا مش جاهزة — جرّب "كاميرا التلفون"', 'err'); return; }
+    const vw = v.videoWidth, vh = v.videoHeight;
+    const cw = v.clientWidth || vw, ch = v.clientHeight || vh;
+    const s = Math.max(cw / vw, ch / vh);
+    const sw = Math.min(vw, cw / s), sh = Math.min(vh, ch / s);
+    const sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+    const k = Math.min(1, 600 / Math.max(sw, sh));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * k));
+    c.height = Math.max(1, Math.round(sh * k));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    try { ctx.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height); }
+    catch (e) { qpCardStatus('❌ ما قدرنا ناخد الصورة — جرّب "كاميرا التلفون"', 'err'); return; }
+    qpShutter();
+    const blob = await new Promise(res => { try { c.toBlob(res, 'image/jpeg', 0.85); } catch (e) { res(null); } });
+    if (!blob) { qpCardStatus('❌ ما قدرنا ناخد الصورة — جرّب "كاميرا التلفون"', 'err'); return; }
+    await qpSavePhoto(p, blob);
+}
+
+// 📷 تطبيق الكاميرا تبع التلفون (أوضح) — أو اختيار صورة عالكمبيوتر
+function qpCaptureNative() {
+    const p = qp.product;
+    if (!p || qp.busy) return;
+    const touch = qpIsTouch();
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    if (touch) input.setAttribute('capture', 'environment');
+    let back = false;
+    const comeBack = () => { if (back) return; back = true; setTimeout(qpEnsureScanner, 300); };
+    input.onchange = async () => {
+        const f = input.files && input.files[0];
+        comeBack();
+        if (!f) return;
+        try {
+            qpCardStatus('⏳ عم نجهّز الصورة...');
+            const blob = await shrinkImageFile(f);
+            await qpSavePhoto(p, blob);
+        } catch (e) {
+            qpCardStatus('❌ ' + qpEsc(e.message || e), 'err');
+        }
+    };
+    input.addEventListener('cancel', comeBack);
+    input.click();
+    // منحرّر الكاميرا لتطبيق الكاميرا (وبترجع لحالها بعدين)
+    if (touch) qpStopScanner();
+}
+
+async function qpSavePhoto(p, blob) {
+    if (qp.busy) return;
+    qpSetBusy(true);
+    qpCardStatus('⏳ عم نرفع الصورة...');
+    let url;
+    try {
+        url = await uploadImageBlobToHost(blob);
+    } catch (e) {
+        qpSetBusy(false);
+        qpCardStatus('❌ ما زبط الرفع: ' + qpEsc(e.message || e) + ' — جرّب كمان مرة', 'err');
+        if (!getImgbbKey()) setTimeout(() => { if (setupImgbbKey()) qpCardStatus('✅ انحفظ المفتاح — صوّر كمان مرة', 'ok'); }, 50);
+        return;
+    }
+    qpCardStatus('⏳ عم نحفظ عالصنف...');
+    const r = await qpWriteImage(p, url);
+    qpSetBusy(false);
+    if (r === 'gone') { qpCardStatus('❌ هالصنف مش موجود بالموقع (يمكن انمحى)', 'err'); return; }
+    qpBumpCount();
+    qp.sessionSaved++;
+    qp.ignoreCode = imgNormCode(p.barcode || p.id);
+    qp.ignoreUntil = Date.now() + 6000;
+    if (qp.product && String(qp.product.id) === String(p.id)) qp.product = null;
+    qpRenderCard();
+    qpHint(qp.scanning ? '📦 امسح الصنف اللي بعدو' : '');
+    qpShowDone(p, url, r === 'pending');
+    qp.missing = qp.missing.filter(x => String(x.id) !== String(p.id));
+    qpRenderTop();
+    qpRenderCats();
+    qpRenderList();
+    qpRenderPending();
+    if (r === 'ok' && qpPendingGet().length) qpFlushPending();
+}
+
+// كتابة الصورة عالصنف. إذا Firebase ما ردّ (الحصة خالصة أو ما في نت) منحفظ الرابط عالجهاز
+// ملاحظة: Firebase بيضل يحاول بالخلفية بنفس الجلسة، فما منعيد نبعت نفس الكتابة مرتين
+function qpIssueWrite(id, url) {
+    const data = { image: url, imageSource: 'camera' };
+    const key = id + '|' + url;
+    qp.attempted.add(key);
+    const w = db.collection('products').doc(id).update(Object.assign({}, data, productStamp()));
+    w.then(() => {
+        qp.attempted.delete(key);
+        qpApplyLocal(id, data);
+        const pend = qpPendingGet().find(x => x.id === id);
+        if (pend && pend.url === url) { qpPendingRemove(id); if (qp.open) qpRenderPending(); }
+    }, e => {
+        qp.attempted.delete(key);
+        if (e && e.code === 'not-found') {
+            const pend = qpPendingGet().find(x => x.id === id);
+            if (pend && pend.url === url) qpPendingRemove(id);
+        }
+    });
+    return w;
+}
+async function qpWriteImage(p, url) {
+    const id = String(p.id);
+    try {
+        await qpWithTimeout(qpIssueWrite(id, url), 15000);
+        return 'ok';
+    } catch (e) {
+        if (e && e.code === 'not-found') return 'gone';
+        console.warn('[QuickPhoto] الحفظ تأجّل', id, e);
+        qpPendingAdd({ id, url, name: p.name || '', at: Date.now() });
+        return 'pending';
+    }
+}
+function qpApplyLocal(id, data) {
+    if (window.ProductSync) ProductSync.putLocal({ id, ...data });
+    const inPage = products.find(x => String(x.id) === id);
+    if (inPage) Object.assign(inPage, data);
+    const cur = qp.byId.get(id);
+    if (cur) qp.byId.set(id, Object.assign({}, cur, data));
+}
+
+async function qpFlushPending(manual) {
+    if (qp.flushing) return;
+    const list = qpPendingGet();
+    if (!list.length) { qpRenderPending(); return; }
+    if (!(window.AuthGate && AuthGate.isSignedIn()) || !(window.ProductSync && ProductSync.size)) { qpRenderPending(); return; }
+    qp.flushing = true;
+    if (manual) qpRenderPending('⏳ عم نحفظ...');
+    const live = new Map(ProductSync.getAll().map(x => [String(x.id), x]));
+    let saved = 0, waiting = 0, failed = false;
+    for (const it of list) {
+        if (!it || !it.id || !it.url) continue;
+        const cur = live.get(it.id);
+        if (!cur) { qpPendingRemove(it.id); continue; }                       // الصنف انمحى
+        if (cur.image === it.url) { qpPendingRemove(it.id); saved++; continue; } // انحفظت من قبل
+        if (qp.attempted.has(it.id + '|' + it.url)) { waiting++; continue; }   // Firebase لسا عم يحاول فيها
+        try {
+            await qpWithTimeout(qpIssueWrite(it.id, it.url), 15000);
+            saved++;
+        } catch (e) {
+            if (e && e.code === 'not-found') continue;
+            failed = true;
+            break;
+        }
+    }
+    qp.flushing = false;
+    if (qp.open) {
+        qpRenderPending(saved ? `✅ انحفظوا ${saved} صور كانوا ناطرين` : ((failed || waiting) ? 'Firebase لسا مش عم يقبل (الحصة خالصة أو ما في نت) — رح نكمّل لحالنا.' : ''));
+        qpComputeMissing();
+        qpRenderCats();
+        qpRenderList();
     }
 }
 
@@ -1915,6 +2763,8 @@ function enterAdminMode() {
             () => switchProductsToFullSync(), // الإدارة بتحتاج كل الحقول (الكلفة...)
             () => startAdminListeners(),
             () => watchNewOrders(),
+            // صور التصوير السريع اللي ما انحفظت (خلصت الحصة أو ما كان في نت): منحاول نحفظها بعد شوي
+            () => setTimeout(() => { if (isAdmin && qpPendingGet().length) qpFlushPending(); }, 20000),
             () => {
                 // إذا فات من إشعار طلب: منفتح الطلب بعد الدخول
                 if (window.__pendingOrderOpen) {

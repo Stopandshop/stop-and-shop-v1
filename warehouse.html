@@ -397,6 +397,7 @@ async function doAction() {
 
     // منحدّث هالتلفون فوراً، والكتابة بتطلع عالسحابة (حتى لو النت ضعيف بالمستودع بتنحفظ وبتطلع لما يرجع)
     ProductSync.putLocal(local);
+    Object.assign(p, local); // حتى "شو عندي" تبيّنو فوراً
     current = Object.assign({}, p, local);
     addRecent({ name: p.name, text: logText, at: Date.now() });
     const commit = batch.commit();
@@ -406,6 +407,7 @@ async function doAction() {
             done = true;
             console.error(e);
             ProductSync.putLocal({ id: p.id, stockWh: wh, stock: sh });
+            Object.assign(p, { stockWh: wh, stock: sh });
             toast('❌ ما انحفظ: ' + (e.code === 'permission-denied' ? 'ما عندك صلاحية' : (e.message || e)), 'err', 6000);
             beep(false);
         });
@@ -623,7 +625,11 @@ async function pasteCommit() {
                 });
             });
             await batch.commit();
-            part.forEach(id => ProductSync.putLocal({ id, stockWh: tot.get(id), whCountedAt: now, whCountedBy: employee }));
+            part.forEach(id => {
+                const local = { id, stockWh: tot.get(id), whCountedAt: now, whCountedBy: employee };
+                ProductSync.putLocal(local);
+                const p = byId.get(id); if (p) Object.assign(p, local); // حتى "شو عندي" تبيّنن فوراً
+            });
             done += part.length;
         }
         addRecent({ name: `📝 جردة ملصوقة (${done} صنف)`, text: 'انحفظت بالمستودع', at: Date.now() });

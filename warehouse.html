@@ -21,7 +21,14 @@
     header .row1 { display: flex; justify-content: space-between; align-items: center; }
     header b { font-size: 1.15rem; }
     header small { opacity: .75; font-size: .8rem; }
-    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+    .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+    .pl { border-bottom: 1px dashed #e2e8f0; padding: 10px 0; }
+    .pl.ok { background: #f0fdf4; } .pl.chk { background: #fffbeb; } .pl.no { background: #fef2f2; } .pl.skip { opacity: .45; }
+    .pl .top { display: flex; gap: 8px; align-items: center; }
+    .pl input[type=number] { width: 64px; padding: 6px; border: 2px solid #cbd5e1; border-radius: 10px; font-family: inherit; font-size: 1rem; text-align: center; font-weight: 900; }
+    .pl select, .pl .srch { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 10px; font-family: inherit; font-size: .9rem; margin-top: 6px; }
+    .pl .orig { flex: 1; font-weight: 700; }
+    @media (min-width: 900px) { main.wide { max-width: 1000px; } }
     .tab { border: 0; border-radius: 12px; padding: 9px 4px; font-family: inherit; font-weight: 900; font-size: .8rem; background: #1e293b; color: #cbd5e1; cursor: pointer; line-height: 1.3; }
     .tab span { display: block; font-size: 1.25rem; }
     .tab.on { background: #fff; color: #0f172a; }
@@ -88,6 +95,7 @@
         <button class="tab" data-m="receive" onclick="setMode('receive')"><span>📥</span>استلام</button>
         <button class="tab" data-m="move" onclick="setMode('move')"><span>🚚</span>نقل للمحل</button>
         <button class="tab" data-m="list" onclick="setMode('list')"><span>📦</span>شو عندي</button>
+        <button class="tab" data-m="paste" onclick="setMode('paste')"><span>📝</span>لصق جردة</button>
     </div>
 </header>
 
@@ -111,6 +119,14 @@
     </div>
 
     <div id="list-area" style="display:none;"></div>
+
+    <div id="paste-area" style="display:none;">
+        <div class="card" id="paste-input-card">
+            <textarea id="paste-text" rows="10" placeholder="5 زيت ديروني 5ل&#10;2 زيت ديروني 3ل&#10;..." style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font-family:inherit;font-size:1rem;"></textarea>
+            <button class="btn b-blue full" style="margin-top:8px;" onclick="pasteMatch()">🔎 طابق مع الأصناف</button>
+        </div>
+        <div id="paste-result"></div>
+    </div>
 </main>
 <div id="toasts"></div>
 
@@ -137,7 +153,8 @@ const HINTS = {
     count: '📋 <b>جردة المستودع:</b> امسح الصنف، عِدّ كم حبة في منو بالمستودع، اكتب العدد واكبس حفظ. العدد اللي بتكتبو <b>بيحلّ محل</b> القديم.',
     receive: '📥 <b>استلام بضاعة:</b> وصلتك بضاعة عالمستودع؟ امسح الصنف واكتب كم حبة وصل. <b>بينزاد</b> عالموجود.',
     move: '🚚 <b>نقل للمحل:</b> أخدت بضاعة من المستودع عالمحل؟ امسح الصنف واكتب كم حبة. بينقص من المستودع و<b>بيزيد بالمحل</b> فوراً (والكاشير والموقع بيشوفوها).',
-    list: '📦 كل الأصناف اللي إلها كمية بالمستودع.'
+    list: '📦 كل الأصناف اللي إلها كمية بالمستودع.',
+    paste: '📝 <b>لصق جردة مكتوبة:</b> الزق اللائحة (كل سطر: العدد بعدين اسم الصنف). بطابق كل سطر مع الصنف الأقرب: <span style="background:#dcfcec;padding:0 4px;border-radius:4px;">أخضر</span> = متأكد، <span style="background:#fef3c7;padding:0 4px;border-radius:4px;">أصفر</span> = تأكّد إنت، <span style="background:#fee2e2;padding:0 4px;border-radius:4px;">أحمر</span> = ما لقيت. العدد <b>بيحلّ محل</b> كمية المستودع.'
 };
 
 // ---------- أدوات ----------
@@ -224,12 +241,15 @@ function setMode(m) {
     localStorage.setItem(MODE_KEY, m);
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.m === m));
     document.getElementById('hint').innerHTML = HINTS[m];
-    document.getElementById('scan-area').style.display = m === 'list' ? 'none' : '';
+    document.getElementById('scan-area').style.display = (m === 'list' || m === 'paste') ? 'none' : '';
     document.getElementById('list-area').style.display = m === 'list' ? '' : 'none';
-    if (m === 'list') { stopCamera(); renderList(); }
+    document.getElementById('paste-area').style.display = m === 'paste' ? '' : 'none';
+    document.querySelector('main').classList.toggle('wide', m === 'paste');
+    if (m === 'paste') { stopCamera(); pasteRestore(); }
+    else if (m === 'list') { stopCamera(); renderList(); }
     else { if (current) renderCard(); focusScan(); }
 }
-function focusScan() { setTimeout(() => { const i = document.getElementById('scan-input'); if (i && mode !== 'list' && !current) i.focus(); }, 50); }
+function focusScan() { setTimeout(() => { const i = document.getElementById('scan-input'); if (i && mode !== 'list' && mode !== 'paste' && !current) i.focus(); }, 50); }
 
 // ---------- البحث والمسح ----------
 const scanInput = document.getElementById('scan-input');
@@ -444,6 +464,178 @@ function renderList() {
         </div>`;
     const inp = box.querySelector('input');
     if (inp && listFilter) { inp.focus(); inp.setSelectionRange(listFilter.length, listFilter.length); }
+}
+
+// ---------- 📝 لصق جردة مكتوبة ----------
+const PASTE_KEY = 'stopshop_wh_paste_v1';
+const SYN = { 'لتر': 'L', 'ليتر': 'L', 'ل': 'L', 'التر': 'L', 'مل': 'ml', 'كغ': 'kg', 'كيلو': 'kg', 'كلغ': 'kg', 'ك': 'kg', 'غ': 'g', 'غرام': 'g', 'جرام': 'g',
+    'ببسي': 'بيبسي', 'مرندا': 'ميراندا', 'ميرندا': 'ميراندا', 'فراوله': 'فريز', 'كابتشينو': 'كابوتشينو', 'نسكافيه': 'نسكافيه', 'نسكافيه': 'نسكافيه',
+    'نستله': 'نسله', 'سيتوز': 'شيتوس', 'شيتوز': 'شيتوس', 'بيرسيل': 'برسيل', 'اريل': 'اريال', 'بربكيو': 'باربيكيو', 'باربكيو': 'باربيكيو',
+    'فانتازيا': 'فانتزيا', 'فنتازيا': 'فانتزيا', 'سنبس': 'سنيبس', 'الصغير': 'صغير', 'صغيره': 'صغير', 'الكبير': 'كبير', 'كبيره': 'كبير', 'مستو': 'مستر', 'ماززه': 'مازه',
+    'ديمكس': 'دايمكس', 'حبات': 'حبه', 'اكياس': 'كيس', 'ظروف': 'ظرف', 'قناني': 'قنينه', 'نص': '0.5', 'نصف': '0.5' };
+function pNorm(s) {
+    return String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+        .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ڤ/g, 'ف').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+        .replace(/(\d)([^\d\s.,/])/g, '$1 $2').replace(/([^\d\s.,/])(\d)/g, '$1 $2').replace(/[()\[\]*+\-_,:،]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function pTok(s) {
+    const out = [];
+    for (let w of pNorm(s).split(' ')) {
+        if (!w || w === 'و' || w === 'مع' || w === 'من') continue;
+        if (SYN[w]) w = SYN[w];
+        else if (w.length > 3 && w.startsWith('ال')) { const b = w.slice(2); w = SYN[b] || b; }
+        if (w.length > 3 && w.startsWith('و') && !/^(وي|واي|وافل|وايت|وسط)/.test(w)) w = w.slice(1);
+        out.push(w);
+    }
+    return [...new Set(out)];
+}
+let pIndex = null;
+function pBuildIndex() {
+    const docs = products.map(p => ({ p, t: pTok(p.name) }));
+    const df = new Map();
+    docs.forEach(d => d.t.forEach(t => df.set(t, (df.get(t) || 0) + 1)));
+    const N = docs.length;
+    const idf = t => Math.log(1 + N / (1 + (df.get(t) || 0)));
+    const inv = new Map();
+    docs.forEach((d, i) => d.t.forEach(t => { if (!inv.has(t)) inv.set(t, []); inv.get(t).push(i); }));
+    pIndex = { docs, idf, inv, n: products.length };
+}
+function pCandidates(q, k = 6) {
+    if (!pIndex || pIndex.n !== products.length) pBuildIndex();
+    const { docs, idf, inv } = pIndex;
+    const qt = pTok(q);
+    const qw = qt.reduce((s, t) => s + idf(t), 0) || 1;
+    const cand = new Set();
+    qt.forEach(t => (inv.get(t) || []).forEach(i => cand.add(i)));
+    const res = [];
+    cand.forEach(i => {
+        const d = docs[i];
+        let common = 0, extra = 0;
+        qt.forEach(t => { if (d.t.includes(t)) common += idf(t); });
+        d.t.forEach(t => { if (!qt.includes(t)) extra += idf(t); });
+        res.push({ p: d.p, s: common / qw - 0.15 * extra / (qw + 1) });
+    });
+    return res.sort((a, b) => b.s - a.s).slice(0, k);
+}
+let pasteRows = [];
+function pasteSave() { try { localStorage.setItem(PASTE_KEY, JSON.stringify(pasteRows.map(r => ({ qty: r.qty, text: r.text, id: r.id, skip: r.skip, cands: r.cands, conf: r.conf })))); } catch (e) {} }
+function pasteRestore() {
+    if (pasteRows.length) return pasteRender();
+    try {
+        const saved = JSON.parse(localStorage.getItem(PASTE_KEY) || '[]');
+        if (saved.length) { pasteRows = saved; pasteRender(); }
+    } catch (e) {}
+}
+function pasteMatch() {
+    if (!products.length) return toast('⏳ استنّى لتتحمّل الأصناف', 'warn');
+    const lines = document.getElementById('paste-text').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) return toast('الزق اللائحة أول', 'warn');
+    pBuildIndex();
+    pasteRows = lines.map(line => {
+        // "5 زيت" أو "زيت 5" أو بلا عدد
+        let m = line.match(/^(\d+)\s*(?:حبات|حبة|حبه)?\s+(.+)$/), qty = null, text = line;
+        if (m) { qty = +m[1]; text = m[2]; }
+        const c = pCandidates(text);
+        const best = c[0], second = c[1];
+        let conf = 'no', id = '';
+        if (best && best.s >= 0.45) {
+            id = best.p.id;
+            conf = (best.s >= 0.85 && (!second || best.s - second.s >= 0.08)) ? 'ok' : 'chk';
+        }
+        return { qty, text, id, skip: false, conf, cands: c.map(x => ({ id: x.p.id, s: Math.round(x.s * 100) })) };
+    });
+    pasteSave();
+    pasteRender();
+}
+function pasteRender() {
+    const box = document.getElementById('paste-result');
+    const byId = new Map(products.map(p => [p.id, p]));
+    const counts = { ok: 0, chk: 0, no: 0 };
+    pasteRows.forEach(r => { if (!r.skip) counts[r.id ? r.conf : 'no']++; });
+    // نفس الصنف بأكتر من سطر
+    const dup = new Map();
+    pasteRows.forEach(r => { if (r.id && !r.skip) dup.set(r.id, (dup.get(r.id) || 0) + 1); });
+    box.innerHTML = `<div class="card">
+        <b>${pasteRows.length} سطر:</b> 🟢 ${counts.ok} متأكد · 🟡 ${counts.chk} تأكّد إنت · 🔴 ${counts.no} ما لقيت
+        <p class="muted" style="margin:6px 0 0;">غيّر الصنف من اللائحة، أو فتّش باسمو. السطر اللي ما بدك ياه اكبس ⏭️.</p>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <button class="btn b-green" onclick="pasteCommit()">💾 احفظ الجردة بالمستودع</button>
+            <button class="btn b-light" onclick="if(confirm('تمسح اللائحة وتبلّش من جديد؟')){pasteRows=[];localStorage.removeItem(PASTE_KEY);document.getElementById('paste-result').innerHTML='';}">🗑️ امسح</button>
+        </div></div>
+        <div class="card">${pasteRows.map((r, i) => {
+            const p = byId.get(r.id);
+            const cls = r.skip ? 'skip' : (!r.id ? 'no' : r.conf);
+            const opts = r.cands.map(c => { const cp = byId.get(c.id); return cp ? `<option value="${esc(c.id)}" ${c.id === r.id ? 'selected' : ''}>${esc(cp.name)} — ${esc(cp.barcode || '')} (${c.s}%)</option>` : ''; }).join('');
+            const extra = p && !r.cands.some(c => c.id === r.id) ? `<option value="${esc(p.id)}" selected>${esc(p.name)} — ${esc(p.barcode || '')}</option>` : '';
+            return `<div class="pl ${cls}">
+                <div class="top">
+                    <input type="number" min="0" value="${r.qty ?? ''}" placeholder="؟" onchange="pasteRows[${i}].qty=this.value===''?null:Math.floor(+this.value);pasteSave()">
+                    <span class="orig">${esc(r.text)}</span>
+                    <button class="btn b-light" style="padding:4px 10px;" title="تخطّى" onclick="pasteRows[${i}].skip=!pasteRows[${i}].skip;pasteSave();pasteRender()">${r.skip ? '↩️' : '⏭️'}</button>
+                </div>
+                <select onchange="pasteRows[${i}].id=this.value;pasteRows[${i}].conf='ok';pasteSave();pasteRender()">
+                    <option value="">— اختار الصنف —</option>${extra}${opts}
+                </select>
+                <input class="srch" placeholder="🔍 مش موجود؟ فتّش بالاسم أو الباركود" oninput="pasteSearch(${i},this.value)">
+                <div id="ps-${i}"></div>
+                ${p ? `<small class="muted">🏚️ المستودع هلق: ${num(p.stockWh)} · 🏪 المحل: ${num(p.stock)}${dup.get(r.id) > 1 ? ' · <b style="color:#dc2626;">⚠️ نفس الصنف بأكتر من سطر — رح ينجمعو</b>' : ''}</small>` : ''}
+            </div>`;
+        }).join('')}</div>`;
+}
+function pasteSearch(i, v) {
+    const box = document.getElementById('ps-' + i);
+    const s = pNorm(v);
+    if (s.length < 2) { box.innerHTML = ''; return; }
+    const c = compact(v);
+    const res = products.filter(p => pNorm(p.name).includes(s) || (c && compact(p.barcode).includes(c))).slice(0, 8);
+    box.innerHTML = res.map(p => `<div class="list-item" style="cursor:pointer;" onclick="pasteRows[${i}].id='${esc(p.id)}';pasteRows[${i}].conf='ok';if(!pasteRows[${i}].cands.some(c=>c.id==='${esc(p.id)}'))pasteRows[${i}].cands.unshift({id:'${esc(p.id)}',s:100});pasteSave();pasteRender()"><span>${esc(p.name)}</span><small class="muted">${esc(p.barcode || '')}</small></div>`).join('') || '<small class="muted">ما لقيت</small>';
+}
+async function pasteCommit() {
+    if (busy) return;
+    const use = pasteRows.filter(r => !r.skip && r.id);
+    const noQty = use.filter(r => r.qty === null || r.qty === undefined || r.qty === '');
+    if (noQty.length) return toast(`⚠️ في ${noQty.length} سطر بلا عدد — اكتب العدد أو تخطّاه`, 'warn', 5000);
+    const unsure = pasteRows.filter(r => !r.skip && r.id && r.conf === 'chk').length;
+    const missing = pasteRows.filter(r => !r.skip && !r.id).length;
+    // نجمع نفس الصنف
+    const tot = new Map();
+    use.forEach(r => tot.set(r.id, (tot.get(r.id) || 0) + Math.max(0, Math.floor(+r.qty || 0))));
+    let msg = `💾 رح تنحفظ جردة ${tot.size} صنف بالمستودع (العدد بيحلّ محل القديم).`;
+    if (unsure) msg += `\n🟡 في ${unsure} سطر أصفر ما أكّدتو — متأكد إنو الصنف صح؟`;
+    if (missing) msg += `\n🔴 ${missing} سطر بلا صنف رح ينتركو.`;
+    if (!confirm(msg + '\n\nكمّل؟')) return;
+    busy = true;
+    const byId = new Map(products.map(p => [p.id, p]));
+    const ids = [...tot.keys()];
+    let done = 0;
+    try {
+        for (let i = 0; i < ids.length; i += 200) {
+            const part = ids.slice(i, i + 200);
+            const batch = db.batch();
+            const now = Date.now();
+            part.forEach(id => {
+                const p = byId.get(id), q = tot.get(id), wh = num(p && p.stockWh);
+                batch.update(db.collection('products').doc(id), { stockWh: q, whCountedAt: now, whCountedBy: employee, ...ProductSync.stamp() });
+                batch.set(db.collection('warehouse_moves').doc(), {
+                    type: 'count', productId: id, name: (p && p.name) || '', barcode: (p && p.barcode) || '',
+                    qty: q, whBefore: wh, shopBefore: num(p && p.stock), by: employee, source: 'paste',
+                    at: firebase.firestore.FieldValue.serverTimestamp(), atMs: now
+                });
+            });
+            await batch.commit();
+            part.forEach(id => ProductSync.putLocal({ id, stockWh: tot.get(id), whCountedAt: now, whCountedBy: employee }));
+            done += part.length;
+        }
+        addRecent({ name: `📝 جردة ملصوقة (${done} صنف)`, text: 'انحفظت بالمستودع', at: Date.now() });
+        toast(`✅ انحفظت جردة ${done} صنف بالمستودع`, 'ok', 5000);
+        pasteRows = []; localStorage.removeItem(PASTE_KEY);
+        document.getElementById('paste-result').innerHTML = '';
+        document.getElementById('paste-text').value = '';
+        setMode('list');
+    } catch (e) {
+        console.error(e);
+        toast(`❌ وقف بعد ${done}: ${e.code === 'permission-denied' ? 'ما عندك صلاحية' : (e.message || e)}`, 'err', 7000);
+    } finally { busy = false; }
 }
 
 // ---------- الكاميرا ----------

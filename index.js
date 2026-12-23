@@ -404,9 +404,31 @@ const IMGBB_API_KEY = '';
 const CLOUDINARY_CLOUD_NAME = '';
 const CLOUDINARY_UPLOAD_PRESET = '';
 
+// مفتاح ImgBB بينحفظ عهالجهاز بس (مش بالكود اللي عـ GitHub)
+const IMGBB_KEY_STORE = 'stopshop_imgbb_key';
+function getImgbbKey() {
+    if (IMGBB_API_KEY) return IMGBB_API_KEY;
+    try { return localStorage.getItem(IMGBB_KEY_STORE) || ''; } catch (e) { return ''; }
+}
+function setupImgbbKey() {
+    const k = prompt('📷 أول مرة بس: الزق مفتاح ImgBB\n\n1) افتح api.imgbb.com وسجّل حساب ببلاش\n2) اكبس "Get API key"\n3) انسخ المفتاح والزقو هون\n\n(بينحفظ عهالجهاز بس)', '');
+    if (!k) return '';
+    const key = k.trim();
+    if (!/^[A-Za-z0-9]{20,64}$/.test(key)) { alert('❌ هيدا مش شكل مفتاح ImgBB. جرّب كمان مرة.'); return ''; }
+    try { localStorage.setItem(IMGBB_KEY_STORE, key); } catch (e) {}
+    return key;
+}
+window.setupImgbbKey = setupImgbbKey;
+
+function resetPhotoPreview(src) {
+    const pv = document.getElementById('new-image-preview'), st = document.getElementById('photo-upload-status');
+    if (st) st.textContent = '';
+    if (pv) { if (src && /^https?:/i.test(src)) { pv.src = src; pv.style.display = 'block'; } else { pv.removeAttribute('src'); pv.style.display = 'none'; } }
+}
+
 function captureProductPhoto() {
-    if (!IMGBB_API_KEY && !(CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET)) {
-        return alert('📷 لسا ما ربطنا حساب الصور (ImgBB). خبّر المبرمج يحط مفتاح الحساب بالكود.');
+    if (!getImgbbKey() && !(CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET)) {
+        if (!setupImgbbKey()) return;
     }
     const input = document.createElement('input');
     input.type = 'file';
@@ -448,13 +470,15 @@ async function uploadProductPhoto(file) {
         if (preview) { preview.src = URL.createObjectURL(blob); preview.style.display = 'block'; }
         setStatus('⏳ عم نرفع الصورة...');
         let url = '';
-        if (IMGBB_API_KEY) {
+        const imgbbKey = getImgbbKey();
+        if (imgbbKey) {
             const fd = new FormData();
             fd.append('image', blob, 'product.jpg');
-            const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(IMGBB_API_KEY)}`, { method: 'POST', body: fd });
+            const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(imgbbKey)}`, { method: 'POST', body: fd });
             const j = await res.json().catch(() => ({}));
             const d = j && j.data;
             url = d ? ((d.medium && d.medium.url) || d.display_url || d.url || '') : '';
+            if (res.status === 400 && /key/i.test(JSON.stringify(j))) { try { localStorage.removeItem(IMGBB_KEY_STORE); } catch (e) {} throw new Error('مفتاح ImgBB غلط — كبّس 📷 كمان مرة وحط المفتاح الصح'); }
             if (!res.ok || !url) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
         } else {
             const fd = new FormData();
@@ -1897,6 +1921,7 @@ function resetForm() {
     document.getElementById('new-name').value = "";
     document.getElementById('new-price').value = "";
     document.getElementById('new-image').value = "";
+    resetPhotoPreview();
     document.getElementById('new-barcode').value = "";
     document.getElementById('form-title').innerText = "إضافة منتج جديد";
 
@@ -2155,6 +2180,7 @@ function editProduct(idOrBarcode) {
     }
     if (document.getElementById('new-image')) {
         document.getElementById('new-image').value = product.image || '';
+        resetPhotoPreview(product.image);
     }
     if (document.getElementById('new-barcode')) {
         document.getElementById('new-barcode').value = product.barcode || '';

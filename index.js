@@ -5032,6 +5032,148 @@ async function newProdImportRun() {
 }
 window.newProdImportRun = newProdImportRun;
 
+// ============================================================
+// 💲 تحديث الأسعار بس من ملف الـ system
+// مطابقة بالباركود بالزبط (22 و 022 مختلفين). ما بيزيد أصناف وما بيلمس غير price/priceLBP/cost
+// ============================================================
+let pricePlan = null;
+function openPriceImport() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.xlsx,.xls,.csv';
+    inp.onchange = () => { if (inp.files[0]) priceImportRead(inp.files[0]); };
+    inp.click();
+}
+window.openPriceImport = openPriceImport;
+
+async function priceImportRead(file) {
+    const box = document.getElementById('price-import-status');
+    const say = (h, c) => { if (box) { box.innerHTML = h; box.style.color = c || '#334155'; } };
+    try {
+        if (productsSource !== 'full' || products.length < 100) return say('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة', '#e67e22');
+        say('⏳ عم إقرا الملف...');
+        let rows;
+        if (/\.csv$/i.test(file.name)) rows = imgImportParseCSV(await file.text());
+        else {
+            await imgImportLoadXLSX();
+            const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+            rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        }
+        const head = (rows[0] || []).map(h => String(h || '').trim().toLowerCase());
+        const col = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i >= 0) return i; } return -1; };
+        const bcI = col('barcode', 'باركود', 'الباركود');
+        const nameI = col('descrip', 'name', 'اسم', 'الاسم');
+        const usdI = col('بيع', 'price', 'sell');
+        const lbpI = col('سعر البيع', 'pricelbp');
+        const costI = col('شراء', 'cost');
+        if (bcI < 0 || (usdI < 0 && lbpI < 0)) return say('❌ ما لقيت عمود الباركود والسعر بالملف', '#e74c3c');
+        const rate = typeof exchangeRate === 'number' && exchangeRate > 0 ? exchangeRate : 89500;
+
+        // الباركود بالزبط بس. إذا في أكتر من صنف بنفس الباركود منتركو
+        const byCode = new Map();
+        products.forEach(p => {
+            const c = imgNormCode(p.barcode) || imgNormCode(p.id);
+            if (!c) return;
+            const a = byCode.get(c);
+            if (a) a.push(p); else byCode.set(c, [p]);
+        });
+        const plan = { updates: [], same: 0, notFound: 0, dupSite: 0, noPrice: 0, file };
+        const seen = new Set();
+        for (let i = 1; i < rows.length; i++) {
+            const r = rows[i];
+            const code = imgNormCode(r[bcI]);
+            if (!code || /e\+/i.test(code) || seen.has(code)) continue;
+            seen.add(code);
+            const hit = byCode.get(code);
+            if (!hit) { plan.notFound++; continue; }
+            if (hit.length > 1) { plan.dupSite++; continue; }
+            const p = hit[0];
+            let price = usdI >= 0 ? newProdNum(r[usdI]) : NaN;
+            let priceLBP = lbpI >= 0 ? newProdNum(r[lbpI]) : NaN;
+            if (!(price > 0) && priceLBP > 0) price = Math.round((priceLBP / rate) * 100) / 100;
+            if (!(price > 0)) { plan.noPrice++; continue; }
+            if (!(priceLBP > 0)) priceLBP = Math.round((price * rate) / 500) * 500;
+            const cost = costI >= 0 ? newProdNum(r[costI]) : NaN;
+            const old = Number(p.price) || 0;
+            const upd = {};
+            if (Math.abs(price - old) >= 0.005) { upd.price = price; upd.priceLBP = priceLBP; }
+            if (cost > 0 && Math.abs(cost - (Number(p.cost) || 0)) >= 0.005) upd.cost = cost;
+            if (!Object.keys(upd).length) { plan.same++; continue; }
+            plan.updates.push({ p, upd, old, name: String(r[nameI] || p.name || '') });
+        }
+        pricePlan = plan;
+        const priced = plan.updates.filter(x => 'price' in x.upd);
+        const up = priced.filter(x => x.upd.price > x.old).length, down = priced.length - up;
+        const costOnly = plan.updates.length - priced.length;
+        const big = priced.filter(x => x.old > 0 && Math.abs(x.upd.price - x.old) / x.old >= 0.5);
+        const willDo = Math.min(plan.updates.length, IMG_IMPORT_MAX_WRITES);
+        const row = x => `<div style="font-size:.85rem;">${xEscImg(x.p.name)}: $${x.old} ← <b style="color:${x.upd.price > x.old ? '#dc2626' : '#16a34a'}">$${x.upd.price}</b></div>`;
+        say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
+            <b>📄 ${xEscImg(file.name)}</b><br>
+            💲 سعر رح يتغيّر: <b style="color:#16a34a;font-size:1.1rem;">${priced.length}</b> (⬆️ طلع ${up} · ⬇️ نزل ${down})${costOnly ? ` · كلفة بس: ${costOnly}` : ''}<br>
+            ✓ نفس السعر (ما رح ينلمسو): ${plan.same}<br>
+            ${plan.notFound ? `❓ مش موجودين بالموقع (ما رح ينزادو): ${plan.notFound}<br>` : ''}
+            ${plan.dupSite ? `⚠️ باركود مكرّر بالموقع (تركناه): ${plan.dupSite}<br>` : ''}
+            ${plan.noPrice ? `💲 بلا سعر بالملف (تركناه): ${plan.noPrice}<br>` : ''}
+            ${big.length ? `<div style="background:#fef2f2;border-radius:8px;padding:6px 8px;margin:4px 0;">🚨 <b>${big.length}</b> صنف سعرو تغيّر أكتر من 50% — شوفن قبل ما تكبس (يمكن غلط بالملف):${big.slice(0, 10).map(row).join('')}</div>` : ''}
+            ${priced.length ? `<details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ أمثلة</summary>${priced.slice(0, 20).map(row).join('')}</details>` : ''}
+            ${plan.updates.length > IMG_IMPORT_MAX_WRITES ? `<span style="color:#e67e22;">⏳ اليوم ${IMG_IMPORT_MAX_WRITES} بس. بكرا ارفع نفس الملف وبيكمّل.</span><br>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+            ${plan.updates.length ? `<button type="button" onclick="priceImportRun()" style="background:#16a34a;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">💲 حدّث ${willDo} صنف</button>` : ''}
+            ${plan.updates.length ? `<button type="button" onclick="priceDownloadReport()" style="background:#475569;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">⬇️ لائحة التغييرات</button>` : ''}
+            </div>
+        </div>`);
+    } catch (e) { console.error('price import', e); say('❌ ' + xEscImg(e.message || e), '#e74c3c'); }
+}
+
+function priceDownloadReport() {
+    const plan = pricePlan;
+    if (!plan) return;
+    const rows = [['barcode', 'name', 'old_price', 'new_price', 'old_cost', 'new_cost']];
+    plan.updates.forEach(x => rows.push([x.p.barcode || x.p.id, x.p.name || '', x.old, x.upd.price ?? '', x.p.cost ?? '', x.upd.cost ?? '']));
+    namesCsvDownload(rows, `تغييرات-الاسعار-${new Date().toISOString().slice(0, 10)}.csv`);
+}
+window.priceDownloadReport = priceDownloadReport;
+
+let priceBusy = false;
+async function priceImportRun() {
+    const plan = pricePlan;
+    if (!plan || priceBusy) return;
+    const list = plan.updates.slice(0, IMG_IMPORT_MAX_WRITES);
+    if (!confirm(`💲 رح يتحدّث سعر ${list.length} صنف.\nما رح يتغيّر اسم ولا صورة ولا كمية، وما رح ينزاد ولا صنف.\n\nكمّل؟`)) return;
+    priceBusy = true;
+    const box = document.getElementById('price-import-status');
+    let done = 0;
+    try {
+        for (let i = 0; i < list.length; i += 400) {
+            const part = list.slice(i, i + 400);
+            const batch = db.batch();
+            part.forEach(x => {
+                const data = { ...x.upd, ...productStamp() };
+                if ('price' in x.upd) data.pushNotifiedPrice = x.upd.price; // بلا إشعار جماعي
+                batch.update(db.collection('products').doc(String(x.p.id)), data);
+            });
+            await batch.commit();
+            part.forEach(x => {
+                const local = { ...x.upd };
+                if ('price' in x.upd) local.pushNotifiedPrice = x.upd.price;
+                Object.assign(x.p, local);
+                if (window.ProductSync) ProductSync.putLocal({ id: String(x.p.id), ...local });
+            });
+            done += part.length;
+            if (box) box.innerHTML = `⏳ ${done} / ${list.length}...`;
+        }
+        plan.updates = plan.updates.slice(list.length);
+        if (box) { box.innerHTML = `✅ اتحدّث سعر ${done} صنف!`; box.style.color = '#16a34a'; }
+        try { if (typeof rebuildWebCatalogNow === 'function' && confirm('بدك حدّث كتالوج الموقع هلق حتى تبيّن الأسعار الجديدة للزبائن؟')) rebuildWebCatalogNow(); } catch (e) {}
+    } catch (e) {
+        console.error('price run', e);
+        if (box) { box.innerHTML = `⚠️ وقف بعد ${done}: ${xEscImg(e.message || e)} — ارفع نفس الملف وبيكمّل.`; box.style.color = '#e67e22'; }
+    } finally { priceBusy = false; }
+}
+window.priceImportRun = priceImportRun;
+
 // الدالة الأساسية والمحمية لقراءة ومعالجة الملف ورفعه لـ Firebase
 window.processAndUploadCSV = function() {
     const fileInput = document.getElementById('csv-file-input');

@@ -224,6 +224,7 @@ function start() {
             });
             if (current) { const f = products.find(p => p.id === current.id); if (f) { current = f; renderCard(true); } }
             if (mode === 'list') renderList();
+            if (mode === 'paste' && pasteWaiting) pasteRender(); // اللائحة انفتحت قبل ما تتحمّل الأصناف
         },
         onStatus: s => {
             const el = document.getElementById('sync-status');
@@ -525,7 +526,7 @@ function pCandidates(q, k = 6) {
     });
     return res.sort((a, b) => b.s - a.s).slice(0, k);
 }
-let pasteRows = [];
+let pasteRows = [], pasteWaiting = false;
 function pasteSave() { try { localStorage.setItem(PASTE_KEY, JSON.stringify(pasteRows.map(r => ({ qty: r.qty, text: r.text, id: r.id, skip: r.skip, cands: r.cands, conf: r.conf })))); } catch (e) {} }
 function pasteRestore() {
     if (pasteRows.length) return pasteRender();
@@ -557,6 +558,8 @@ function pasteMatch() {
 }
 function pasteRender() {
     const box = document.getElementById('paste-result');
+    pasteWaiting = !products.length;
+    if (pasteWaiting) { box.innerHTML = '<div class="card"><b>⏳ لائحتك محفوظة، عم تتحمّل الأصناف...</b></div>'; return; }
     const byId = new Map(products.map(p => [p.id, p]));
     const counts = { ok: 0, chk: 0, no: 0 };
     pasteRows.forEach(r => { if (!r.skip) counts[r.id ? r.conf : 'no']++; });
@@ -565,7 +568,7 @@ function pasteRender() {
     pasteRows.forEach(r => { if (r.id && !r.skip) dup.set(r.id, (dup.get(r.id) || 0) + 1); });
     box.innerHTML = `<div class="card">
         <b>${pasteRows.length} سطر:</b> 🟢 ${counts.ok} متأكد · 🟡 ${counts.chk} تأكّد إنت · 🔴 ${counts.no} ما لقيت
-        <p class="muted" style="margin:6px 0 0;">غيّر الصنف من اللائحة، أو فتّش باسمو. السطر اللي ما بدك ياه اكبس ⏭️.</p>
+        <p class="muted" style="margin:6px 0 0;">غيّر الصنف من اللائحة، أو فتّش باسمو. السطر الأصفر إذا صنفو صح اكبس ✓ صح. السطر اللي ما بدك ياه اكبس ⏭️.</p>
         <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
             <button class="btn b-green" onclick="pasteCommit()">💾 احفظ الجردة بالمستودع</button>
             <button class="btn b-light" onclick="if(confirm('تمسح اللائحة وتبلّش من جديد؟')){pasteRows=[];localStorage.removeItem(PASTE_KEY);document.getElementById('paste-result').innerHTML='';}">🗑️ امسح</button>
@@ -579,6 +582,7 @@ function pasteRender() {
                 <div class="top">
                     <input type="number" min="0" value="${r.qty ?? ''}" placeholder="؟" onchange="pasteRows[${i}].qty=this.value===''?null:Math.floor(+this.value);pasteSave()">
                     <span class="orig">${esc(r.text)}</span>
+                    ${cls === 'chk' ? `<button class="btn b-green" style="padding:4px 10px;" onclick="pasteRows[${i}].conf='ok';pasteSave();pasteRender()">✓ صح</button>` : ''}
                     <button class="btn b-light" style="padding:4px 10px;" title="تخطّى" onclick="pasteRows[${i}].skip=!pasteRows[${i}].skip;pasteSave();pasteRender()">${r.skip ? '↩️' : '⏭️'}</button>
                 </div>
                 <select onchange="pasteRows[${i}].id=this.value;pasteRows[${i}].conf='ok';pasteSave();pasteRender()">
@@ -599,7 +603,7 @@ function pasteSearch(i, v) {
     box.innerHTML = res.map(p => `<div class="list-item" style="cursor:pointer;" onclick="pasteRows[${i}].id='${esc(p.id)}';pasteRows[${i}].conf='ok';if(!pasteRows[${i}].cands.some(c=>c.id==='${esc(p.id)}'))pasteRows[${i}].cands.unshift({id:'${esc(p.id)}',s:100});pasteSave();pasteRender()"><span>${esc(p.name)}</span><small class="muted">${esc(p.barcode || '')}</small></div>`).join('') || '<small class="muted">ما لقيت</small>';
 }
 async function pasteCommit() {
-    if (busy) return;
+    if (busy || !products.length) return;
     const use = pasteRows.filter(r => !r.skip && r.id);
     const noQty = use.filter(r => r.qty === null || r.qty === undefined || r.qty === '');
     if (noQty.length) return toast(`⚠️ في ${noQty.length} سطر بلا عدد — اكتب العدد أو تخطّاه`, 'warn', 5000);

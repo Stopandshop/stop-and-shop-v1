@@ -295,6 +295,9 @@ function handleCode(raw) {
         if (q) { q.value = num(q.value) + 1; updatePreview(); beep(); return; }
     }
     openProduct(p);
+    // أول مسحة = 1 (إذا اختار الصنف بالاسم بتضل فاضية)
+    document.getElementById('qty').value = 1;
+    updatePreview();
 }
 function openProduct(p) {
     beep();
@@ -327,12 +330,12 @@ function renderCard(keepQty) {
         <p style="margin:0 0 8px;font-weight:900;">${a.q}</p>
         <div class="qty">
             <button onclick="stepQty(-1)">−</button>
-            <input id="qty" type="number" inputmode="numeric" min="0" value="${esc(prevQty)}" placeholder="0" oninput="qtyTyped=true;updatePreview()" onkeydown="if(event.key==='Enter')doAction()">
+            <input id="qty" type="number" inputmode="numeric" min="0" value="${esc(prevQty)}" placeholder="0" onbeforeinput="if(!qtyTyped&&/^insert/.test(event.inputType))this.value=''" oninput="qtyTyped=true;updatePreview()" onkeydown="if(event.key==='Enter')doAction()">
             <button onclick="stepQty(1)">+</button>
         </div>
         <div class="preview" id="preview"></div>
         <button class="btn ${a.cls} full" id="act-btn" onclick="doAction()">${a.label}</button>
-        <p class="muted" style="margin:8px 0 0;text-align:center;">💡 إذا مسحت نفس الصنف كمان مرة، بيزيد +1</p>
+        <p class="muted" style="margin:8px 0 0;text-align:center;">💡 كل مسحة = حبة. أو اكتب العدد وبيحلّ محل المسحات</p>
     </div>`;
     updatePreview();
     if (!keepQty) setTimeout(() => { const q = document.getElementById('qty'); if (q) q.focus(); }, 60);
@@ -668,7 +671,7 @@ function cameraCode(code) {
     if (current && q && q.value !== '') {
         const p = barcodeIndex.get(compact(code)) || barcodeIndex.get(compact(code).replace(/^0+/, ''));
         if (qtyTyped || !p || p.id !== current.id) {
-            if (Date.now() - camWarnAt > 5000) { camWarnAt = Date.now(); toast('💾 احفظ الكمية أول، وبعدين امسح', 'warn'); }
+            if (Date.now() - camWarnAt > 5000) { camWarnAt = Date.now(); toast('💾 احفظ الكمية أول (أو سكّر الصنف ✕)، وبعدين امسح', 'warn'); }
             return false;
         }
     }

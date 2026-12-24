@@ -712,12 +712,7 @@ function openQuickPhotoMode() {
         if (!setupImgbbKey()) return;
     }
     qpBuildUI();
-    // صوت "بيب" لازم ينخلق بعد كبسة من المستخدم
-    try {
-        const C = window.AudioContext || window.webkitAudioContext;
-        if (C && !qp.ac) qp.ac = new C();
-        if (qp.ac && qp.ac.state === 'suspended') qp.ac.resume();
-    } catch (e) {}
+    qpAudioReady();
     qp.open = true;
     qp.product = null; qp.choosing = false; qp.busy = false; qp.sessionSaved = 0; qp.listLimit = 40; qp.camFailed = '';
     qp.prevOverflow = document.body.style.overflow;
@@ -911,6 +906,14 @@ function qpShowDone(p, url, pending) {
     clearTimeout(qp.doneTimer);
     qp.doneTimer = setTimeout(qpHideDone, pending ? 6000 : 4000);
 }
+// صوت "بيب" لازم ينخلق بعد كبسة من المستخدم
+function qpAudioReady() {
+    try {
+        const C = window.AudioContext || window.webkitAudioContext;
+        if (C && !qp.ac) qp.ac = new C();
+        if (qp.ac && qp.ac.state === 'suspended') qp.ac.resume();
+    } catch (e) {}
+}
 function qpBeep(ok) {
     try {
         if (qp.ac) {
@@ -978,12 +981,7 @@ async function qpDoStart() {
         return;
     }
     // سكانر الموقع العادي لازم يكون مسكّر (ما بيصير تنين عالكاميرا)
-    if (html5QrCode) {
-        try { await html5QrCode.stop(); } catch (e) {}
-        html5QrCode = null;
-        const w = document.getElementById('scanner-wrapper');
-        if (w) w.style.display = 'none';
-    }
+    closeScanner();
     if (!qp.scanner) qp.scanner = new Html5Qrcode('qp-reader', qpScannerOpts());
     // المكتبة بتقرا الباركود بحجم الصورة عالشاشة (مش بدقة الكاميرا)، فالخطوط الرفيعة كانت تضيع.
     // منكبّر مساحة الشغل لحوالي 1100px ومنصغّر المنظر بس بالـ CSS (scale ما بيأثّر على القراءة)
@@ -3912,152 +3910,197 @@ function calculateCartTotal() {
     // تحديث رقم الإجمالي العادي في السلة
     document.getElementById('cart-total').innerText = total.toFixed(2);
 }
-let html5QrCode = null; 
-let isScannerCooldown = false; // قفل لمنع تكرار القراءة السريعة واختفاء المنتج
+// =========================================================
+// 📷 سكانر الباركود بالموقع (الأيقونة الحمرا بخانة البحث). القراءة نفسها بملف barcode-reader.js
+// =========================================================
+const siteScan = { cam: null, lastCode: '', lastAt: 0, missCode: '', missTimer: null, tipTimer: null };
 
-// 1. دالة تشغيل السكنر المباشرة والمطابقة تماماً لنسخة مكتبتك
+function siteScanBuildUI() {
+    if (document.getElementById('sc-overlay')) return;
+    const style = document.createElement('style');
+    style.textContent = `
+#sc-overlay{position:fixed;inset:0;z-index:99998;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;box-sizing:border-box;background:rgba(10,12,18,.94);direction:rtl;font-family:'Tajawal','Cairo',Tahoma,sans-serif;touch-action:none}
+#sc-overlay.on{display:flex}
+#sc-cam{position:relative;width:min(100%,460px);height:min(60vh,460px);background:#000;border-radius:18px;overflow:hidden}
+#sc-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+#sc-frame{position:absolute;left:6%;right:6%;top:28%;bottom:28%;border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.35);pointer-events:none}
+#sc-frame:after{content:'';position:absolute;left:5%;right:5%;top:calc(50% - 1px);height:2px;background:#ff334f;box-shadow:0 0 10px #ff334f}
+#sc-msg{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center;background:#0b1220;color:#e2e8f0;font-weight:700;line-height:1.8}
+#sc-msg small{color:#94a3b8;font-weight:500}
+#sc-msg button{background:#27ae60;color:#fff;border:none;border-radius:20px;padding:10px 18px;font-weight:700;font-family:inherit;cursor:pointer}
+#sc-torch{position:absolute;top:10px;left:10px;width:46px;height:46px;display:none;border:none;border-radius:50%;background:rgba(0,0,0,.55);font-size:1.3rem;cursor:pointer}
+#sc-torch.on{background:#facc15}
+#sc-hint{width:min(100%,460px);box-sizing:border-box;padding:10px 14px;border-radius:12px;background:#1e293b;color:#fff;text-align:center;font-weight:700}
+#sc-hint.err{background:#c0392b}
+#sc-close{padding:12px 28px;background:#c0392b;color:#fff;border:none;border-radius:10px;font-weight:700;font-family:inherit;font-size:1rem;cursor:pointer}`;
+    document.head.appendChild(style);
+
+    // بالـ body مش بالهيدر: الهيدر عليه blur وبيقصّ أي نافذة fixed جوّاتو
+    const ov = document.createElement('div');
+    ov.id = 'sc-overlay';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-label', 'سكانر الباركود');
+    ov.innerHTML = `
+        <div id="sc-cam">
+            <video id="sc-video" playsinline muted autoplay></video>
+            <div id="sc-frame"></div>
+            <button type="button" id="sc-torch" title="ضو الكاميرا">🔦</button>
+            <div id="sc-msg"></div>
+        </div>
+        <div id="sc-hint"></div>
+        <button type="button" id="sc-close" onclick="closeScanner()">إغلاق الكاميرا</button>`;
+    document.body.appendChild(ov);
+    const torch = document.getElementById('sc-torch');
+    torch.onclick = async () => { const cam = siteScan.cam; if (cam) torch.classList.toggle('on', await cam.torch(!cam.torchOn)); };
+
+    // طلع من الموقع أو سكّر الشاشة: منطفي الكاميرا
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && siteScan.cam && siteScan.cam.stream) closeScanner();
+    });
+}
+
+function siteScanMsg(html) {
+    const m = document.getElementById('sc-msg');
+    m.innerHTML = html || '';
+    m.style.display = html ? 'flex' : 'none';
+}
+function siteScanHint(html, isError) {
+    const h = document.getElementById('sc-hint');
+    h.innerHTML = html || '📦 حطّ الباركود بنص المربع';
+    h.className = isError ? 'err' : '';
+}
+
 function startScanner() {
-    const wrapper = document.getElementById('scanner-wrapper');
-    if (wrapper) wrapper.style.display = 'flex';
-
-    isScannerCooldown = false; // فتح قفل الأمان عند تشغيل السكنر
-
-    // تهيئة السكنر وتعديل بناء الكائن برمجياً ليقوم بفتح الكاميرا فوراً دون طلب أزرار داخلية
-    if (!html5QrCode) {
-        try {
-            // التعديل التقني هنا: استخدام Html5Qrcode للتشغيل المباشر بدلاً من الواجهة الجاهزة القديمة
-            html5QrCode = new Html5Qrcode("reader"); 
-            
-            const config = { 
-                fps: 15, // سرعة لقطة عالية لتناسب حركة المنتجات في السوبرماركت
-                qrbox: { width: 250, height: 150 }
-            };
-
-            // تشغيل الكاميرا الخلفية مباشرة فور الضغط على الزر دون أزرار طلب صلاحية داخلية
-            html5QrCode.start(
-                { facingMode: "environment" }, 
-                config, 
-                onScanSuccess, 
-                (error) => {
-                    // تجاوز أخطاء مسح الصور المتتالية أثناء حركة الكاميرا الطبيعية
-                }
-            ).catch(err => {
-                console.error("خطأ أثناء تشغيل محرك الكاميرا المباشر:", err);
-                // إظهار تنبيه للمستخدم في حال فتح الملف عبر الـ file://
-                alert("تنبيه: المتصفح يمنع الكاميرا من ملف محلي. يرجى رفع الموقع على استضافة https أو تشغيل سيرفر محلي (Localhost).");
-            });
-
-        } catch (e) {
-            console.error("خطأ أثناء تشغيل محرك الكاميرا المباشر:", e);
-        }
-    }
+    if (siteScan.cam) return;
+    siteScanBuildUI();
+    qpAudioReady();
+    siteScan.lastCode = siteScan.missCode = '';
+    document.getElementById('sc-overlay').classList.add('on');
+    siteScanHint('');
+    siteScanMsg('⏳ عم نفتح الكاميرا...');
+    if (!window.BarcodeReader) return siteScanFail('NoReader');
+    siteScan.cam = BarcodeReader.open(document.getElementById('sc-video'), {
+        onReady() {
+            siteScanMsg('');
+            siteScan.tipTimer = setTimeout(() => { if (!siteScan.missCode) siteScanHint('💡 بعّد التلفون شوي لتوضح الصورة، وخلّي الضو منيح'); }, 6000);
+        },
+        onTorch() { document.getElementById('sc-torch').style.display = 'block'; },
+        onCode: siteScanOnCode,
+        onFail: siteScanFail
+    });
 }
 
-// دالة معالجة الباركود المقروء بنجاح
-function onScanSuccess(decodedText) {
-    // إذا كانت واجهة الكاميرا مخفية أو قفل الأمان مفعل، يتجاهل القراءة فوراً
-    const wrapper = document.getElementById('scanner-wrapper');
-    if (!wrapper || wrapper.style.display === 'none' || isScannerCooldown) return;
-    
-    isScannerCooldown = true; // تفعيل القفل لمنع التكرار اللحظي
-
-    // وضع الرقم المقروء في خانة البحث فوراً
-    const searchInput = document.getElementById('search-input');
-    if (searchInput) {
-        searchInput.value = decodedText;
-        // تشغيل دالة البحث الأصلية في مشروعك لتحديث المنتجات خلف الكاميرا فوراً
-        if (typeof searchProducts === "function") {
-            searchProducts();
-        }
-    }
-    
-    console.log("تم قراءة الباركود بنجاح:", decodedText);
-
-    // البحث عن المنتج داخل مصفوفة المنتجات الأصلية لديك
-    const foundProduct = products.find(p => 
-        p.barcode && String(p.barcode).trim() === String(decodedText).trim()
-    );
-
-    if (foundProduct) {
-        closeScanner(); // إغلاق واجهة الكاميرا فوراً وبطريقة آمنة
-        showProductSticker(foundProduct); // عرض الملصق المنبثق الذكي لحماية المنتجات الخلفية
-        if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-    } else {
-        // إذا كان الباركود غير مسجل، يفتح القفل بعد ثانيتين لتجربة منتج آخر دون إغلاق الكاميرا
-        setTimeout(() => {
-            isScannerCooldown = false;
-        }, 2000);
-    }
+function closeScanner() {
+    clearTimeout(siteScan.missTimer);
+    clearTimeout(siteScan.tipTimer);
+    if (siteScan.cam) siteScan.cam.stop();
+    siteScan.cam = null;
+    const ov = document.getElementById('sc-overlay'), torch = document.getElementById('sc-torch');
+    if (ov) ov.classList.remove('on');
+    if (torch) { torch.style.display = 'none'; torch.classList.remove('on'); }
 }
 
-// 2. دالة رسم الملصق المنبثق لحماية واجهة المنتجات الخلفية من الحذف والاختفاء
+function siteScanFail(e) {
+    console.warn('[Scanner]', e);
+    const n = String((e && (e.name || e.message)) || e);
+    let why = 'الكاميرا ما اشتغلت.';
+    if (/Unsupported/.test(n)) why = 'هالمتصفح ما بيفتح الكاميرا.<br>افتح الموقع من Chrome أو Safari.';
+    else if (/NotAllowed|Security/i.test(n)) why = 'ما في إذن للكاميرا.<br>اسمح بالكاميرا من إعدادات المتصفح (🔒 حد العنوان) وجرّب كمان مرة.';
+    else if (/NotFound/i.test(n)) why = 'ما لقينا كاميرا على هالجهاز.';
+    else if (/NotReadable|TrackStart/i.test(n)) why = 'الكاميرا مشغولة ببرنامج تاني.<br>سكّرو وجرّب كمان مرة.';
+    else if (/NoReader/.test(n)) why = 'ملف السكانر ما تحمّل.<br>تأكد من النت وحدّث الصفحة.';
+    siteScanHint('✍️ فيك تكتب رقم الباركود بخانة البحث');
+    siteScanMsg(`<div>📵 ${why}</div><button type="button" onclick="closeScanner(); startScanner()">🔁 جرّب كمان مرة</button>`);
+}
+
+// نفس قاعدة الكاشير: الرقم بالزبط أولاً، وبلا أصفار البداية بس للباركودات الطويلة (22 و 022 صنفين مختلفين)
+function siteScanFind(code) {
+    const loose = code.replace(/^0+/, '');
+    let near = null;
+    for (const p of products) {
+        const c = imgNormCode(p.barcode) || (/^\d{3,}$/.test(p.id) ? String(p.id) : '');
+        if (c === code) return p;
+        if (!near && loose.length >= 6 && c.endsWith(loose) && c.replace(/^0+/, '') === loose) near = p;
+    }
+    return near;
+}
+
+function siteScanOnCode(raw, sure) {
+    const code = imgNormCode(raw), now = Date.now();
+    if (!code) return;
+    sure = sure || (code === siteScan.lastCode && now - siteScan.lastAt < 1500);
+    siteScan.lastCode = code; siteScan.lastAt = now;
+    if (!products.length) return siteScanHint('⏳ الأصناف عم تتحمّل، خلّي الكاميرا عالباركود...');
+    if (code !== siteScan.missCode) {
+        if (!sure && code.length < 8) return;           // الأرقام القصيرة ما فيها رقم فحص: منتأكد بقرايتين
+        const product = siteScanFind(code);
+        if (product) return siteScanFound(product);
+        if (!sure) return;                              // مرات بتنقرا صورة غلط: ما منقول "مش موجود" إلا إذا متأكدين
+        siteScan.missCode = code;
+        qpBeep(false);
+        siteScanHint(`❌ هالصنف مش موجود بالموقع <b dir="ltr">${escapeHtml(code)}</b>`, true);
+    }
+    clearTimeout(siteScan.missTimer);
+    siteScan.missTimer = setTimeout(() => { siteScan.missCode = ''; siteScanHint(''); }, 2500);
+}
+
+function siteScanFound(product) {
+    closeScanner();
+    qpBeep(true);
+    showProductSticker(product);
+    // البحث بيمرق على كل الأصناف: منعملو بعد ما يبيّن الصنف، مش قبل
+    const input = document.getElementById('search-input');
+    if (!input) return;
+    input.value = product.barcode ? String(product.barcode).trim() : (product.name || '');
+    requestAnimationFrame(() => setTimeout(searchProducts, 0));
+}
+
+function closeProductSticker() {
+    const modal = document.getElementById('scanned-sticker-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+// الملصق اللي بيبيّن الصنف بعد السكان
 function showProductSticker(product) {
-    const audio = new Audio('https://www.soundjay.com/buttons/beep-07a.mp3');
-    audio.play().catch(e => console.log("الصوت يحتاج تفاعل أولاً"));
-
-    let stickerModal = document.getElementById('scanned-sticker-modal');
-    if (!stickerModal) {
-        stickerModal = document.createElement('div');
-        stickerModal.id = 'scanned-sticker-modal';
-        stickerModal.style.cssText = "display:flex; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:99999; justify-content:center; align-items:center;";
-        document.body.appendChild(stickerModal);
+    let modal = document.getElementById('scanned-sticker-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'scanned-sticker-modal';
+        modal.style.cssText = "display:flex; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:99999; justify-content:center; align-items:center;";
+        document.body.appendChild(modal);
     }
-
-    stickerModal.style.display = 'flex';
-    
-    stickerModal.innerHTML = `
+    const name = escapeHtml(product.name || 'صنف بلا اسم');
+    const price = Number(product.price) > 0 ? '$' + Number(product.price).toFixed(2) : 'اسأل عن السعر';
+    modal.style.display = 'flex';
+    modal.innerHTML = `
         <div class="scanned-product-result" style="max-width: 280px; width:90%; padding: 20px; border: 2px solid #27ae60; border-radius: 15px; text-align: center; background: white; box-shadow: 0 5px 25px rgba(0,0,0,0.2); direction: rtl; font-family: 'Tajawal', sans-serif;">
             <div class="sticker-header" style="font-size: 0.95rem; color: #27ae60; font-weight: bold; margin-bottom: 10px;">
                 <i class="fas fa-check-circle"></i> تم التعرف على المنتج
             </div>
-            
-            <img src="${productImageSrc(product)}" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}'" alt="${product.name}" style="width: 90px; height: 90px; object-fit: contain; margin-bottom: 10px;">
-            
+
+            <img src="${escapeHtml(productImageSrc(product))}" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}'" alt="${name}" style="width: 90px; height: 90px; object-fit: contain; margin-bottom: 10px;">
+
             <div class="sticker-info">
-                <h3 style="font-size: 1.1rem; margin: 5px 0; color:#2c3e50;">${product.name}</h3>
-                <span class="sticker-category" style="font-size: 0.8rem; color: #7f8c8d; display:block; margin-bottom: 8px;">${product.category || 'عام'}</span>
-                <div class="sticker-price" style="font-size: 1.5rem; font-weight: bold; color: #e74c3c; margin-bottom: 15px;">$${product.price.toFixed(2)}</div>
+                <h3 style="font-size: 1.1rem; margin: 5px 0; color:#2c3e50;">${name}</h3>
+                <span class="sticker-category" style="font-size: 0.8rem; color: #7f8c8d; display:block; margin-bottom: 8px;">${escapeHtml(product.category || 'عام')}</span>
+                <div class="sticker-price" style="font-size: 1.5rem; font-weight: bold; color: #e74c3c; margin-bottom: 15px;">${price}</div>
             </div>
 
             <div class="sticker-actions" style="display:flex; flex-direction:column; gap:8px;">
-                <button class="add-btn-large" onclick="addToCart('${product.id}'); document.getElementById('scanned-sticker-modal').style.display='none';" style="background: #27ae60; color: white; border: none; padding: 10px; font-size: 0.95rem; width: 100%; border-radius: 20px; cursor: pointer; font-weight:bold;">
+                <button class="add-btn-large" onclick="addToCart(${jsArg(product.id)}); closeProductSticker();" style="background: #27ae60; color: white; border: none; padding: 10px; font-size: 0.95rem; width: 100%; border-radius: 20px; cursor: pointer; font-weight:bold;">
                     <i class="fas fa-cart-plus"></i> إضافة للسلة
                 </button>
-                
-                <button class="close-sticker" onclick="document.getElementById('scanned-sticker-modal').style.display='none';" style="font-size: 0.85rem; padding: 5px; background: none; border: none; color: #e74c3c; cursor: pointer; font-weight:bold; text-decoration:underline;">
+
+                <button class="scan-next" onclick="closeProductSticker(); startScanner();" style="background: #2c3e50; color: white; border: none; padding: 10px; font-size: 0.95rem; width: 100%; border-radius: 20px; cursor: pointer; font-weight:bold;">
+                    <i class="fas fa-barcode"></i> سكان صنف تاني
+                </button>
+
+                <button class="close-sticker" onclick="closeProductSticker();" style="font-size: 0.85rem; padding: 5px; background: none; border: none; color: #e74c3c; cursor: pointer; font-weight:bold; text-decoration:underline;">
                     <i class="fas fa-times"></i> إغلاق النافذة
                 </button>
             </div>
         </div>
     `;
-}
-
-// 3. دالة الإغلاق الحقيقية والآمنة والمطابقة لزر الإغلاق الأحمر لإنهاء بث الكاميرا برمجياً بدون أخطاء
-function closeScanner() {
-    // إيقاف بث الكاميرا الحركي رسمياً كـ Promise لضمان إطفاء العدسة والكشاف أولاً وبأمان تام
-    if (html5QrCode && typeof html5QrCode.stop === "function") {
-        html5QrCode.stop().then(() => {
-            console.log("تم إيقاف بث الكاميرا بنجاح.");
-            const wrapper = document.getElementById('scanner-wrapper');
-            if (wrapper) wrapper.style.display = 'none'; // إخفاء الواجهة الرمادية بعد الإيقاف المضمون
-            html5QrCode = null; // تصفير الكائن ليكون جاهزاً لإعادة البناء عند الطلب التالي مباشرة
-        }).catch((err) => {
-            console.log("إشعار إغلاق احتياطي للواجهة:", err);
-            const wrapper = document.getElementById('scanner-wrapper');
-            if (wrapper) wrapper.style.display = 'none';
-            html5QrCode = null;
-        });
-    } else {
-        const wrapper = document.getElementById('scanner-wrapper');
-        if (wrapper) wrapper.style.display = 'none';
-    }
-    
-    isScannerCooldown = false; // تصفير قفل الأمان لتصبح جاهزة للمرة القادمة تماماً
-}
-
-// دالة تفريغ احتياطية لضمان التوافق الكامل مع أي استدعاء قديم بملفك
-function stopScanner() {
-    closeScanner();
 }
 function openLoginModal() {
     document.getElementById('unified-modal').style.display = 'flex';

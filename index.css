@@ -465,16 +465,6 @@ main { max-width: 1200px; margin: 30px auto; padding: 0 20px; }
     animation: pulse-green 2s infinite;
 }
 
-#reader {
-    width: 100%;
-    height: 300px;
-    position: relative;
-}
-#reader canvas, #reader video {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
 /* تصميم ملصق المنتج المكتشف */
 .scanned-product-result {
     background: white;

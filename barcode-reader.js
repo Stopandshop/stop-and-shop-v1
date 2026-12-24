@@ -271,5 +271,45 @@
         return cam;
     }
 
-    window.BarcodeReader = { open };
+    function explain(e) {
+        const n = String((e && (e.name || e.message)) || e);
+        if (/Unsupported/.test(n)) return 'هالمتصفح ما بيفتح الكاميرا. افتح الصفحة من Chrome أو Safari';
+        if (/NotAllowed|Security/i.test(n)) return 'ما في إذن للكاميرا. اسمح فيها من إعدادات المتصفح (🔒 حد العنوان)';
+        if (/NotFound/i.test(n)) return 'ما لقينا كاميرا على هالجهاز';
+        if (/NotReadable|TrackStart/i.test(n)) return 'الكاميرا مشغولة ببرنامج تاني';
+        return 'الكاميرا ما اشتغلت، جرّب كمان مرة';
+    }
+
+    // كاميرا بتضل مفتوحة جوّا الصفحة (جرد): const cam = BarcodeReader.panel(div, { onCode, onStop }); cam.stop()
+    // - الباركود بينحسب مرة وحدة مهما ضل قدام الكاميرا. لينحسب كمان مرة لازم يغيب ثانية ونص (وإلا بيزيد العدّ غلط)
+    // - onCode إذا رجّعت false يعني ما أخدنا القراية، ومنجرّب كمان
+    // - onStop(رسالة) إذا الكاميرا وقفت لحالها
+    const AWAY = 1500;
+    function panel(box, on) {
+        box.innerHTML = `<div style="position:relative;height:min(42vh,300px);background:#000;overflow:hidden;">
+            <video playsinline muted autoplay style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;"></video>
+            <div style="position:absolute;left:6%;right:6%;top:24%;bottom:24%;border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.3);pointer-events:none;"><i style="position:absolute;left:5%;right:5%;top:50%;height:2px;background:#ff334f;"></i></div>
+            <button type="button" title="ضو الكاميرا" style="display:none;position:absolute;top:8px;left:8px;width:46px;height:46px;border:none;border-radius:50%;background:rgba(0,0,0,.6);font-size:1.3rem;">🔦</button>
+        </div>`;
+        const video = box.querySelector('video'), light = box.querySelector('button'), seen = new Map();
+        let maybe = '', maybeAt = 0;
+        const cam = open(video, {
+            onTorch() { light.style.display = 'block'; },
+            onCode(code, sure) {
+                const now = Date.now();
+                if (!video.clientWidth) return;                     // الكاميرا مش مبيّنة (تبويب تاني)
+                if (now - (seen.get(code) || 0) < AWAY) { seen.set(code, now); return; }
+                if (!sure && !(code === maybe && now - maybeAt < AWAY)) { maybe = code; maybeAt = now; return; }   // منتأكد بقرايتين
+                if (on.onCode(code) !== false) seen.set(code, Date.now());
+            },
+            onFail(e) { console.warn('[BarcodeReader]', e); panelStop(); on.onStop(explain(e)); }
+        });
+        light.onclick = async () => { light.style.background = await cam.torch(!cam.torchOn) ? '#facc15' : 'rgba(0,0,0,.6)'; };
+        const hidden = () => { if (document.hidden && cam.stream) { panelStop(); on.onStop(''); } };
+        document.addEventListener('visibilitychange', hidden);
+        function panelStop() { cam.stop(); document.removeEventListener('visibilitychange', hidden); box.innerHTML = ''; }
+        return { stop: panelStop };
+    }
+
+    window.BarcodeReader = { open, panel };
 })();

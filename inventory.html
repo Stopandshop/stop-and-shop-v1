@@ -13,6 +13,7 @@
 <script src="product-sync.js"></script>
 <script src="auth-gate.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="barcode-reader.js"></script>
 <style>
     :root {
         --primary: #e84855; --dark: #1e293b; --muted: #64748b; --line: #e2e8f0;
@@ -690,6 +691,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ================== المسح ==================
 const scanInput = document.getElementById('scan-input');
+let qtyTyped = false;     // الكمية انكتبت باليد ولسا ما انحفظت
 function focusScan() {
     if (document.querySelector('.modal.on')) return;
     setTimeout(() => scanInput.focus(), 30);
@@ -752,6 +754,7 @@ function handleCode(code) {
 
 function showProduct(p, fromScan, presetQty) {
     current = p;
+    qtyTyped = false;
     const card = document.getElementById('product-card');
     card.classList.remove('on'); void card.offsetWidth; card.classList.add('on');
     renderCardStats();
@@ -792,7 +795,7 @@ function updateDiff() {
 }
 
 const qtyInputEl = document.getElementById('qty-input');
-qtyInputEl.addEventListener('input', updateDiff);
+qtyInputEl.addEventListener('input', () => { qtyTyped = true; updateDiff(); });
 qtyInputEl.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); confirmCount(); }
     if (e.key === 'Escape') { e.preventDefault(); clearCurrent(); }
@@ -801,11 +804,13 @@ qtyInputEl.addEventListener('keydown', e => {
 function bumpQty(d) {
     const v = Math.max(0, (parseInt(qtyInputEl.value, 10) || 0) + d);
     qtyInputEl.value = v;
+    qtyTyped = true;
     updateDiff();
 }
 
 function clearCurrent() {
     current = null;
+    qtyTyped = false;
     document.getElementById('product-card').classList.remove('on');
     focusScan();
 }
@@ -1461,31 +1466,31 @@ function exportAlertsCSV() {
 }
 
 // ================== الكاميرا ==================
-let qr = null, cameraOn = false, lastCamCode = '', lastCamAt = 0;
-async function toggleCamera() {
-    const box = document.getElementById('camera-box');
-    const btn = document.getElementById('camera-btn');
-    if (cameraOn) {
-        try { await qr.stop(); } catch (e) {}
-        cameraOn = false; box.classList.remove('on'); btn.classList.replace('btn-primary', 'btn-dark');
-        return;
-    }
-    if (typeof Html5Qrcode === 'undefined') { toast('مكتبة الكاميرا لم تُحمّل (تحتاج إنترنت)', 'error'); return; }
-    box.classList.add('on');
-    qr = qr || new Html5Qrcode('camera-reader');
-    try {
-        await qr.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 280, height: 140 }, aspectRatio: 1.6 }, code => {
-            const now = Date.now();
-            if (code === lastCamCode && now - lastCamAt < 1800) return; // منع تكرار نفس المسحة
-            lastCamCode = code; lastCamAt = now;
-            if (document.querySelector('.modal.on')) return;
-            handleCode(normalizeCode(code));
-        });
-        cameraOn = true; btn.classList.replace('btn-dark', 'btn-primary');
-    } catch (e) {
-        box.classList.remove('on');
-        toast('تعذر تشغيل الكاميرا: ' + (e.message || e) + ' — الصفحة لازم تكون على https', 'error', 5000);
-    }
+let cam = null, camWarnAt = 0;
+function toggleCamera() {
+    if (cam) return stopCamera();
+    if (!window.BarcodeReader) return toast('ملف السكانر ما تحمّل، حدّث الصفحة', 'error');
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {}
+    document.getElementById('camera-box').classList.add('on');
+    document.getElementById('camera-btn').classList.replace('btn-dark', 'btn-primary');
+    cam = BarcodeReader.panel(document.getElementById('camera-reader'), {
+        onCode(code) {
+            if (!products.length || document.querySelector('.modal.on')) return false;
+            // الكاميرا سريعة وممكن تلقط صنف وإنت عم تكتب: ما منضيّع كمية ما انحفظت
+            if (current && qtyTyped && qtyInputEl.value !== '') {
+                if (Date.now() - camWarnAt > 5000) { camWarnAt = Date.now(); toast('💾 احفظ الكمية أول، وبعدين امسح', 'warning'); }
+                return false;
+            }
+            handleCode(code);
+        },
+        onStop(msg) { stopCamera(); if (msg) toast('📵 ' + msg, 'error', 5000); }
+    });
+}
+function stopCamera() {
+    if (cam) cam.stop();
+    cam = null;
+    document.getElementById('camera-box').classList.remove('on');
+    document.getElementById('camera-btn').classList.replace('btn-primary', 'btn-dark');
 }
 
 // ================== التشغيل ==================

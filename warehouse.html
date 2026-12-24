@@ -13,6 +13,7 @@
 <script src="product-sync.js"></script>
 <script src="auth-gate.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="barcode-reader.js"></script>
 <script src="sw-update.js" defer></script>
 <style>
     * { box-sizing: border-box; }
@@ -297,6 +298,7 @@ function handleCode(raw) {
 }
 function openProduct(p) {
     beep();
+    qtyTyped = false;
     current = p;
     renderCard();
 }
@@ -325,7 +327,7 @@ function renderCard(keepQty) {
         <p style="margin:0 0 8px;font-weight:900;">${a.q}</p>
         <div class="qty">
             <button onclick="stepQty(-1)">−</button>
-            <input id="qty" type="number" inputmode="numeric" min="0" value="${esc(prevQty)}" placeholder="0" oninput="updatePreview()" onkeydown="if(event.key==='Enter')doAction()">
+            <input id="qty" type="number" inputmode="numeric" min="0" value="${esc(prevQty)}" placeholder="0" oninput="qtyTyped=true;updatePreview()" onkeydown="if(event.key==='Enter')doAction()">
             <button onclick="stepQty(1)">+</button>
         </div>
         <div class="preview" id="preview"></div>
@@ -339,6 +341,7 @@ function closeCard() { current = null; renderCard(); focusScan(); }
 function stepQty(d) {
     const q = document.getElementById('qty');
     q.value = Math.max(0, num(q.value) + d);
+    qtyTyped = true;
     updatePreview();
 }
 function updatePreview() {
@@ -645,30 +648,35 @@ async function pasteCommit() {
 }
 
 // ---------- الكاميرا ----------
-let qr = null, cameraOn = false, lastCam = '', lastCamAt = 0;
-async function toggleCamera() {
-    if (cameraOn) return stopCamera();
-    if (typeof Html5Qrcode === 'undefined') return toast('مكتبة الكاميرا ما تحمّلت (بدها نت)', 'err');
+let cam = null, qtyTyped = false, camWarnAt = 0;     // qtyTyped: الكمية انكتبت باليد ولسا ما انحفظت
+function toggleCamera() {
+    if (cam) return stopCamera();
+    if (!window.BarcodeReader) return toast('ملف السكانر ما تحمّل، حدّث الصفحة', 'err');
+    try { beep.ctx = beep.ctx || new (window.AudioContext || window.webkitAudioContext)(); beep.ctx.resume(); } catch (e) {}
     const box = document.getElementById('camera-reader');
     box.classList.add('on');
-    qr = qr || new Html5Qrcode('camera-reader');
-    try {
-        await qr.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 260, height: 130 }, aspectRatio: 1.6 }, code => {
-            const now = Date.now();
-            if (code === lastCam && now - lastCamAt < 1800) return;
-            lastCam = code; lastCamAt = now;
-            handleCode(normalizeCode(code));
-        });
-        cameraOn = true;
-        document.getElementById('cam-btn').className = 'btn b-blue';
-    } catch (e) {
-        box.classList.remove('on');
-        toast('ما قدرت شغّل الكاميرا: ' + (e.message || e), 'err', 5000);
+    document.getElementById('cam-btn').className = 'btn b-blue';
+    cam = BarcodeReader.panel(box, {
+        onCode: cameraCode,
+        onStop(msg) { stopCamera(); if (msg) toast('📵 ' + msg, 'err', 5000); }
+    });
+}
+// الكاميرا سريعة وممكن تلقط صنف وإنت عم تكتب: ما منضيّع كمية ما انحفظت
+function cameraCode(code) {
+    if (busy || !products.length) return false;      // الأصناف لسا عم تتحمّل
+    const q = document.getElementById('qty');
+    if (current && q && q.value !== '') {
+        const p = barcodeIndex.get(compact(code)) || barcodeIndex.get(compact(code).replace(/^0+/, ''));
+        if (qtyTyped || !p || p.id !== current.id) {
+            if (Date.now() - camWarnAt > 5000) { camWarnAt = Date.now(); toast('💾 احفظ الكمية أول، وبعدين امسح', 'warn'); }
+            return false;
+        }
     }
+    handleCode(code);
 }
 function stopCamera() {
-    if (qr && cameraOn) qr.stop().catch(() => {});
-    cameraOn = false;
+    if (cam) cam.stop();
+    cam = null;
     document.getElementById('camera-reader').classList.remove('on');
     document.getElementById('cam-btn').className = 'btn b-dark';
 }

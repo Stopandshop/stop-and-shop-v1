@@ -679,6 +679,10 @@
             to { opacity: 1; transform: translateY(0); } 
         }
 
+        /* اللائحة وحدها بتنزل، وخانة الباركود بتضل ثابتة فوق */
+        @media (min-width: 1025px) {
+            .cart-card { min-height: 260px; }
+        }
         @media (max-width: 1024px) {
             body { flex-direction: column; overflow-y: auto; height: auto; }
             .sidebar-actions, .billing-panel { width: 100%; min-width: 100%; height: auto; }
@@ -835,7 +839,7 @@
         </button>
     </div>
 
-    <div class="glass-card" style="flex: 1; display: flex; flex-direction: column;">
+    <div class="glass-card cart-card" style="flex: 1; display: flex; flex-direction: column;">
         <div class="products-list-header">
             <div>
                 <i class="fas fa-shopping-basket"></i> قائمة المنتجات الحالية في الفاتورة
@@ -4351,6 +4355,7 @@
         if (existing) {
             existing.qty += 1;
             if (available !== Infinity) existing.stock = available;
+            lastAddedIndex = cart.indexOf(existing);
         } else {
             cart.push({ ...p, price: resolveUnitPriceForCurrentMode(p), retailPrice: Number(p.price) || 0, qty: 1, isManual: false });
             lastAddedIndex = cart.length - 1;
@@ -4902,8 +4907,25 @@
         }
     }
 
+    // بعد كل رسم: منرجّع اللائحة لمحلها، وإذا انزاد صنف أو تغيّرت كميتو منخلّيه يبيّن
+    let lastRevealKey = '';
+    function keepCartScroll(container, prevTop) {
+        container.scrollTop = prevTop;
+        const item = cart[lastAddedIndex];
+        const key = item ? `${lastAddedIndex}|${item.id || item.name}|${item.qty}|${cart.length}` : '';
+        if (key === lastRevealKey) return;
+        lastRevealKey = key;
+        const row = item && container.children[lastAddedIndex];
+        if (!row) return;
+        const c = container.getBoundingClientRect(), r = row.getBoundingClientRect();
+        if (lastAddedIndex === cart.length - 1) container.scrollTop = container.scrollHeight;
+        else if (r.bottom > c.bottom) container.scrollTop += r.bottom - c.bottom + 10;
+        else if (r.top < c.top) container.scrollTop -= c.top - r.top + 10;
+    }
+
     function renderCart(shouldFocusBarcode = true) {
         const container = document.getElementById('cart-container');
+        const prevScrollTop = container.scrollTop;
         const discountInput = document.getElementById('discount-val');
         const discountPercent = Math.max(0, Math.min(100, parseFloat(discountInput?.value || 0)));
         
@@ -5017,6 +5039,7 @@
                     </div>
                 </div>`;
         });
+        keepCartScroll(container, prevScrollTop);
 
         const { subtotal, totalLBP, offerDiscountUSD } = getCurrentInvoiceTotals();
         const offersRow = document.getElementById('offers-row');

@@ -791,7 +791,7 @@
     </button>
     
     <button class="btn-action btn-secondary" onclick="showHeldInvoices()">
-        <i class="fas fa-layer-group"></i> الفواتير المعلقة
+        <i class="fas fa-layer-group"></i> الفواتير المعلقة (F3 = رجّع الأخيرة)
     </button>
     
     <button class="btn-action btn-secondary" style="background: #2980b9; color: white;" onclick="showMonthlyReview()">
@@ -1827,6 +1827,25 @@
         document.getElementById('held-modal')?.remove();
         renderCart();
         showToast(`▶️ تم استرجاع الفاتورة ${record.id}`, 'success');
+    }
+
+    // ⚡ F3: بيرجّع آخر فاتورة معلّقة فوراً. إذا في أصناف بالفاتورة الحالية بتتعلّق لحالها (ما بيضيع شي)، وF3 مرة تانية بيرجّعها
+    function restoreLastHeld() {
+        document.getElementById('held-modal')?.remove();
+        // شاشة دفع أو أي نافذة تانية مفتوحة: ما منبدّل الفاتورة من تحتها
+        if (isAnyModalOpen() || [...document.querySelectorAll('.modal-overlay')].some(m => getComputedStyle(m).display !== 'none')) return;
+        if (!heldInvoices.length) {
+            showToast('ما في فواتير معلّقة', 'info');
+            focusBarcodeInput();
+            return;
+        }
+        // سعر أو كمية عم تنكتب بخانة: منثبّتها قبل ما نبدّل الفاتورة
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        let index = 0;
+        if (cart.length > 0) { holdInvoice(); index = 1; }
+        restoreHeldInvoice(index);
+        if (index) showToast('🔄 رجعت المعلّقة، والفاتورة الحالية تعلّقت (F3 بيبدّل بيناتن)', 'success');
+        focusBarcodeInput();
     }
 
     function deleteHeldInvoice(index) {
@@ -5754,6 +5773,13 @@
             e.preventDefault();
             e.stopPropagation();
             holdInvoice();
+            return;
+        }
+
+        if (e.key === 'F3' || e.code === 'F3') {
+            e.preventDefault(); // بلا ما يفتح بحث المتصفح
+            e.stopPropagation();
+            if (!e.repeat) restoreLastHeld();
             return;
         }
 

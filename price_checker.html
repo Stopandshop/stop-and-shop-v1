@@ -334,7 +334,7 @@
 
         <div class="logo-section">
             <div class="brand-logo-container">
-                <img src="logo.jpg" alt="Stop & Shop Logo" class="brand-logo" onerror="this.src='https://via.placeholder.com/70?text=S%26S'">
+                <img src="logo.jpg" alt="Stop & Shop Logo" class="brand-logo" onerror="this.onerror=null;this.style.display='none'">
             </div>
             <h1>STOP & SHOP</h1>
             <p>نظام كاشف الأسعار الذكي</p>
@@ -352,7 +352,7 @@
         <div id="result-view" class="result-box">
             
             <div class="product-image-container">
-                <img id="prod-img" src="" alt="Product Image" onerror="this.src='https://via.placeholder.com/110?text=No+Image'">
+                <img id="prod-img" src="logo.jpg" alt="Product Image" onerror="if(this.getAttribute('src')!=='logo.jpg')this.src='logo.jpg'">
             </div>
 
             <div id="prod-name" class="product-name">جاري قراءة بيانات الصنف...</div>
@@ -425,7 +425,7 @@
 
         let cachedProducts = [];
         let exchangeRate = loadLocalRate();
-        const defaultImg = "https://via.placeholder.com/110?text=Stop+%26+Shop";
+        const defaultImg = "logo.jpg"; // صورة محلية: موقع via.placeholder وقف وكان يعلّق الصفحة
         let resetTimer;
 
         function updateStatusBadge() {
@@ -530,14 +530,15 @@
             updateStatusBadge();
         });
 
-        window.onload = function() {
+        // منبلّش أول ما تجهز الصفحة، بلا ما ننطر الصور والخطوط من برّا
+        document.addEventListener('DOMContentLoaded', function() {
             // 🔐 جهاز فحص الأسعار يسجّل دخول حساب المتجر مرة وحدة
             if (!window.AuthGate) { alert('ملف auth-gate.js ناقص'); return; }
             AuthGate.require({ title: 'فاحص الأسعار — Stop & Shop' }).then(() => {
                 startOfflineCatalogSync();
                 keepFocusOnScanner();
             });
-        };
+        });
 
         document.addEventListener('click', (e) => {
             const manualContainer = document.getElementById('search-box-container');
@@ -611,15 +612,19 @@
         function findProductInLocalCache(query) {
             const clean = normalizeCode(query);
             if (!clean) return null;
-            const noZeros = clean.replace(/^0+/, '');
-            const lower = clean.toLowerCase();
+            const code = p => String(p.barcode || '').trim();
+            const exact = cachedProducts.find(p => code(p) === clean) || cachedProducts.find(p => String(p.id || '').trim() === clean);
+            if (exact) return exact;
 
+            if (/^\d+$/.test(clean)) {
+                // الأرقام القصيرة (175 و 0175) أصناف مختلفة: الأصفار منتجاهلها بس بالباركود الطويل.
+                // ورقم مش موجود ما منفتّش عنو بالأسماء حتى ما يطلع سعر صنف تاني.
+                const noZeros = clean.replace(/^0+/, '');
+                return (noZeros.length >= 6 && cachedProducts.find(p => code(p).replace(/^0+/, '') === noZeros)) || null;
+            }
+
+            const lower = clean.toLowerCase();
             return (
-                cachedProducts.find(p => String(p.id || '').trim() === clean) ||
-                cachedProducts.find(p => {
-                    const b = normalizeCode(p.barcode);
-                    return b === clean || (noZeros && b.replace(/^0+/, '') === noZeros);
-                }) ||
                 cachedProducts.find(p => String(p.name || '').trim().toLowerCase() === lower) ||
                 cachedProducts.find(p => String(p.name || '').toLowerCase().includes(lower)) ||
                 null
@@ -654,9 +659,14 @@
             }
 
             if (localMatch) {
+                // الأصناف بتتحدّث لحالها، فما في داعي لقراءة من السحابة كل مسحة
                 displayProduct(localMatch);
+                scheduleAutoReset(resultView);
+                return;
             } else {
                 document.getElementById('prod-name').innerText = "جاري قراءة بيانات الصنف...";
+                document.getElementById('prod-price-usd').innerText = "—"; // ما يضل سعر الصنف السابق ظاهر
+                document.getElementById('prod-price-lbp').innerText = "—";
                 document.getElementById('prod-img').src = defaultImg;
             }
 
@@ -697,7 +707,7 @@
             const priceUSD = parseFloat(data.price) || 0;
             document.getElementById('prod-price-usd').innerText = `$${priceUSD.toFixed(2)}`;
             
-            const priceLBP = Math.round(priceUSD * exchangeRate);
+            const priceLBP = Math.round(priceUSD * exchangeRate / 500) * 500; // متل الكاشير
             document.getElementById('prod-price-lbp').innerText = `${priceLBP.toLocaleString('en-US')} ل.ل`;
         }
     </script>

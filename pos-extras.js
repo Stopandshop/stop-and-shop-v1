@@ -1265,6 +1265,7 @@ function recordLocalSale(p) {
         employee: p.employee || '', totalUSD: Number(p.totalUSD) || 0, totalLBP: Number(p.totalLBP) || 0,
         discountUSD: Number(p.discountUSD) || 0, offerDiscountUSD: Number(p.offerDiscountUSD) || 0,
         pointsEarned: Number(p.pointsEarned) || 0, customerPhone: p.customerPhone || '',
+        wholesaleName: (p.wholesaleCustomer && p.wholesaleCustomer.name) || p.wholesaleName || '',
         paymentMeta: p.paymentMeta ? { method: p.paymentMeta.method || '' } : null,
         debt: p.debt || null, isRefund: !!p.isRefund, refundOf: p.refundOf || '',
         date: p.date || new Date().toISOString(),
@@ -1274,6 +1275,7 @@ function recordLocalSale(p) {
             isManual: !!i.isManual
         }))
     };
+    InvoiceStore.put([compact]);
     let list = getLocalSalesJournal().filter(x => x.invoiceNumber !== compact.invoiceNumber);
     list.push(compact);
     let days = 7;
@@ -1286,9 +1288,89 @@ function recordLocalSale(p) {
 }
 
 // ============================================================
+// 🗂️ أرشيف الفواتير على الجهاز (IndexedDB، آخر 400 يوم): المراجعة بتشتغل بلا نت وبلا قراءات Firebase
+// ============================================================
+const InvoiceStore = (() => {
+    const KEEP_DAYS = 400;
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+        const t = setTimeout(() => rej(new Error('idb timeout')), 4000);
+        const r = indexedDB.open('stopshop_invoices_v1', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('inv', { keyPath: 'invoiceNumber' }).createIndex('date', 'date');
+        r.onsuccess = () => { clearTimeout(t); res(r.result); };
+        r.onerror = () => { clearTimeout(t); rej(r.error); };
+    }).catch(e => { dbp = null; throw e; }));
+    async function put(list) {
+        list = (list || []).filter(s => s && s.invoiceNumber && s.date);
+        if (!list.length) return;
+        try {
+            const d = await open();
+            await new Promise((res, rej) => {
+                const tx = d.transaction('inv', 'readwrite'), st = tx.objectStore('inv');
+                list.forEach(s => st.put(s));
+                tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error);
+            });
+        } catch (e) { console.warn('invoice store', e); }
+    }
+    // الأحدث أول شي. from/to بصيغة ISO
+    async function query(from, to, max) {
+        const out = [];
+        try {
+            const d = await open();
+            await new Promise((res, rej) => {
+                const rq = d.transaction('inv').objectStore('inv').index('date').openCursor(IDBKeyRange.bound(from, to, false, true), 'prev');
+                rq.onsuccess = () => { const c = rq.result; if (!c || out.length >= max) return res(); out.push(c.value); c.continue(); };
+                rq.onerror = () => rej(rq.error);
+            });
+        } catch (e) { console.warn('invoice store', e); }
+        return out;
+    }
+    // كل الفواتير المعروفة على هالجهاز: الأرشيف + سجل آخر 7 أيام + اللي لسا بالطابور
+    async function list(fromDate, toDate, max = 5000) {
+        const from = (fromDate || new Date(0)).toISOString(), to = (toDate || new Date(Date.now() + 86400000)).toISOString();
+        const map = new Map((await query(from, to, max)).map(s => [s.invoiceNumber, s]));
+        const inRange = s => s && s.invoiceNumber && s.date >= from && s.date < to;
+        getLocalSalesJournal().filter(inRange).forEach(s => { if (!map.has(s.invoiceNumber)) map.set(s.invoiceNumber, s); });
+        (typeof getOfflineQueue === 'function' ? getOfflineQueue() : []).forEach(q => {
+            const p = q && q.invoicePayload;
+            if (inRange(p)) map.set(p.invoiceNumber, { ...(map.get(p.invoiceNumber) || p), pending: true });
+        });
+        // المرتجع إلو رقم مختلف محلياً عن السحابة: منخلّي نسخة وحدة
+        const key = s => `${s.refundOf}|${Number(s.totalUSD).toFixed(2)}`;
+        const cloudRef = new Set([...map.values()].filter(s => s.isRefund && s.cloud).map(key));
+        return [...map.values()].filter(s => !(s.isRefund && !s.cloud && cloudRef.has(key(s))))
+            .sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, max);
+    }
+    // فاتورة من مجموعة sales بالسحابة → نفس شكل المحلي
+    function fromCloud(doc) {
+        const d = doc.data(), dt = d.date ? new Date(d.date) : (d.time && d.time.toDate ? d.time.toDate() : null);
+        if (!dt || isNaN(dt)) return null;
+        return {
+            invoiceNumber: String(d.invoiceNumber || doc.id), saleType: d.saleType || 'retail', employee: d.employee || '',
+            totalUSD: Number(d.totalUSD) || 0, totalLBP: Number(d.totalLBP) || 0, discountUSD: Number(d.discountUSD) || 0,
+            customerPhone: d.customerPhone || '', wholesaleName: (d.wholesaleCustomer && d.wholesaleCustomer.name) || '',
+            paymentMeta: d.paymentMeta ? { method: d.paymentMeta.method || '' } : null,
+            isRefund: !!d.isRefund, refundOf: d.refundOf || '', date: dt.toISOString(), cloud: true,
+            items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '' }))
+        };
+    }
+    async function start() {
+        await put(getLocalSalesJournal());
+        try {
+            const d = await open();
+            const rq = d.transaction('inv', 'readwrite').objectStore('inv').index('date')
+                .openCursor(IDBKeyRange.upperBound(new Date(Date.now() - KEEP_DAYS * 86400000).toISOString()));
+            rq.onsuccess = () => { const c = rq.result; if (c) { c.delete(); c.continue(); } };
+        } catch (e) { console.warn('invoice store', e); }
+    }
+    return { put, list, fromCloud, start };
+})();
+
+// ============================================================
 // تشغيل
 // ============================================================
 function startPosExtras() {
+    InvoiceStore.start();
     if (!document.getElementById('x-extras-style')) {
         const st = document.createElement('style');
         st.id = 'x-extras-style';

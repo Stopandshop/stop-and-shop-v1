@@ -1188,9 +1188,9 @@
         <h3 style="margin-top: 0; margin-bottom: 5px; color: var(--primary); display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 1.4rem;">
             <i class="fas fa-file-invoice"></i> مراجعة والبحث عن الفواتير المحفوظة
         </h3>
-        <p style="font-size: 0.95rem; color: #718093; margin-bottom: 20px;">استعرض آخر الفواتير المنفذة في النظام أو ابحث عن تاريخ مبيعات محدد.</p>
+        <p style="font-size: 0.95rem; color: #718093; margin-bottom: 20px;">📴 فواتير هالجهاز محفوظة عليه، وبتفتح بلا نت. لتجيب فواتير الأجهزة التانية اكبس ☁️ (بدها نت).</p>
         
-        <div style="background: #f1f2f6; padding: 15px; border-radius: var(--radius-md); margin-bottom: 25px; display: flex; gap: 12px; align-items: center; border: 1px solid rgba(0,0,0,0.03);">
+        <div style="background: #f1f2f6; padding: 15px; border-radius: var(--radius-md); margin-bottom: 25px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border: 1px solid rgba(0,0,0,0.03);">
             <label style="font-weight: 700; color: var(--dark); font-size: 0.95rem;"><i class="fas fa-calendar-alt" style="color:var(--primary);"></i> اختر التاريخ المطلوب:</label>
             <input type="date" id="search-invoice-date" style="padding: 8px 14px; border: 2px solid #e4e7eb; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.95rem; outline: none; background: white;">
             
@@ -1199,6 +1199,9 @@
             </button>
             <button type="button" onclick="openReviewInvoicesModal()" style="background: #747d8c; color: white; border: none; padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-weight: bold;">
                 عرض الأحدث
+            </button>
+            <button type="button" id="review-cloud-btn" onclick="fetchReviewFromCloud()" style="background: #0284c7; color: white; border: none; padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-weight: bold;">
+                ☁️ كل الأجهزة
             </button>
         </div>
         
@@ -1873,16 +1876,14 @@
         document.body.appendChild(modal);
 
         try {
-            const snap = await db.collection("sales").orderBy("time", "desc").limit(120).get();
             const now = new Date();
             const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const { sales, offline } = await loadArchiveSales(startOfDay, q => q.where("time", ">=", startOfDay).orderBy("time", "desc").limit(1000));
             let count = 0, sumUSD = 0, sumLBP = 0;
             const rows = [];
 
-            snap.forEach(doc => {
-                const d = doc.data();
-                const dt = d.time?.toDate ? d.time.toDate() : (d.date ? new Date(d.date) : null);
-                if (!dt || dt < startOfDay) return;
+            sales.forEach(d => {
+                const dt = new Date(d.date);
                 const usd = Number(d.totalUSD) || 0;
                 const lbp = Number(d.totalLBP) || 0;
                 if (!d.isRefund && usd >= 0) {
@@ -1891,12 +1892,12 @@
                     sumLBP += lbp;
                 }
                 rows.push(`<div style="padding:7px 8px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;font-size:0.84rem;">
-                    <span><b>#${d.invoiceNumber || doc.id.slice(-6)}</b> (${dt.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })})</span>
+                    <span><b>#${escapeQuickHtml(d.invoiceNumber)}</b> (${dt.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })})</span>
                     <span style="font-weight:800;color:${d.isRefund ? '#be123c' : '#0f766e'};">$${usd.toFixed(2)}</span>
                 </div>`);
             });
 
-            document.getElementById('daily-archive-body').innerHTML = `
+            document.getElementById('daily-archive-body').innerHTML = `${offline ? ARCHIVE_OFFLINE_NOTE : ''}
                 <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:10px;border-radius:10px;margin-bottom:10px;">
                     <div><b>عدد فواتير اليوم:</b> ${count}</div>
                     <div><b>إجمالي اليوم ($):</b> $${sumUSD.toFixed(2)}</div>
@@ -1926,15 +1927,12 @@
         document.body.appendChild(modal);
 
         try {
-            const snap = await db.collection("sales").orderBy("time", "desc").limit(300).get();
             const now = new Date();
             const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            const { sales, offline, cut } = await loadArchiveSales(startOfMonth, q => q.orderBy("time", "desc").limit(300), 300);
             let count = 0, sumUSD = 0, sumLBP = 0;
 
-            snap.forEach(doc => {
-                const d = doc.data();
-                const dt = d.time?.toDate ? d.time.toDate() : (d.date ? new Date(d.date) : null);
-                if (!dt || dt < startOfMonth) return;
+            sales.forEach(d => {
                 const usd = Number(d.totalUSD) || 0;
                 const lbp = Number(d.totalLBP) || 0;
                 if (!d.isRefund && usd >= 0) {
@@ -1944,7 +1942,7 @@
                 }
             });
 
-            document.getElementById('monthly-archive-body').innerHTML = `
+            document.getElementById('monthly-archive-body').innerHTML = `${offline ? ARCHIVE_OFFLINE_NOTE : ''}${cut ? '<div style="background:#fffbeb;border:1px solid #fde68a;padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:.84rem;">⚠️ الفواتير كتار هالشهر: المجموع فيه فواتير هالجهاز + آخر 300 فاتورة من كل الأجهزة، فممكن يكون ناقص.</div>' : ''}
                 <div style="background:#eff6ff;border:1px solid #bfdbfe;padding:14px;border-radius:12px;line-height:1.9;">
                     <div><b>الشهر:</b> ${now.toLocaleDateString('ar-LB', { month: 'long', year: 'numeric' })}</div>
                     <div><b>عدد الفواتير الناجحة:</b> ${count} فاتورة</div>
@@ -1957,113 +1955,141 @@
         }
     }
 
+    // ---------- مراجعة الفواتير: من الجهاز أولاً، بلا نت ----------
+    const ARCHIVE_OFFLINE_NOTE = '<div style="background:#fff7ed;border:1px solid #fed7aa;padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:.84rem;">📴 بلا نت: هودي الفواتير المحفوظة على هالجهاز بس. فواتير الأجهزة التانية ممكن تكون ناقصة.</div>';
+
+    function cloudWithin(promise, ms) {
+        return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+    }
+
+    // مبيعات الفترة: السحابة + هالجهاز. إذا ما في نت (أو Firebase مسكّر) من الجهاز بس
+    async function loadArchiveSales(from, build, limit = 0) {
+        let offline = false, cut = false;
+        try {
+            if (!navigator.onLine) throw new Error('offline');
+            const snap = await cloudWithin(build(db.collection("sales")).get({ source: 'server' }), 10000);
+            const list = snap.docs.map(InvoiceStore.fromCloud).filter(Boolean);
+            await InvoiceStore.put(list);
+            cut = limit > 0 && snap.docs.length >= limit && list.length > 0 && new Date(list[list.length - 1].date) > from;
+        } catch (e) { console.warn('archive', e); offline = true; }
+        return { sales: await InvoiceStore.list(from, null, 50000), offline, cut };
+    }
+
+    let reviewDay = ''; // فاضي = الأحدث
+    function reviewRange() {
+        if (!reviewDay) return [null, null];
+        const [y, m, d] = reviewDay.split('-').map(Number);
+        return [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)];
+    }
+
+    async function renderReviewInvoices() {
+        const tbody = document.getElementById('review-invoices-tbody');
+        const list = await InvoiceStore.list(...reviewRange(), reviewDay ? 2000 : 60);
+        window.archivedInvoicesCache = {};
+        if (!list.length) {
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">${reviewDay ? 'ما في فواتير محفوظة على هالجهاز بهالتاريخ.' : 'ما في فواتير محفوظة على هالجهاز بعد.'}<br>إذا في نت اكبس "☁️ كل الأجهزة".</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = list.map((s, i) => {
+            window.archivedInvoicesCache[i] = s;
+            const dt = new Date(s.date).toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+            const tags = (s.isRefund ? ' <span style="color:#be123c;font-size:.76rem;">↩️ مرتجع</span>' : '') + (s.pending ? ' <span style="color:#d97706;font-size:.76rem;">⏳ لسا ما انرفعت</span>' : '');
+            const btn = 'color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;font-size:.82rem;';
+            return `
+                <tr style="border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:10px 12px;"><b>#${escapeQuickHtml(s.invoiceNumber)}</b>${tags}<div style="font-size:0.78rem;color:#64748b;">${dt}</div></td>
+                    <td style="padding:10px 12px;">${escapeQuickHtml(s.employee || '-')}</td>
+                    <td style="padding:10px 12px;font-weight:bold;color:${s.isRefund ? '#be123c' : '#0f766e'};">$${s.totalUSD.toFixed(2)}<div style="font-size:.76rem;color:#64748b;font-weight:normal;">${s.totalLBP.toLocaleString()} ل.ل</div></td>
+                    <td style="padding:10px 12px;text-align:left;white-space:nowrap;">
+                        <button type="button" onclick="toggleReviewItems(${i})" style="background:#0f766e;${btn}">👁️ الأصناف</button>
+                        ${s.isRefund ? '' : `<button type="button" onclick="reprintArchivedInvoice(${i})" style="background:#2c3e50;${btn}"><i class="fas fa-print"></i> إعادة طباعة</button>`}
+                    </td>
+                </tr>
+                <tr id="review-items-${i}" style="display:none;background:#f8fafc;"><td colspan="4" style="padding:8px 16px;font-size:.88rem;"></td></tr>`;
+        }).join('');
+    }
+
+    function toggleReviewItems(i) {
+        const row = document.getElementById('review-items-' + i), s = window.archivedInvoicesCache?.[i];
+        if (!row || !s) return;
+        const show = row.style.display === 'none';
+        row.style.display = show ? '' : 'none';
+        if (show) row.firstElementChild.innerHTML = (s.items || []).map(it =>
+            `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dotted #cbd5e1;"><span>${escapeQuickHtml(it.name || 'صنف')} × ${it.qty}</span><b>$${(it.price * it.qty).toFixed(2)}</b></div>`).join('')
+            + (s.discountUSD > 0 ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#be123c;"><span>🏷️ الخصم</span><b>-$${s.discountUSD.toFixed(2)}</b></div>` : '')
+            + (s.customerPhone ? `<div style="padding:3px 0;color:#64748b;">📱 ${escapeQuickHtml(s.customerPhone)}</div>` : '');
+    }
+
     async function openReviewInvoicesModal() {
         const modal = document.getElementById('reviewInvoicesModal');
-        const tbody = document.getElementById('review-invoices-tbody');
-        if (!modal || !tbody) return;
+        if (!modal) return;
         modal.style.display = 'flex';
-        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">جاري تحميل الفواتير...</td></tr>`;
-        window.archivedInvoicesCache = {};
-
-        try {
-            const snap = await db.collection("invoices").orderBy("invoice_date", "desc").limit(25).get();
-            if (snap.empty) {
-                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">لا توجد فواتير محفوظة.</td></tr>`;
-                return;
-            }
-            tbody.innerHTML = snap.docs.map(doc => {
-                const d = doc.data();
-                window.archivedInvoicesCache[doc.id] = d;
-                const dtStr = d.invoice_date?.toDate ? d.invoice_date.toDate().toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : (d.month_id || '');
-                return `
-                    <tr style="border-bottom:1px solid #e2e8f0;">
-                        <td style="padding:10px 12px;"><b>#${d.invoice_number || doc.id.slice(-6)}</b><div style="font-size:0.78rem;color:#64748b;">${dtStr}</div></td>
-                        <td style="padding:10px 12px;">${d.employee || '-'}</td>
-                        <td style="padding:10px 12px;font-weight:bold;color:#0f766e;">$${Number(d.total_usd || 0).toFixed(2)}</td>
-                        <td style="padding:10px 12px;text-align:left;">
-                            <button type="button" onclick="reprintArchivedInvoice('${doc.id}')" style="background:#2c3e50;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">
-                                <i class="fas fa-print"></i> إعادة طباعة
-                            </button>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-        } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#e74c3c;">تعذر جلب الفواتير.</td></tr>`;
-        }
+        reviewDay = '';
+        await renderReviewInvoices();
     }
 
     async function searchInvoicesByDate() {
         const dateVal = document.getElementById('search-invoice-date')?.value;
-        const tbody = document.getElementById('review-invoices-tbody');
-        if (!dateVal || !tbody) {
+        if (!dateVal) {
             showToast('⚠️ اختر تاريخاً أولاً', 'warning');
             return;
         }
-        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">جاري البحث...</td></tr>`;
-        window.archivedInvoicesCache = window.archivedInvoicesCache || {};
-
-        try {
-            const snap = await db.collection("invoices").orderBy("invoice_date", "desc").limit(150).get();
-            const matches = snap.docs.filter(doc => {
-                const d = doc.data();
-                const dt = d.invoice_date?.toDate ? d.invoice_date.toDate() : null;
-                if (!dt) return false;
-                return dt.toISOString().slice(0, 10) === dateVal;
-            });
-
-            if (matches.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">لا توجد فواتير في التاريخ المحدد.</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = matches.map(doc => {
-                const d = doc.data();
-                window.archivedInvoicesCache[doc.id] = d;
-                const dtStr = d.invoice_date.toDate().toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-                return `
-                    <tr style="border-bottom:1px solid #e2e8f0;">
-                        <td style="padding:10px 12px;"><b>#${d.invoice_number || doc.id.slice(-6)}</b><div style="font-size:0.78rem;color:#64748b;">${dtStr}</div></td>
-                        <td style="padding:10px 12px;">${d.employee || '-'}</td>
-                        <td style="padding:10px 12px;font-weight:bold;color:#0f766e;">$${Number(d.total_usd || 0).toFixed(2)}</td>
-                        <td style="padding:10px 12px;text-align:left;">
-                            <button type="button" onclick="reprintArchivedInvoice('${doc.id}')" style="background:#2c3e50;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">
-                                <i class="fas fa-print"></i> إعادة طباعة
-                            </button>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-        } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#e74c3c;">حدث خطأ أثناء البحث.</td></tr>`;
-        }
+        reviewDay = dateVal;
+        await renderReviewInvoices();
     }
 
-    function reprintArchivedInvoice(docId) {
-        const d = window.archivedInvoicesCache?.[docId];
+    // ☁️ بس لما ينكبس الزر: منجيب فواتير كل الأجهزة ومنحفظها هون، فالمرة الجاية بتبيّن بلا نت
+    async function fetchReviewFromCloud() {
+        if (!navigator.onLine) { showToast('📴 فواتير الأجهزة التانية بدها نت', 'warning'); return; }
+        const btn = document.getElementById('review-cloud-btn');
+        btn.disabled = true;
+        try {
+            const [from, to] = reviewRange();
+            let q = db.collection("sales");
+            if (from) q = q.where("time", ">=", from).where("time", "<", to);
+            const snap = await cloudWithin(q.orderBy("time", "desc").limit(from ? 500 : 60).get({ source: 'server' }), 15000);
+            await InvoiceStore.put(snap.docs.map(InvoiceStore.fromCloud).filter(Boolean));
+            await renderReviewInvoices();
+            showToast(`☁️ وصلت ${snap.docs.length} فاتورة وانحفظت على هالجهاز`, 'success');
+        } catch (e) {
+            console.warn('review cloud', e);
+            showToast('⚠️ ما قدرنا نجيب فواتير الأجهزة التانية. فواتير هالجهاز ظاهرة.', 'warning');
+        } finally { btn.disabled = false; }
+    }
+
+    // إعادة طباعة بنفس تاريخ وموظف ومجموع الفاتورة الأصلية (مش تاريخ اليوم وخصم اليوم)
+    function reprintArchivedInvoice(i) {
+        const d = window.archivedInvoicesCache?.[i];
         if (!d) return;
-        const prevCart = [...cart];
-        const prevPaymentMeta = lastPaymentMeta;
-        const prevWholesale = wholesaleCustomer;
-
-        isApplyingRemoteCart = true;
-        cart = (d.items || []).map(i => ({
-            name: i.name || '',
-            qty: Number(i.qty) || 1,
-            price: Number(i.priceUSD ?? i.price) || 0,
-            barcode: i.barcode || ''
-        }));
-        lastPaymentMeta = null;
-        wholesaleCustomer = d.wholesaleName ? { name: d.wholesaleName } : null;
-
-        renderCart(false);
-        printInvoiceFallback(d.invoice_number || docId.slice(-6).toUpperCase(), null);
-
-        cart = prevCart;
-        lastPaymentMeta = prevPaymentMeta;
-        wholesaleCustomer = prevWholesale;
-        renderCart(false);
-        isApplyingRemoteCart = false;
+        const el = id => document.getElementById(id);
+        const prev = { cart, meta: lastPaymentMeta, ws: wholesaleCustomer, rate, last: lastAddedIndex, applying: isApplyingRemoteCart,
+            redeem: window.pendingPointsRedeem, offers: window.computeOfferDiscount,
+            pct: el('discount-val').value, fix: el('fixed-discount-val').value, cur: el('fixed-discount-currency').value };
+        try {
+            isApplyingRemoteCart = true;
+            cart = (d.items || []).map(it => ({ name: it.name || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0, barcode: it.barcode || '', isManual: true }));
+            const subtotal = cart.reduce((s, it) => s + it.price * it.qty, 0);
+            window.computeOfferDiscount = () => ({ total: 0, lines: [] });
+            window.pendingPointsRedeem = null;
+            el('discount-val').value = 0;
+            el('fixed-discount-currency').value = 'usd';
+            const disc = subtotal - d.totalUSD;
+            el('fixed-discount-val').value = disc > 0.004 ? disc : 0;
+            if (d.totalUSD > 0 && d.totalLBP > 0) rate = d.totalLBP / d.totalUSD;
+            lastPaymentMeta = d.paymentMeta && /Wish/.test(d.paymentMeta.method || '') ? { method: d.paymentMeta.method } : null;
+            wholesaleCustomer = d.wholesaleName ? { name: d.wholesaleName } : null;
+            window.__reprintInfo = { date: d.date, employee: d.employee };
+            renderCart(false);
+            printInvoiceFallback(d.invoiceNumber, null);
+        } finally {
+            window.__reprintInfo = null;
+            cart = prev.cart; lastPaymentMeta = prev.meta; wholesaleCustomer = prev.ws; rate = prev.rate; lastAddedIndex = prev.last;
+            window.computeOfferDiscount = prev.offers;
+            window.pendingPointsRedeem = prev.redeem;
+            el('discount-val').value = prev.pct; el('fixed-discount-val').value = prev.fix; el('fixed-discount-currency').value = prev.cur;
+            renderCart(false);
+            isApplyingRemoteCart = prev.applying;
+        }
     }
 
     function closeReviewInvoicesModal() {
@@ -5798,7 +5824,8 @@
     // --- 6. بناء الإيصال المطبوع المحدّث ---
     function buildReceiptHTML(invoiceSerial = '', loyaltyInfo = null) {
         const empElem = document.getElementById('employee-display');
-        const employee = empElem ? empElem.innerText : (typeof currentEmployee !== 'undefined' ? currentEmployee : 'الكاشير');
+        const reprint = window.__reprintInfo || null;
+        const employee = reprint ? (reprint.employee || '-') : empElem ? empElem.innerText : (typeof currentEmployee !== 'undefined' ? currentEmployee : 'الكاشير');
         
         const totalLBPElem = document.getElementById('total-lbp');
         const totalLBP = totalLBPElem ? totalLBPElem.innerText : '0 L.L';
@@ -5810,7 +5837,7 @@
         const totalPieces = cart.reduce((sum, item) => sum + (parseInt(item.qty) || 1), 0);
         const serialText = invoiceSerial || ('INV-' + Date.now().toString().slice(-6));
         
-        const date = new Date().toLocaleString('ar-LB', { hour12: true });
+        const date = (reprint ? new Date(reprint.date) : new Date()).toLocaleString('ar-LB', { hour12: true }) + (reprint ? ' (نسخة)' : '');
         const wishNumber = "78954599"; 
         const qrValue = `https://wa.me/96178954599`;
 

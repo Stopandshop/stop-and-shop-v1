@@ -83,6 +83,11 @@
     @keyframes pop { from { transform: scale(.98); opacity: .4; } to { transform: scale(1); opacity: 1; } }
     .pc-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
     .pc-name { font-size: 1.25rem; font-weight: 900; }
+    .pc-id { display: flex; gap: 12px; align-items: center; min-width: 0; flex: 1; }
+    .pc-img { width: 84px; height: 84px; object-fit: contain; background: #fff; border: 2px solid var(--line); border-radius: 12px; cursor: pointer; flex: none; }
+    .img-compare { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; margin-top: 10px; }
+    .img-compare figure { margin: 0; text-align: center; font-size: .78rem; font-weight: 800; color: var(--muted); }
+    .img-compare img { display: block; width: 130px; height: 130px; object-fit: contain; background: #fff; border: 2px solid var(--line); border-radius: 12px; margin-top: 4px; }
     .pc-sub { color: var(--muted); font-size: .82rem; margin-top: 2px; }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
     .stat { background: #f1f5f9; border-radius: 12px; padding: 8px 10px; text-align: center; }
@@ -211,9 +216,12 @@
 
         <div class="product-card" id="product-card">
             <div class="pc-head">
-                <div>
-                    <div class="pc-name" id="pc-name">-</div>
-                    <div class="pc-sub" id="pc-sub">-</div>
+                <div class="pc-id">
+                    <img class="pc-img" id="pc-img" src="logo.jpg" alt="" title="اكبس لتغيير الاسم أو الصورة" onclick="openProductEdit()">
+                    <div>
+                        <div class="pc-name" id="pc-name">-</div>
+                        <div class="pc-sub" id="pc-sub">-</div>
+                    </div>
                 </div>
                 <span class="diff-badge diff-zero" id="pc-diff">الفرق: 0</span>
             </div>
@@ -232,8 +240,18 @@
                 <button class="btn btn-ok btn-big" onclick="confirmCount()"><i class="fas fa-check"></i> حفظ (Enter)</button>
                 <button class="btn btn-light" onclick="clearCurrent()">تخطي</button>
             </div>
-            <details class="more">
-                <summary><i class="fas fa-pen"></i> تعديل السعر / الكلفة / الصنف لهذا المنتج</summary>
+            <details class="more" id="edit-box">
+                <summary><i class="fas fa-pen"></i> تعديل الاسم / الصورة / السعر / الكلفة / القسم</summary>
+                <div class="field" style="margin-top:12px;"><label>اسم الصنف</label><input type="text" id="edit-name" autocomplete="off"></div>
+                <div class="field" style="margin-top:8px;"><label>لينك صورة جديدة (الصقو هون)</label><input type="url" id="edit-image" dir="ltr" autocomplete="off" placeholder="https://..."></div>
+                <div class="img-compare">
+                    <figure>الصورة الحالية<img id="edit-img-old" src="logo.jpg" alt=""><span id="edit-img-old-note"></span></figure>
+                    <figure id="edit-img-new-box" style="display:none">الصورة الجديدة<img id="edit-img-new" alt=""><span id="edit-img-note"></span></figure>
+                    <div style="display:flex;flex-direction:column;gap:6px;">
+                        <button type="button" class="btn btn-light" onclick="searchProductImage()"><i class="fas fa-magnifying-glass"></i> فتّش عن صورة بغوغل</button>
+                        <button type="button" class="btn btn-light" id="edit-img-undo" style="display:none" onclick="undoProductImage()"><i class="fas fa-rotate-left"></i> رجّع الصورة اللي قبل</button>
+                    </div>
+                </div>
                 <div class="edit-grid">
                     <div class="field"><label>سعر البيع ($)</label><input type="number" step="0.01" min="0" id="edit-price"></div>
                     <div class="field"><label>سعر الكلفة ($)</label><input type="number" step="0.01" min="0" id="edit-cost"></div>
@@ -763,6 +781,7 @@ function showProduct(p, fromScan, presetQty) {
     const qtyInput = document.getElementById('qty-input');
     qtyInput.value = qty;
     updateDiff();
+    fillImageEdit(p);
     document.getElementById('edit-price').value = Number(p.price) || '';
     document.getElementById('edit-cost').value = Number(p.cost) || '';
     document.getElementById('edit-category').value = p.category || '';
@@ -776,6 +795,7 @@ function renderCardStats() {
     if (!current) return;
     const p = current;
     document.getElementById('pc-name').textContent = p.name || '(بلا اسم)';
+    setImg(document.getElementById('pc-img'), shownImage(p));
     document.getElementById('pc-sub').textContent = `${p.barcode || 'بلا باركود'} · ${p.category || 'بلا قسم'}${p.unitType === 'box' ? ' · صندوق (' + (p.piecesPerBox || 0) + ' قطعة)' : ''}`;
     document.getElementById('pc-system').textContent = Number(p.stock) || 0;
     document.getElementById('pc-price').textContent = money(p.price);
@@ -1115,26 +1135,123 @@ function resolvePending(choice) {
 }
 
 // ================== تعديل منتج ==================
-async function saveProductEdits() {
+const NO_IMG = 'logo.jpg';
+let newImage = { url: '', state: '' };      // state: '' | loading | ok | bad
+const previousImages = new Map();           // الصورة اللي كانت قبل آخر حفظ (لزر "رجّع")
+
+function realImage(p) {
+    const img = p && typeof p.image === 'string' ? p.image.trim() : '';
+    return /via\.placeholder\.com|source\.unsplash\.com|dummyjson\.com|placehold|flaticon\.com\/512\/679\/679821/i.test(img) ? '' : img;
+}
+function shownImage(p) { return realImage(p) || NO_IMG; }
+function setImg(el, src) {
+    el.onerror = () => { el.onerror = null; el.src = NO_IMG; };
+    el.src = src;
+}
+function openProductEdit() {
+    document.getElementById('edit-box').open = true;
+    document.getElementById('edit-name').focus();
+}
+function fillImageEdit(p) {
+    document.getElementById('edit-name').value = p.name || '';
+    document.getElementById('edit-image').value = '';
+    showNewImage('');
+    setImg(document.getElementById('edit-img-old'), shownImage(p));
+    document.getElementById('edit-img-old-note').textContent = realImage(p) ? '' : 'ما في صورة (بيطلع اللوغو)';
+    document.getElementById('edit-img-undo').style.display = previousImages.get(p.id) ? '' : 'none';
+}
+
+// بيرجّع لينك الصورة نفسو، أو سبب ليش ما بيمشي
+function cleanImageLink(raw) {
+    let v = String(raw || '').trim();
+    if (!v) return { url: '' };
+    if (/^data:|^blob:|^file:/i.test(v)) return { why: 'هيدا مش لينك. كبسة يمين عالصورة ← "Copy image link"' };
+    try {
+        let u = new URL(v);
+        const inner = /(^|\.)google\./.test(u.hostname) && (u.searchParams.get('imgurl') || '');
+        if (inner) u = new URL(inner);
+        if (u.protocol === 'http:') u.protocol = 'https:';
+        if (u.protocol !== 'https:') throw 0;
+        v = u.href;
+    } catch (e) { return { why: 'اللينك مش مظبوط. لازم يبلّش بـ https://' }; }
+    if (v.length > 1500) return { why: 'اللينك طويل كتير، جرّب صورة من موقع تاني' };
+    return { url: v };
+}
+function showNewImage(raw) {
+    const box = document.getElementById('edit-img-new-box'), img = document.getElementById('edit-img-new'), note = document.getElementById('edit-img-note');
+    const { url, why } = cleanImageLink(raw);
+    newImage = { url: url || '', state: why ? 'bad' : url ? 'loading' : '' };
+    img.onload = img.onerror = null;
+    box.style.display = why || url ? '' : 'none';
+    note.style.color = '';
+    if (why) { img.src = NO_IMG; note.textContent = '❌ ' + why; note.style.color = '#dc2626'; return; }
+    if (!url) return;
+    note.textContent = '⏳ عم تتحمّل...';
+    const mine = newImage;
+    img.onload = () => { if (mine !== newImage) return; mine.state = 'ok'; note.textContent = '✓ الصورة شغّالة'; note.style.color = '#16a34a'; };
+    img.onerror = () => {
+        if (mine !== newImage) return;
+        mine.state = 'bad';
+        img.onerror = img.onload = null; img.src = NO_IMG;
+        note.textContent = '❌ هاللينك مش صورة، أو الموقع ما بيسمح. جرّب غيرو'; note.style.color = '#dc2626';
+    };
+    img.src = url;
+}
+document.getElementById('edit-image').addEventListener('input', e => showNewImage(e.target.value));
+document.getElementById('edit-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveProductEdits(); } });
+document.getElementById('edit-image').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveProductEdits(); } });
+
+function searchProductImage() {
     if (!current) return;
+    const name = document.getElementById('edit-name').value.trim() || current.name || '';
+    window.open('https://www.google.com/search?udm=2&q=' + encodeURIComponent(name), '_blank', 'noopener');
+}
+function undoProductImage() {
+    const old = current && previousImages.get(current.id);
+    if (!old) return;
+    document.getElementById('edit-image').value = old;
+    showNewImage(old);
+}
+
+let savingEdits = false;
+async function saveProductEdits() {
+    if (!current || savingEdits) return;
     if (!navigator.onLine) { toast('يلزم إنترنت لحفظ التعديلات', 'warning'); return; }
+    const p = current;
+    const name = document.getElementById('edit-name').value.trim().replace(/\s+/g, ' ');
     const price = parseFloat(document.getElementById('edit-price').value);
     const cost = parseFloat(document.getElementById('edit-cost').value);
     const category = document.getElementById('edit-category').value.trim();
     const minRaw = document.getElementById('edit-min').value;
-    const upd = { ...ProductSync.stamp() };
-    if (Number.isFinite(price) && price >= 0) { upd.price = price; upd.priceLBP = Math.round(price * exchangeRate / 500) * 500; }
-    if (Number.isFinite(cost) && cost >= 0) upd.cost = cost;
-    upd.category = category;
-    upd.minStock = minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0);
+    const min = minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0);
+    if (!name) { toast('اكتب اسم الصنف', 'warning'); document.getElementById('edit-name').focus(); return; }
+    if (newImage.state === 'loading') { toast('⏳ استنّى لتتحمّل الصورة الجديدة', 'warning'); return; }
+    if (newImage.state === 'bad') { toast('❌ لينك الصورة مش شغّال. غيّرو أو امسحو', 'error'); return; }
+
+    // منكتب بس اللي تغيّر: تغيير الاسم أو الصورة ما بيلمس السعر
+    const upd = {};
+    if (name !== String(p.name || '').trim()) { upd.name = name; if (p.nameAr) upd.nameAr = ''; }
+    if (newImage.state === 'ok' && newImage.url !== p.image) { upd.image = newImage.url; upd.imageSource = 'link'; }
+    if (Number.isFinite(price) && price >= 0 && Math.abs(price - (Number(p.price) || 0)) >= 0.005) { upd.price = price; upd.priceLBP = Math.round(price * exchangeRate / 500) * 500; }
+    if (Number.isFinite(cost) && cost >= 0 && Math.abs(cost - (Number(p.cost) || 0)) >= 0.005) upd.cost = cost;
+    if (category !== String(p.category || '')) upd.category = category;
+    if (min !== (p.minStock ?? null) && !(min === null && p.minStock === '')) upd.minStock = min;
+    if (!Object.keys(upd).length) { toast('ما في شي تغيّر', 'info'); return; }
+
+    savingEdits = true;
     try {
-        await db.collection('products').doc(current.id).update(upd);
+        await db.collection('products').doc(p.id).update({ ...upd, ...ProductSync.stamp() });
         countWrites(1);
-        Object.assign(current, upd, { syncAt: Date.now() });
-        ProductSync.putLocal(current);
-        renderCardStats();
-        toast('تم حفظ تعديلات المنتج', 'success');
-    } catch (e) { toast('تعذر الحفظ: ' + e.message, 'error'); }
+        if (upd.image && realImage(p)) previousImages.set(p.id, p.image);
+        Object.assign(p, upd, { syncAt: Date.now() });
+        ProductSync.putLocal(p);
+        const item = session.items[p.id];
+        if (item && upd.name) { item.name = upd.name; saveSession(p.id); refreshAll(); }
+        if (current === p) { fillImageEdit(p); renderCardStats(); }
+        toast('✅ انحفظ: ' + [upd.name && 'الاسم', upd.image && 'الصورة', 'price' in upd && 'السعر', 'cost' in upd && 'الكلفة', 'category' in upd && 'القسم', 'minStock' in upd && 'حد التنبيه'].filter(Boolean).join('، '), 'success');
+    } catch (e) {
+        toast(/429|quota|exhausted/i.test(e.message || '') ? '⛔ حصة Firebase خلصت اليوم، ما انحفظ التعديل. جرّب بكرا بعد الـ 10' : 'تعذر الحفظ: ' + e.message, 'error');
+    } finally { savingEdits = false; }
 }
 
 // ================== منتج جديد ==================

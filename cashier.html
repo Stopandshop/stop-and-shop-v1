@@ -2014,24 +2014,28 @@
         const tbody = document.getElementById('review-invoices-tbody');
         const list = await InvoiceStore.list(...reviewRange(), reviewDay ? 2000 : 60);
         window.archivedInvoicesCache = {};
+        // 🗑️ الملغاة: الإلغاء ممكن يكون بيوم غير يوم الفاتورة
+        const later = reviewDay && list.length ? await InvoiceStore.list(reviewRange()[0], null, 50000) : list;
+        const voided = new Set(later.filter(v => v.isRefund && String(v.invoiceNumber).startsWith('VOID-')).map(v => v.refundOf));
         if (!list.length) {
             tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">${reviewDay ? 'ما في فواتير محفوظة على هالجهاز بهالتاريخ.' : 'ما في فواتير محفوظة على هالجهاز بعد.'}<br>إذا في نت اكبس "☁️ كل الأجهزة".</td></tr>`;
             return;
         }
         tbody.innerHTML = list.map((s, i) => {
             window.archivedInvoicesCache[i] = s;
+            s.voided = voided.has(s.invoiceNumber);
             const dt = new Date(s.date).toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-            const tags = (s.isRefund ? ' <span style="color:#be123c;font-size:.76rem;">↩️ مرتجع</span>' : '') + (s.pending ? ' <span style="color:#d97706;font-size:.76rem;">⏳ لسا ما انرفعت</span>' : '')
+            const tags = (s.isRefund ? ` <span style="color:#be123c;font-size:.76rem;">${String(s.invoiceNumber).startsWith('VOID-') ? '🗑️ إلغاء #' + escapeQuickHtml(s.refundOf) : '↩️ مرتجع'}</span>` : '') + (s.voided ? ' <span style="color:#be123c;font-size:.76rem;font-weight:800;">🗑️ ملغاة</span>' : '') + (s.pending ? ' <span style="color:#d97706;font-size:.76rem;">⏳ لسا ما انرفعت</span>' : '')
                 + (s.addOnTo ? ` <span style="color:#0891b2;font-size:.76rem;">➕ زيادة على #${escapeQuickHtml(s.addOnTo)}</span>` : '');
             const btn = 'color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;font-size:.82rem;';
             return `
                 <tr style="border-bottom:1px solid #e2e8f0;">
                     <td style="padding:10px 12px;"><b>#${escapeQuickHtml(s.invoiceNumber)}</b>${tags}<div style="font-size:0.78rem;color:#64748b;">${dt}</div></td>
                     <td style="padding:10px 12px;">${escapeQuickHtml(s.employee || '-')}</td>
-                    <td style="padding:10px 12px;font-weight:bold;color:${s.isRefund ? '#be123c' : '#0f766e'};">$${s.totalUSD.toFixed(2)}<div style="font-size:.76rem;color:#64748b;font-weight:normal;">${s.totalLBP.toLocaleString()} ل.ل</div></td>
+                    <td style="padding:10px 12px;font-weight:bold;${s.voided ? 'text-decoration:line-through;opacity:.6;' : ''}color:${s.isRefund ? '#be123c' : '#0f766e'};">$${s.totalUSD.toFixed(2)}<div style="font-size:.76rem;color:#64748b;font-weight:normal;">${s.totalLBP.toLocaleString()} ل.ل</div></td>
                     <td style="padding:10px 12px;text-align:left;white-space:nowrap;">
                         <button type="button" onclick="toggleReviewItems(${i})" style="background:#0f766e;${btn}">👁️ الأصناف</button>
-                        ${s.isRefund ? '' : `<button type="button" onclick="startAddOn(${i})" style="background:#0891b2;${btn}">➕ زيد عليها</button> <button type="button" onclick="reprintArchivedInvoice(${i})" style="background:#2c3e50;${btn}"><i class="fas fa-print"></i> إعادة طباعة</button>`}
+                        ${s.isRefund || s.voided ? '' : `<button type="button" onclick="startAddOn(${i})" style="background:#0891b2;${btn}">➕ زيد عليها</button> <button type="button" onclick="reprintArchivedInvoice(${i})" style="background:#2c3e50;${btn}"><i class="fas fa-print"></i> إعادة طباعة</button> <button type="button" onclick="cancelInvoice(${i})" style="background:#dc2626;${btn}">🗑️ إلغاء الفاتورة</button>`}
                     </td>
                 </tr>
                 <tr id="review-items-${i}" style="display:none;background:#f8fafc;"><td colspan="4" style="padding:8px 16px;font-size:.88rem;"></td></tr>`;
@@ -2072,7 +2076,7 @@
 
     async function startAddOn(i) {
         const s = window.archivedInvoicesCache?.[i];
-        if (!s || s.isRefund) return;
+        if (!s || s.isRefund || s.voided) return;
         if (cart.length && !confirm('في أصناف بالسلة هلق. بدك تعتبرها زيادة على الفاتورة #' + s.invoiceNumber + '؟')) return;
         const root = s.addOnTo || s.invoiceNumber;
         // الأصلية + أي زيادات قبل + المرتجع منها
@@ -2673,7 +2677,7 @@
         );
         const s = {
             dateKey, employee: allEmployees ? 'كل الموظفين' : currentEmployee,
-            invoices: 0, refundsCount: 0, items: 0,
+            invoices: 0, refundsCount: 0, items: 0, voidedCount: 0, voidedUSD: 0,
             cashUSD: 0, wishUSD: 0, wholesaleUSD: 0, discountUSD: 0,
             refundsUSD: 0, cashRefundsUSD: 0, grossUSD: 0, grossLBP: 0, netUSD: 0,
             debtUSD: 0, debtCollectedUSD: 0, debtPaymentsCount: 0,
@@ -2684,6 +2688,7 @@
             const usd = Number(e.totalUSD) || 0;
             const method = String(e.method || '').toLowerCase();
             const t = new Date(e.date);
+            if (e.voided) { s.voidedCount++; s.voidedUSD += usd; return; } // 🗑️ فاتورة ملغاة: ما بتنحسب بالوردية
             if (e.kind === 'debt_payment') {
                 // 💰 تحصيل دين قديم: مش مبيع جديد، بس المصاري دخلت الصندوق
                 s.debtPaymentsCount++;
@@ -2767,6 +2772,7 @@
             ${s.expensesUSD > 0 ? `<div style="color:#b45309;"><b>💸 مصاريف من الصندوق:</b> ${s.expensesCount} — $${s.expensesUSD.toFixed(2)}</div>` : ''}
             ${s.supplierPaymentsUSD > 0 ? `<div style="color:#b45309;"><b>🚚 دفعات لموردين من الصندوق:</b> ${s.supplierPaymentsCount} — $${s.supplierPaymentsUSD.toFixed(2)}</div>` : ''}
             <div style="color:#be123c;"><b>↩️ الإرجاعات:</b> ${s.refundsCount} — $${s.refundsUSD.toFixed(2)}</div>
+            ${s.voidedCount ? `<div style="color:#be123c;"><b>🗑️ فواتير ملغاة (مش محسوبة):</b> ${s.voidedCount} — $${s.voidedUSD.toFixed(2)}</div>` : ''}
             <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
             <div style="color:#0f766e;font-size:1.1rem;"><b>صافي المبيعات:</b> $${s.netUSD.toFixed(2)}</div>
             <div style="color:#334155;"><b>الإجمالي بالليرة:</b> ${s.grossLBP.toLocaleString()} L.L</div>
@@ -2814,6 +2820,7 @@
         const record = {
             date: s.dateKey, employee: s.employee, posDeviceId: POS_DEVICE_ID,
             invoices: s.invoices, items: s.items, refundsCount: s.refundsCount,
+            voidedCount: s.voidedCount, voidedUSD: +s.voidedUSD.toFixed(2),
             cashUSD: +s.cashUSD.toFixed(2), wishUSD: +s.wishUSD.toFixed(2), wholesaleUSD: +s.wholesaleUSD.toFixed(2),
             discountUSD: +s.discountUSD.toFixed(2), refundsUSD: +s.refundsUSD.toFixed(2),
             debtUSD: +s.debtUSD.toFixed(2), debtCollectedUSD: +s.debtCollectedUSD.toFixed(2),
@@ -3053,6 +3060,7 @@
         const sale = window.cachedRefundSales?.[docId];
         if (!sale) return;
         const serial = sale.invoiceNumber || docId.slice(-6).toUpperCase();
+        if (typeof isVoidPending === 'function' && isVoidPending(serial)) { alert('هالفاتورة ملغاة من قبل.'); return; }
         const items = sale.items || [];
 
         // قيمة المرتجع: سعر الصنف × الكمية، مع نفس نسبة الخصم اللي كانت عالفاتورة

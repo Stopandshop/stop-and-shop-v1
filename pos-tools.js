@@ -446,6 +446,167 @@ function saveExchange() {
     processStockMoves();
 }
 
+// ============================================================
+// 🗑️ إلغاء فاتورة: بتنقص من الوردية والكميات بترجع فوراً (حتى بلا نت)، والسحابة بتتحدّث لحالها بعدين
+// الفاتورة ما بتنمحى: بتضل بالمراجعة مكتوب عليها "ملغاة"
+// ============================================================
+let voidBusy = false;
+const voidId = inv => 'VOID-' + inv;
+function isVoidPending(inv) { return getStockMoves().some(m => m.type === 'void' && m.invoice === inv); }
+function isInvoiceQueued(inv) {
+    return getOfflineQueue().some(r => r && (String(r.id) === inv || String(r.invoicePayload?.invoiceNumber || '') === inv));
+}
+function voidLocalProduct(it) {
+    const id = String(it.productId || it.id || ''), bc = String(it.barcode || '');
+    return (id && products.find(p => String(p.id) === id)) || (bc && products.find(p => String(p.id) === bc || String(p.barcode || '') === bc)) || null;
+}
+function saveShiftEntries(list) {
+    try { localStorage.setItem(SHIFT_LOG_KEY, JSON.stringify(list)); return true; } catch (e) { console.warn('shift log', e); return false; }
+}
+
+async function cancelInvoice(i) {
+    const s = window.archivedInvoicesCache?.[i];
+    if (!s || s.isRefund || voidBusy) return;
+    const inv = String(s.invoiceNumber);
+    voidBusy = true;
+    try {
+        if (!(await verifyReportsArchivePin())) return;
+        const back = (await InvoiceStore.list(new Date(s.date), null, 50000)).filter(v => v.isRefund && v.refundOf === inv);
+        if (isVoidPending(inv) || back.some(v => v.invoiceNumber === voidId(inv))) { alert('هالفاتورة ملغاة من قبل.'); return; }
+        const partly = 'هالفاتورة مرجّع منها من قبل، ما فينا نلغيها كلها. رجّع الباقي من "إرجاع فاتورة".';
+        if (back.length) { alert(partly); return; }
+        // إذا في سحابة منتأكد إنو ما انرجعت من جهاز تاني. إذا ما في، منتأكد وقت الرفع
+        let cloud = null;
+        if (navigator.onLine && !isInvoiceQueued(inv)) {
+            try { const d = await cloudWithin(db.collection('sales').doc(inv).get({ source: 'server' }), 4000); if (d.exists) cloud = d.data(); } catch (e) {}
+        }
+        if (cloud && (cloud.refunded || Object.keys(cloud.returnedQty || {}).length)) { alert(cloud.voided ? 'هالفاتورة ملغاة من قبل.' : partly); return; }
+
+        const usd = Number(s.totalUSD) || 0, lbp = Number(s.totalLBP) || 0;
+        const shift = getShiftEntries();
+        const entry = shift.find(e => !e.isRefund && !e.kind && String(e.invoiceNumber) === inv);
+        const debt = Math.min(usd, Math.max(0, Number(entry?.debtUSD ?? (cloud || s).debt?.amountUSD) || 0));
+        const method = String((s.paymentMeta && s.paymentMeta.method) || entry?.method || 'Cash');
+        const cash = Math.max(0, usd - debt);
+        const today = localDateKey(new Date()), sameDay = !!entry && localDateKey(entry.date) === today;
+        const names = (s.items || []).slice(0, 8).map(it => `• ${it.name || 'صنف'} × ${it.qty}`).join('\n') + ((s.items || []).length > 8 ? `\n... و${s.items.length - 8} أصناف كمان` : '');
+        if (!confirm(`🗑️ إلغاء الفاتورة #${inv} كلها؟\n${names}\n\nالمجموع: $${usd.toFixed(2)} (${lbp.toLocaleString()} ل.ل)\n` +
+            (debt > 0 ? `منها دين بينشال عن الزبون: $${debt.toFixed(2)}\n` : '') +
+            (cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${/wish/i.test(method) ? ' (Wish)' : ''}\n` : '') +
+            `\n${sameDay ? 'بتنقص من الوردية' : 'هالفاتورة مش من وردية اليوم على هالجهاز: بتنطرح من وردية اليوم كمرتجع'}، والكميات بترجع للمخزون.`)) return;
+
+        const at = new Date().toISOString(), deltas = {};
+        const items = (s.items || []).map(it => ({ productId: it.productId || '', name: it.name || '', barcode: it.barcode || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0, cost: Number(it.cost) || 0, isManual: !!it.isManual }));
+        items.forEach(it => { const p = it.isManual ? null : voidLocalProduct(it); if (p) deltas[p.id] = (deltas[p.id] || 0) + it.qty; });
+        const move = { id: voidId(inv), uid: tId('V'), type: 'void', invoice: inv, employee: currentEmployee, at, valueUSD: usd, valueLBP: lbp, localDeltas: deltas };
+        if (!setStockMoves([...getStockMoves(), move])) return;
+
+        if (sameDay) {
+            entry.voided = true; entry.voidedAt = at; entry.voidedBy = currentEmployee;
+            if (!saveShiftEntries(shift)) {
+                setStockMoves(getStockMoves().filter(m => m.uid !== move.uid));
+                alert('⚠️ مساحة الجهاز ممتلئة، ما انلغت الفاتورة.');
+                return;
+            }
+        } else {
+            recordShiftSale({ invoiceNumber: move.id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -usd, totalLBP: -lbp, debtReducedUSD: debt, date: at });
+        }
+        recordLocalSale({ invoiceNumber: move.id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method }, items, totalUSD: -usd, totalLBP: -lbp, date: at });
+        if (addOnSale && addOnSale.root === inv) clearAddOn();
+        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${cash.toFixed(2)}` : ''), 'success');
+        await new Promise(r => setTimeout(r, 60));
+        await renderReviewInvoices();
+        processStockMoves();
+    } finally { voidBusy = false; }
+}
+
+// طلعت الفاتورة مرجّعة من جهاز تاني: منرجّع الوردية متل ما كانت حتى ما تنطرح مرتين
+async function undoLocalVoid(move) {
+    saveShiftEntries(getShiftEntries().filter(e => e.invoiceNumber !== move.id).map(e => {
+        if (e.voided && String(e.invoiceNumber) === move.invoice) { const { voided, voidedAt, voidedBy, ...rest } = e; return rest; }
+        return e;
+    }));
+    try { localStorage.setItem(LOCAL_SALES_KEY, JSON.stringify(getLocalSalesJournal().filter(x => x.invoiceNumber !== move.id))); } catch (e) {}
+    await InvoiceStore.remove(move.id);
+    showToast(`⚠️ الفاتورة #${move.invoice} كانت مرجّعة أو ملغاة من جهاز تاني، فرجّعنا الوردية هون متل ما كانت`, 'warning');
+}
+
+// بترجع true إذا خلصت، و'conflict' إذا الفاتورة كانت مرجّعة من قبل
+async function commitVoidMove(move) {
+    const sales = db.collection('sales');
+    let saleRef = sales.doc(move.invoice), first = await saleRef.get({ source: 'server' });
+    if (!first.exists) {
+        const q = await sales.where('invoiceNumber', '==', move.invoice).limit(1).get({ source: 'server' });
+        if (q.empty) return true; // الفاتورة ما وصلت عالسحابة أبداً: ما في شي ينطرح هونيك
+        first = q.docs[0]; saleRef = first.ref;
+    }
+    const byDoc = new Map();
+    for (const it of (first.data().items || [])) {
+        if (it.isManual) continue;
+        const target = String(it.productId || it.id || it.barcode || '').trim(), bc = String(it.barcode || '').trim();
+        if (!target) continue;
+        let ref = db.collection('products').doc(target);
+        if (!products.some(p => String(p.id) === target) && !(await ref.get()).exists) {
+            const m = bc ? await db.collection('products').where('barcode', '==', bc).limit(2).get() : null;
+            if (!m || m.size !== 1) continue;
+            ref = m.docs[0].ref;
+        }
+        const prev = byDoc.get(ref.path);
+        byDoc.set(ref.path, { ref, qty: (prev ? prev.qty : 0) + (Number(it.qty) || 1) });
+    }
+    const list = [...byDoc.values()], voidRef = sales.doc(move.id), now = () => firebase.firestore.FieldValue.serverTimestamp();
+    let written = [];
+    const result = await db.runTransaction(async tx => {
+        written = [];
+        const done = await tx.get(voidRef);
+        if (done.exists) return done.data().voidUid === move.uid ? true : 'conflict';
+        const fresh = await tx.get(saleRef);
+        if (!fresh.exists) return true;
+        const fd = fresh.data() || {};
+        if (fd.refunded || Object.keys(fd.returnedQty || {}).length) return 'conflict';
+        const snaps = await Promise.all(list.map(e => tx.get(e.ref)));
+
+        // النقاط: اللي ربحها بتنشال، واللي صرفها بترجعلو
+        const phone = String(fd.customerPhone || '').trim();
+        const earned = parseInt(fd.pointsEarned, 10) || 0, spent = Math.max(0, parseInt(fd.pointsRedeemed, 10) || 0);
+        const uRef = phone && !phone.includes('/') && (earned > 0 || spent > 0) ? db.collection('users').doc(phone) : null;
+        const uSnap = uRef ? await tx.get(uRef) : null;
+        const debt = fd.debt && Number(fd.debt.amountUSD) > 0 && (fd.debt.key || fd.debt.phone) ? fd.debt : null;
+        const dRef = debt ? db.collection('debts').doc(String(debt.key || debt.phone)) : null;
+        const dSnap = dRef ? await tx.get(dRef) : null;
+
+        // ---- الكتابات ----
+        snaps.forEach((sn, k) => {
+            if (!sn.exists) return;
+            const d = sn.data() || {}, stock = Math.max(0, Number(d.stock) || 0) + list[k].qty;
+            tx.update(list[k].ref, { stock, isOutOfStock: false, soldCount: Math.max(0, (Number(d.soldCount) || 0) - list[k].qty), ...ProductSync.stamp() });
+            written.push({ id: String(list[k].ref.id), stock, isOutOfStock: false });
+        });
+        let debtCut = 0;
+        if (dSnap && dSnap.exists) {
+            const dd = dSnap.data() || {}, entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
+            debtCut = xRound2(Number(debt.amountUSD));
+            entries.push({ type: 'refund', invoice: move.invoice, amountUSD: -debtCut, at: move.at, employee: move.employee });
+            tx.update(dRef, { balanceUSD: Math.max(0, xRound2((Number(dd.balanceUSD) || 0) - debtCut)), entries, lastAt: move.at, updatedAt: now() });
+        }
+        if (uSnap && uSnap.exists) {
+            const ud = uSnap.data() || {}, prev = Math.max(0, Number(ud.totalPoints !== undefined ? ud.totalPoints : ud.points) || 0);
+            const points = Math.max(0, prev - earned + spent);
+            tx.update(uRef, { points, totalPoints: points });
+            tx.set(db.collection('loyalty_public').doc(phone), { points, updatedAt: now() });
+        }
+        const returnedQty = {};
+        (fd.items || []).forEach((it, i) => { returnedQty[i] = Number(it.qty) || 1; });
+        tx.update(saleRef, { returnedQty, refundedUSD: Number(fd.totalUSD) || 0, pointsReturned: uSnap && uSnap.exists ? earned : 0, debtRefundedUSD: debtCut,
+            refunded: true, refundedAt: now(), voided: true, voidedBy: move.employee || '', voidedAt: move.at });
+        tx.set(voidRef, { invoiceNumber: move.id, voidUid: move.uid, refundOf: move.invoice, isRefund: true, isVoid: true, items: fd.items || [], employee: move.employee || '',
+            totalUSD: -(Number(fd.totalUSD) || 0), totalLBP: -(Number(fd.totalLBP) || 0), date: move.at, time: now() });
+        return true;
+    });
+    if (written.length) { try { ProductSync.putLocal(written); } catch (e) {} }
+    return result;
+}
+
 // رفع حركات المخزون للسحابة (بالدور، وكل حركة مرة وحدة بس)
 async function commitStockMove(move) {
     const moveRef = db.collection('stock_moves').doc(move.id);
@@ -511,9 +672,12 @@ async function processStockMoves() {
     const doneIds = new Set();
     try {
         for (const m of queue) {
+            // الإلغاء بينطر لحد ما تنرفع الفاتورة نفسها (يمكن تكون وصلت عالسحابة ونحنا مش عارفين)
+            if (m.type === 'void' && isInvoiceQueued(m.invoice)) continue;
             try {
-                await Promise.race([commitStockMove(m), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
+                const r = await Promise.race([m.type === 'void' ? commitVoidMove(m) : commitStockMove(m), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
                 doneIds.add(m.id);
+                if (r === 'conflict') await undoLocalVoid(m);
             } catch (e) {
                 console.warn('stock move', m.id, e);
                 if (/429|quota|exhausted/i.test(String(e && (e.code || e.message)))) { movesBackoffUntil = Date.now() + 15 * 60 * 1000; break; }
@@ -523,7 +687,7 @@ async function processStockMoves() {
         movesBusy = false;
         if (doneIds.size) {
             setStockMoves(getStockMoves().filter(m => !doneIds.has(m.id)));
-            showToast(`☁️ انرفعت ${doneIds.size} حركة مخزون (استلام/مرتجع)`, 'success');
+            showToast(`☁️ انرفعت ${doneIds.size} حركة مخزون (استلام/مرتجع/إلغاء)`, 'success');
         }
     }
 }

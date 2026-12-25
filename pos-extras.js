@@ -967,7 +967,7 @@ function renderStaffList() {
     const box = document.getElementById('staff-list');
     if (!box) return;
     const today = xToday();
-    const entries = (typeof getShiftEntries === 'function' ? getShiftEntries() : []).filter(e => localDateKey(e.date) === today && !e.isRefund && !e.kind);
+    const entries = (typeof getShiftEntries === 'function' ? getShiftEntries() : []).filter(e => localDateKey(e.date) === today && !e.isRefund && !e.kind && !e.voided);
     const stat = name => {
         const mine = entries.filter(e => e.employee === name);
         return { n: mine.length, usd: mine.reduce((s, e) => s + (Number(e.totalUSD) || 0), 0) };
@@ -1364,7 +1364,13 @@ const InvoiceStore = (() => {
             rq.onsuccess = () => { const c = rq.result; if (c) { c.delete(); c.continue(); } };
         } catch (e) { console.warn('invoice store', e); }
     }
-    return { put, list, fromCloud, start };
+    async function remove(num) {
+        try {
+            const d = await open();
+            await new Promise((res, rej) => { const tx = d.transaction('inv', 'readwrite'); tx.objectStore('inv').delete(num); tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+        } catch (e) { console.warn('invoice store', e); }
+    }
+    return { put, list, fromCloud, start, remove };
 })();
 
 // ============================================================

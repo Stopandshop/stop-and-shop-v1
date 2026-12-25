@@ -1450,6 +1450,7 @@
     }
     // فهارس ذاكرية لتسريع قراءة الباركود والمنتج المرتبط دون المرور على آلاف الأصناف كل مرة.
     let productBarcodeIndex = new Map();
+    let boxList = [], boxListOf = null;
     let productBarcodeLooseIndex = new Map();
     let productIdIndex = new Map();
     let productExactNameIndex = new Map();
@@ -3239,7 +3240,7 @@
         const bcKey = normalizeBarcodeValue(item.barcode || '');
         if ((!idKey && !bcKey) || qty <= 0) return;
 
-        const prod = (idKey && products.find(p => normalizeBarcodeValue(p.id) === idKey)) ||
+        const prod = (idKey && (productIdIndex.get(idKey) || products.find(p => normalizeBarcodeValue(p.id) === idKey))) ||
             (bcKey && products.find(p => normalizeBarcodeValue(p.barcode) === bcKey || normalizeBarcodeValue(p.id) === bcKey));
         if (!prod || prod.stock === undefined) return;
 
@@ -4132,6 +4133,7 @@
         productExactNameIndex = new Map();
         linkedBoxIndex = new Map();
         if (!Array.isArray(products)) products = [];
+        boxListOf = null;
 
         for (const product of products) {
             if (!product) continue;
@@ -4160,14 +4162,11 @@
 
     function normalizeBarcodeValue(val) {
         if (val === undefined || val === null) return '';
-        const arabicIndic = '٠١٢٣٤٥٦٧٨٩';
-        const easternArabic = '۰۱۲۳۴۵۶۷۸۹';
-        let out = String(val).replace(/[\r\n\t\s]+/g, ' ').trim();
-        for (let i = 0; i < 10; i++) {
-            out = out.replace(new RegExp(arabicIndic[i], 'g'), String(i));
-            out = out.replace(new RegExp(easternArabic[i], 'g'), String(i));
-        }
-        return out.trim();
+        const str = String(val);
+        if (!/[^\x21-\x7e]/.test(str)) return str; // باركود عادي: ما في شي يتصلّح (هالدالة بتنندَه آلاف المرات)
+        return str.replace(/\s+/g, ' ').trim()
+            .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660))
+            .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x6F0));
     }
 
     function findMatchingProduct(rawQuery) {
@@ -4197,6 +4196,11 @@
             .replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/\s+/g, ' ').trim();
     }
 
+    // الصناديق بس (قلال)، بدل ما نمرق على كل الأصناف مع كل سطر بالفاتورة
+    function getBoxProducts() {
+        if (boxListOf !== products) { boxList = products.filter(p => p && p.unitType === 'box'); boxListOf = products; }
+        return boxList;
+    }
     function findLinkedBoxForPiece(pieceProduct, includeEmpty = false) {
         if (!pieceProduct || !Array.isArray(products) || pieceProduct.unitType === 'box') return null;
         const pId = String(pieceProduct.id || '').trim();
@@ -4207,7 +4211,7 @@
             (pBarcode && linkedBoxIndex.get('barcode-loose:' + pLoose));
         if (candidate && Number(candidate.piecesPerBox) > 0 && (includeEmpty || Number(candidate.stock) > 0)) return candidate;
         // احتياط للتوافق مع روابط المنتجات القديمة أو اختلاف تنسيق الباركود.
-        return products.find(p => {
+        return getBoxProducts().find(p => {
             if (p.unitType !== 'box' || Number(p.piecesPerBox) <= 0) return false;
             if (!includeEmpty && Number(p.stock) <= 0) return false;
             const linkVal = String(p.linkedPieceId || '').trim();
@@ -5047,6 +5051,7 @@
 
         const currentExchangeRate = typeof rate !== 'undefined' ? rate : 90000;
 
+        let rowsHtml = '';
         cart.forEach((item, index) => {
             const itemTotal = item.price * item.qty;
             // بلا صورة (أو الصورة ما فتحت) = لوغو المحل، متل الموقع. logo.jpg محلي فبيبيّن حتى بلا نت
@@ -5058,10 +5063,8 @@
             let stockStatusHTML = '';
             let rowStateClass = '';
             if (!item.isManual && item.stock !== undefined) {
-                const liveProd = products.find(p =>
-                    (item.id && p.id === item.id) ||
-                    (item.barcode && p.barcode && normalizeBarcodeValue(p.barcode) === normalizeBarcodeValue(item.barcode))
-                ) || item;
+                const liveProd = (item.id && productIdIndex.get(String(item.id).trim())) ||
+                    (item.barcode && productBarcodeIndex.get(normalizeBarcodeValue(item.barcode).replace(/\s+/g, '').toLowerCase())) || item;
                 const totalAvailable = getTotalAvailablePieces(liveProd);
                 const remainingStock = totalAvailable - item.qty;
                 const linkedBox = findLinkedBoxForPiece(liveProd);
@@ -5084,8 +5087,8 @@
             const discountedItemTotal = itemTotal * (1 - (discountPercent / 100));
             const discountedItemTotalLBP = Math.round((discountedItemTotal * currentExchangeRate) / 500) * 500;
 
-            container.innerHTML += `
-                <div class="product-row ${rowStateClass}" style="display: flex; align-items: center; justify-content: space-between;">
+            rowsHtml += `
+                <div class="product-row ${rowStateClass}" style="${index === lastAddedIndex ? '' : 'animation:none; '}display: flex; align-items: center; justify-content: space-between;">
                     <div style="flex: 1; display: flex; align-items: center; gap: 12px;">
                         <img src="${productImg}" class="product-img-circle${hasImg ? '' : ' img-fallback'}" loading="lazy" onerror="this.onerror=null;this.src='logo.jpg';this.classList.add('img-fallback')">
                         <div>
@@ -5128,6 +5131,7 @@
                     </div>
                 </div>`;
         });
+        container.innerHTML = rowsHtml;
         keepCartScroll(container, prevScrollTop);
 
         const { subtotal, totalLBP, offerDiscountUSD } = getCurrentInvoiceTotals();

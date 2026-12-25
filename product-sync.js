@@ -265,18 +265,6 @@
     const WEB_DROP_KEYS = new Set(['syncAt', 'lastUpdated', 'lastCountedAt', 'lastCountedBy', 'minStock',
         'soldCount', 'damagedCount', 'firestoreDocId', 'stockWh', 'whCountedAt', 'whCountedBy', 'pushNotifiedPrice']);
 
-    /**
-     * سعر الحبة بالدولار بلا ضياع الليرة: 85,000 ÷ 90,000 بتنحفظ 0.94$ وبترجع 84,500.
-     * إذا سعر الليرة المحفوظ هو نفسو سعر الدولار (الفرق بس تدوير سنت) منرجّع الليرة ÷ الصرف بالزبط.
-     * إذا الفرق أكبر (سعر ليرة قديم أو تغيّر الصرف) الدولار هو الأساس.
-     */
-    function unitUSD(p, rate) {
-        const usd = parseFloat(p && p.price) || 0;
-        const lbp = Number(p && p.priceLBP) || 0;
-        const r = Number(rate) || 0;
-        return usd > 0 && lbp > 0 && r > 0 && Math.abs(lbp / r - usd) <= 0.0051 ? lbp / r : usd;
-    }
-
     /** نسخة الصنف اللي بتنعرض للزوار: بلا سعر الكلفة/الربح/المورّد وبلا حقول داخلية */
     function compactForWeb(p) {
         const out = {};
@@ -580,7 +568,6 @@
         buildWebCatalog,
         autoWebCatalog,
         compactForWeb,
-        unitUSD,
         get webCatalogMeta() { return webMeta; },
 
         getAll() { return Array.from(state.map.values()); },

@@ -11,15 +11,8 @@ function xEsc(v) {
 }
 function xRound2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function xRate() { return (typeof rate !== 'undefined' && Number(rate) > 0) ? Number(rate) : 90000; }
-function xUnitUSD(p) { return window.ProductSync && ProductSync.unitUSD ? ProductSync.unitUSD(p, xRate()) : (Number(p && p.price) || 0); }
 function xLBP(usd) { return Math.round(((Number(usd) || 0) * xRate()) / 500) * 500; }
 function xMoney(usd) { return `$${(Number(usd) || 0).toFixed(2)} <small style="color:#64748b;">(${xLBP(usd).toLocaleString()} ل.ل)</small>`; }
-// مجموع طلب الموقع محفوظ مدوّر للسنت: إذا الأصناف بتعطي نفس المبلغ مناخد مجموعها المضبوط
-function xOrderUSD(o) {
-    const total = Number(o.total || o.totalPrice) || 0;
-    const sum = (Array.isArray(o.items) ? o.items : []).reduce((s, it) => s + xUnitUSD(it) * (Number(it.quantity || it.qty) || 1), 0);
-    return Math.abs(sum - total) <= 0.0051 ? sum : total;
-}
 function xToday() { return (typeof localDateKey === 'function') ? localDateKey(new Date()) : new Date().toISOString().slice(0, 10); }
 function xCleanPhone(p) {
     let s = String(p || '').trim().replace(/[\s\-()]/g, '');
@@ -424,10 +417,10 @@ function computeOfferDiscount(cartItems) {
             const sets = Math.floor(qty / n);
             d = sets * Math.max(0, n * price - (Number(o.priceUSD) || 0));
         }
-        d = Math.round(d * 1e6) / 1e6; // بلا تدوير للسنت، حتى يطلع المجموع بالليرة مضبوط
+        d = xRound2(d);
         if (d > 0) { out.total += d; out.lines.push({ name, label: offerLabel(o), amount: d }); }
     });
-    out.total = Math.round(out.total * 1e6) / 1e6;
+    out.total = xRound2(out.total);
     return out;
 }
 
@@ -761,7 +754,7 @@ function addLabelProduct(p, copies = 1) {
     if (!p) return;
     const ex = labelQueue.find(x => String(x.id) === String(p.id));
     if (ex) ex.copies += copies;
-    else labelQueue.push({ id: p.id, name: p.name || '', barcode: p.barcode || '', price: xUnitUSD(p), copies });
+    else labelQueue.push({ id: p.id, name: p.name || '', barcode: p.barcode || '', price: Number(p.price) || 0, copies });
 }
 
 function addLabelFromSearch() {
@@ -1124,7 +1117,7 @@ function playOrderDing() {
 let orderAlarm = { timer: null, rings: 0, titleTimer: null, baseTitle: '' };
 function notifyWebOrder(o) {
     const total = Number(o.total || o.totalPrice) || 0;
-    const label = `${o.orderId ? '#' + o.orderId : ''} — $${total.toFixed(2)} (${xLBP(xOrderUSD(o)).toLocaleString()} ل.ل)${o.customerPhone ? ' — ' + o.customerPhone : ''}`;
+    const label = `${o.orderId ? '#' + o.orderId : ''} — $${total.toFixed(2)} (${xLBP(total).toLocaleString()} ل.ل)${o.customerPhone ? ' — ' + o.customerPhone : ''}`;
     showToast('🛒 طلب جديد من الموقع! ' + label, 'success');
     const btn = document.getElementById('web-orders-btn');
     if (btn) { btn.style.animation = 'none'; btn.offsetHeight; btn.style.animation = 'xPulse 0.6s 6'; }
@@ -1235,7 +1228,7 @@ function renderWebOrders() {
         const t = o.timestamp && o.timestamp.toDate ? o.timestamp.toDate() : (o.date && o.date.toDate ? o.date.toDate() : null);
         return `<div style="border:1px solid #bfdbfe;background:#f8fbff;border-radius:10px;padding:10px;margin-bottom:10px;">
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                <b>🧾 ${xEsc(o.orderId || o.docId)} — <span style="color:#2563eb;">$${total.toFixed(2)}</span> <small>(${xLBP(xOrderUSD(o)).toLocaleString()} ل.ل)</small></b>
+                <b>🧾 ${xEsc(o.orderId || o.docId)} — <span style="color:#2563eb;">$${total.toFixed(2)}</span> <small>(${xLBP(total).toLocaleString()} ل.ل)</small></b>
                 <span style="color:#64748b;font-size:.85rem;">${t ? xFmtDate(t) : ''}</span>
             </div>
             <div style="font-size:.88rem;margin:4px 0;">

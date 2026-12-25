@@ -2000,8 +2000,6 @@ async function openOrderDetails(id, byDocId) {
         const items = Array.isArray(o.items) ? o.items : [];
         const rate = Number(exchangeRate) || 89500;
         const total = Number(o.total || o.totalPrice) || 0;
-        const itemsSum = items.reduce((s, it) => s + productUnitUSD(it) * (Number(it.quantity != null ? it.quantity : it.qty) || 1), 0);
-        const exactTotal = Math.abs(itemsSum - total) <= 0.0051 ? itemsSum : total; // المجموع محفوظ مدوّر للسنت
         const phone = String(o.customerPhone || '').replace(/[^\d+]/g, '');
         const waPhone = phone.replace(/^\+/, '').replace(/^0/, '961');
         const when = o.timestamp && typeof o.timestamp.toDate === 'function' ? o.timestamp.toDate().toLocaleString('ar-LB') : '';
@@ -2035,7 +2033,7 @@ async function openOrderDetails(id, byDocId) {
             </table>
             <div style="margin-top:10px;background:#111827;color:#fff;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;font-size:1.1rem;font-weight:bold;">
                 <span>المجموع (${items.length} صنف)</span>
-                <span style="direction:ltr;">$${total.toFixed(2)} · ${(Math.round(exactTotal * rate / 500) * 500).toLocaleString()} ل.ل</span>
+                <span style="direction:ltr;">$${total.toFixed(2)} · ${(Math.round(total * rate / 500) * 500).toLocaleString()} ل.ل</span>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
                 ${confirmed ? '' : `<button onclick="confirmWebOrder(${jsArg(docId)}).then(()=>openOrderDetails(${jsArg(docId)}, true))" style="grid-column:1/-1;background:#16a34a;color:#fff;border:0;border-radius:10px;padding:12px;font-size:1rem;font-weight:bold;cursor:pointer;font-family:inherit;">✅ تأكيد وخصم من المخزون</button>`}
@@ -3198,7 +3196,7 @@ function printInvoice(printWindow) {
         const itemTotalUSD = itemPriceUSD * parseInt(item.quantity);
         
         // استخراج القيمة اللبنانية المخزنة للمنتج أو حسابها حياً من السيرفر وتدويرها لأقرب 500 ليرة
-        const itemTotalLBP = Math.round((productUnitUSD(item) * parseInt(item.quantity) * exchangeRate) / 500) * 500;
+        const itemTotalLBP = item.priceLBP ? (item.priceLBP * parseInt(item.quantity)) : (Math.round((itemTotalUSD * exchangeRate) / 500) * 500);
 
         invoiceContent += `
             <tr style="border-bottom: 1px solid #eee;">
@@ -3505,7 +3503,7 @@ function printArchiveOrder(orderId) {
                 cart = orderData.items.map(item => {
                     // حساب سعر القطعة بالليرة اللبنانية بناءً على السعر المحفوظ بالدولار وسعر الصرف
                     const itemPriceUSD = parseFloat(item.price) || 0;
-                    const itemPriceLBP = Math.round((productUnitUSD(item) * exchangeRate) / 500) * 500;
+                    const itemPriceLBP = item.priceLBP ? item.priceLBP : (Math.round((itemPriceUSD * exchangeRate) / 500) * 500);
                     
                     // نقوم بالتعديل على اسم المنتج أو النص المخصص للطباعة ليعرض السعر بالعملتين معاً داخل الجدول
                     return {
@@ -6146,15 +6144,11 @@ async function priceImportRead(file) {
             let priceLBP = lbpI >= 0 ? newProdNum(r[lbpI]) : NaN;
             if (!(price > 0) && priceLBP > 0) price = Math.round((priceLBP / rate) * 100) / 100;
             if (!(price > 0)) { plan.noPrice++; continue; }
-            const fileLBP = priceLBP > 0 ? priceLBP : 0;
             if (!(priceLBP > 0)) priceLBP = Math.round((price * rate) / 500) * 500;
             const cost = costI >= 0 ? newProdNum(r[costI]) : NaN;
             const old = Number(p.price) || 0;
             const upd = {};
             if (Math.abs(price - old) >= 0.005) { upd.price = price; upd.priceLBP = priceLBP; }
-            // نفس الدولار بس الليرة ضايعة بالتدوير (85,000 عم تطلع 84,500): منرجّع الليرة بس
-            else if (fileLBP && Math.abs(fileLBP / rate - old) <= 0.0051
-                && Math.round(fileLBP / 500) !== Math.round(productUnitUSD(p) * rate / 500)) upd.priceLBP = Math.round(fileLBP);
             if (cost > 0 && Math.abs(cost - (Number(p.cost) || 0)) >= 0.005) upd.cost = cost;
             if (!Object.keys(upd).length) { plan.same++; continue; }
             plan.updates.push({ p, upd, old, name: String(r[nameI] || p.name || '') });
@@ -6162,16 +6156,13 @@ async function priceImportRead(file) {
         pricePlan = plan;
         const priced = plan.updates.filter(x => 'price' in x.upd);
         const up = priced.filter(x => x.upd.price > x.old).length, down = priced.length - up;
-        const lira = plan.updates.filter(x => !('price' in x.upd) && 'priceLBP' in x.upd);
-        const costOnly = plan.updates.length - priced.length - lira.length;
+        const costOnly = plan.updates.length - priced.length;
         const big = priced.filter(x => x.old > 0 && Math.abs(x.upd.price - x.old) / x.old >= 0.5);
         const willDo = Math.min(plan.updates.length, IMG_IMPORT_MAX_WRITES);
         const row = x => `<div style="font-size:.85rem;">${xEscImg(x.p.name)}: $${x.old} ← <b style="color:${x.upd.price > x.old ? '#dc2626' : '#16a34a'}">$${x.upd.price}</b></div>`;
         say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
             <b>📄 ${xEscImg(file.name)}</b><br>
             💲 سعر رح يتغيّر: <b style="color:#16a34a;font-size:1.1rem;">${priced.length}</b> (⬆️ طلع ${up} · ⬇️ نزل ${down})${costOnly ? ` · كلفة بس: ${costOnly}` : ''}<br>
-            ${lira.length ? `💵 نفس الدولار، بس الليرة بترجع مضبوطة: <b style="color:#16a34a;font-size:1.1rem;">${lira.length}</b>
-            <details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ شوف الليرة</summary>${lira.map(x => `<div style="font-size:.85rem;">${xEscImg(x.p.name)}: ${(Math.round(productUnitUSD(x.p) * rate / 500) * 500).toLocaleString()} ← <b style="color:#16a34a;">${x.upd.priceLBP.toLocaleString()}</b></div>`).join('')}</details>` : ''}
             ✓ نفس السعر (ما رح ينلمسو): ${plan.same}<br>
             ${plan.notFound ? `❓ مش موجودين بالموقع (ما رح ينزادو): ${plan.notFound}<br>` : ''}
             ${plan.dupSite ? `⚠️ باركود مكرّر بالموقع (تركناه): ${plan.dupSite}<br>` : ''}
@@ -7618,7 +7609,7 @@ function displayProducts(productsList) {
     });
 
     uniqueProducts.forEach(product => {
-        const priceLBP = Math.round(productUnitUSD(product) * exchangeRate / 500) * 500;
+        const priceLBP = (parseFloat(product.price) || 0) * exchangeRate;
 
         const now = Date.now();
         const threeDays = 3 * 24 * 60 * 60 * 1000;
@@ -7732,11 +7723,6 @@ function updateQty(productId, change) {
     }
 }
 
-// سعر الحبة مع الليرة المضبوطة (الشرح بـ product-sync.js)
-function productUnitUSD(p) {
-    return window.ProductSync && ProductSync.unitUSD ? ProductSync.unitUSD(p, exchangeRate) : (parseFloat(p && p.price) || 0);
-}
-
 async function addToCart(productId) {
     const qtyInput = document.getElementById(`qty-${productId}`);
     const chosenQuantity = qtyInput ? parseInt(qtyInput.value, 10) || 1 : 1;
@@ -7768,7 +7754,7 @@ async function addToCart(productId) {
         if (existingItem.qty !== undefined) existingItem.qty += chosenQuantity;
         if (existingItem.quantity === undefined) existingItem.quantity = (existingItem.qty || 1) + chosenQuantity;
     } else {
-        cart.push({ ...product, price: productUnitUSD(product), quantity: chosenQuantity, qty: chosenQuantity });
+        cart.push({ ...product, quantity: chosenQuantity, qty: chosenQuantity });
     }
 
     updateCartCount();

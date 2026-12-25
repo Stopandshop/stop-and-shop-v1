@@ -4449,7 +4449,7 @@
             if (available !== Infinity) existing.stock = available;
             lastAddedIndex = cart.indexOf(existing);
         } else {
-            cart.push({ ...p, price: resolveUnitPriceForCurrentMode(p), retailPrice: retailUnitUSD(p), qty: 1, isManual: false });
+            cart.push({ ...p, price: resolveUnitPriceForCurrentMode(p), retailPrice: Number(p.price) || 0, qty: 1, isManual: false });
             lastAddedIndex = cart.length - 1;
         }
         showToast(`✅ ${p.name} (${cartQtyOf(p)})`, 'success');
@@ -4505,8 +4505,7 @@
         if (!navigator.onLine) { showToast('بدها إنترنت لتعديل السعر', 'warning'); return; }
         try {
             const activeRate = typeof rate !== 'undefined' ? rate : 90000;
-            const same = Math.abs(v - (Number(p.price) || 0)) < 0.005 && Number(p.priceLBP) > 0; // ما تغيّر السعر: منخلّي الليرة متل ما هي
-            const upd = { price: v, priceLBP: same ? Number(p.priceLBP) : Math.round((v * activeRate) / 500) * 500, ...ProductSync.stamp() };
+            const upd = { price: v, priceLBP: Math.round((v * activeRate) / 500) * 500, ...ProductSync.stamp() };
             await db.collection('products').doc(String(p.id)).update(upd);
             Object.assign(p, { price: upd.price, priceLBP: upd.priceLBP });
             if (ProductSync.putLocal) ProductSync.putLocal({ id: String(p.id), price: upd.price, priceLBP: upd.priceLBP });
@@ -4648,7 +4647,7 @@
             }
             const data = {
                 id: docId, name, barcode, price: priceUSD,
-                priceLBP: currency === 'lbp' ? Math.round(rawPrice) : Math.round((priceUSD * activeRate) / 500) * 500,
+                priceLBP: Math.round((priceUSD * activeRate) / 500) * 500,
                 cost, category, stock, isOutOfStock: stock <= 0,
                 unitType: 'piece', linkedPieceId: '', piecesPerBox: 0, soldCount: 0,
                 image: '', oldPrice: null, createdAt: Date.now(),
@@ -4880,13 +4879,8 @@
 
     let lastAddedIndex = -1;
 
-    // سعر المفرّق مع الليرة المضبوطة (85,000 ما بتصير 84,500)
-    function retailUnitUSD(product) {
-        return window.ProductSync && ProductSync.unitUSD ? ProductSync.unitUSD(product, rate) : (parseFloat(product.price) || 0);
-    }
-
     function resolveUnitPriceForCurrentMode(product) {
-        const retail = retailUnitUSD(product);
+        const retail = parseFloat(product.price) || 0;
         if (wholesaleCustomer) {
             const ws = parseFloat(product.wholesalePrice ?? product.priceWholesale ?? product.wsPrice);
             if (!isNaN(ws) && ws > 0) return ws;
@@ -4907,7 +4901,7 @@
         if (typeof warnIfExpiring === 'function') { try { warnIfExpiring(p); } catch (e) {} }
 
         const unitPrice = resolveUnitPriceForCurrentMode(p);
-        const retailPrice = retailUnitUSD(p);
+        const retailPrice = parseFloat(p.price) || 0;
         const totalAvailable = p.stock !== undefined ? getTotalAvailablePieces(p) : Infinity;
 
         const exist = cart.find(
@@ -5607,8 +5601,7 @@
         const usdIn = Math.max(0, parseFloat(document.getElementById('modalReceivedUSD')?.value) || 0);
         const lbpIn = Math.max(0, parseFloat(document.getElementById('modalReceivedLBP')?.value) || 0);
         const paidLBP = usdIn * r + lbpIn;
-        let diff = paidLBP - dueLBP;                   // موجب = باقي للزبون، سالب = ناقص
-        if (usdIn > 0 && Math.abs(diff) <= 0.0051 * r) diff = 0; // دفع بالدولار: فرق أقل من نص سنت مش ناقص
+        const diff = paidLBP - dueLBP;                 // موجب = باقي للزبون، سالب = ناقص
         const round500 = v => Math.round(v / 500) * 500;
         const changeLBP = diff > 0 ? round500(diff) : 0;
         const shortLBP = diff < 0 ? round500(-diff) : 0;
@@ -6199,7 +6192,7 @@
         const bare = code.replace(/^0+/, '');
         if (!bare) return null;
         const twins = products.filter(p => /^\d+$/.test(p.barcode || '') && String(p.barcode).replace(/^0+/, '') === bare).slice(0, 3);
-        return twins.find(p => confirm(`ما في صنف رقمو ${code}.\n\nفي رقم ${p.barcode}: ${p.name}\nالسعر: ${(Math.round(retailUnitUSD(p) * rate / 500) * 500).toLocaleString()} ل.ل\n\nبدك هيدا؟`)) || null;
+        return twins.find(p => confirm(`ما في صنف رقمو ${code}.\n\nفي رقم ${p.barcode}: ${p.name}\nالسعر: ${(Math.round((Number(p.price) || 0) * rate / 500) * 500).toLocaleString()} ل.ل\n\nبدك هيدا؟`)) || null;
     }
 
     let barcodeTimeout;

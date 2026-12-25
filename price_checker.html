@@ -697,8 +697,7 @@
             const priceUSD = parseFloat(data.price) || 0;
             document.getElementById('prod-price-usd').innerText = `$${priceUSD.toFixed(2)}`;
             
-            const unit = window.ProductSync && ProductSync.unitUSD ? ProductSync.unitUSD(data, exchangeRate) : priceUSD;
-            const priceLBP = Math.round(unit * exchangeRate / 500) * 500;
+            const priceLBP = Math.round(priceUSD * exchangeRate);
             document.getElementById('prod-price-lbp').innerText = `${priceLBP.toLocaleString('en-US')} ل.ل`;
         }
     </script>

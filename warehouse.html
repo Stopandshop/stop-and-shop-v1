@@ -24,7 +24,7 @@
     header small { opacity: .75; font-size: .8rem; }
     .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
     .pl { border-bottom: 1px dashed #e2e8f0; padding: 10px 0; }
-    .pl.ok { background: #f0fdf4; } .pl.chk { background: #fffbeb; } .pl.no { background: #fef2f2; } .pl.skip { opacity: .45; }
+    .pl.ok { background: #f0fdf4; } .pl.chk { background: #fffbeb; } .pl.no { background: #fef2f2; } .pl.skip { opacity: .45; } .pl.miss { outline: 3px solid #ea580c; border-radius: 10px; }
     .pl .top { display: flex; gap: 8px; align-items: center; }
     .pl input[type=number] { width: 64px; padding: 6px; border: 2px solid #cbd5e1; border-radius: 10px; font-family: inherit; font-size: 1rem; text-align: center; font-weight: 900; }
     .pl select, .pl .srch { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 10px; font-family: inherit; font-size: .9rem; margin-top: 6px; }
@@ -578,7 +578,7 @@ function pasteRender() {
             const cls = r.skip ? 'skip' : (!r.id ? 'no' : r.conf);
             const opts = r.cands.map(c => { const cp = byId.get(c.id); return cp ? `<option value="${esc(c.id)}" ${c.id === r.id ? 'selected' : ''}>${esc(cp.name)} — ${esc(cp.barcode || '')} (${c.s}%)</option>` : ''; }).join('');
             const extra = p && !r.cands.some(c => c.id === r.id) ? `<option value="${esc(p.id)}" selected>${esc(p.name)} — ${esc(p.barcode || '')}</option>` : '';
-            return `<div class="pl ${cls}">
+            return `<div class="pl ${cls}" id="pr-${i}">
                 <div class="top">
                     <input type="number" min="0" value="${r.qty ?? ''}" placeholder="؟" onchange="pasteRows[${i}].qty=this.value===''?null:Math.floor(+this.value);pasteSave()">
                     <span class="orig">${esc(r.text)}</span>
@@ -606,7 +606,17 @@ async function pasteCommit() {
     if (busy || !products.length) return;
     const use = pasteRows.filter(r => !r.skip && r.id);
     const noQty = use.filter(r => r.qty === null || r.qty === undefined || r.qty === '');
-    if (noQty.length) return toast(`⚠️ في ${noQty.length} سطر بلا عدد — اكتب العدد أو تخطّاه`, 'warn', 5000);
+    if (noQty.length) {
+        // منروح دغري عالسطر الناقص ومنحط المؤشر بخانة العدد
+        const row = document.getElementById('pr-' + pasteRows.indexOf(noQty[0]));
+        if (row) {
+            document.querySelectorAll('.pl.miss').forEach(x => x.classList.remove('miss'));
+            row.classList.add('miss');
+            row.scrollIntoView({ block: 'center' });
+            row.querySelector('input[type=number]').focus({ preventScroll: true });
+        }
+        return toast(`⚠️ "${noQty[0].text}" بلا عدد — اكتب العدد أو اكبس ⏭️${noQty.length > 1 ? ` (باقي ${noQty.length})` : ''}`, 'warn', 6000);
+    }
     const unsure = pasteRows.filter(r => !r.skip && r.id && r.conf === 'chk').length;
     const missing = pasteRows.filter(r => !r.skip && !r.id).length;
     // نجمع نفس الصنف

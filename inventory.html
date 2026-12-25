@@ -1123,7 +1123,11 @@ async function saveProductEdits() {
     const category = document.getElementById('edit-category').value.trim();
     const minRaw = document.getElementById('edit-min').value;
     const upd = { ...ProductSync.stamp() };
-    if (Number.isFinite(price) && price >= 0) { upd.price = price; upd.priceLBP = Math.round(price * exchangeRate / 500) * 500; }
+    if (Number.isFinite(price) && price >= 0) {
+        // ما تغيّر السعر؟ منخلّي سعر الليرة متل ما هو (85,000 ما بتصير 84,500)
+        const same = Math.abs(price - (Number(current.price) || 0)) < 0.005 && Number(current.priceLBP) > 0;
+        if (!same) { upd.price = price; upd.priceLBP = Math.round(price * exchangeRate / 500) * 500; }
+    }
     if (Number.isFinite(cost) && cost >= 0) upd.cost = cost;
     upd.category = category;
     upd.minStock = minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0);
@@ -1182,7 +1186,7 @@ async function saveNewProduct() {
         if (exists.exists) { toast('يوجد منتج بنفس الباركود في السحابة', 'error'); return; }
         const data = {
             id: docId, name, barcode, price: Math.round(price * 100) / 100,
-            priceLBP: Math.round(price * exchangeRate / 500) * 500,
+            priceLBP: currency === 'lbp' ? Math.round(rawPrice) : Math.round(price * exchangeRate / 500) * 500,
             cost, category, stock, isOutOfStock: stock <= 0, unitType: 'piece',
             linkedPieceId: '', piecesPerBox: 0, soldCount: 0,
             image: '', oldPrice: null,

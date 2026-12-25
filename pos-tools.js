@@ -90,7 +90,7 @@ function tryAddScaleBarcode(raw) {
         label = `${qty} كغ`;
     }
     if (!(qty > 0)) return false;
-    cart.push({ ...p, price: unitPrice, retailPrice: parseFloat(p.price) || 0, qty, isWeighed: true, scaleLabel: label });
+    cart.push({ ...p, price: unitPrice, retailPrice: xUnitUSD(p), qty, isWeighed: true, scaleLabel: label });
     lastAddedIndex = cart.length - 1;
     showToast(`⚖️ ${p.name}: ${label}`, 'success');
     renderCart();
@@ -402,7 +402,7 @@ function excAdd(p) {
     if (!p) return;
     const ex = excLines.find(l => String(l.productId) === String(p.id));
     if (ex) ex.qty++;
-    else excLines.push({ productId: String(p.id), name: p.name || '', barcode: p.barcode || '', qty: 1, price: Number(p.price) || 0, cost: Number(p.cost) || 0 });
+    else excLines.push({ productId: String(p.id), name: p.name || '', barcode: p.barcode || '', qty: 1, price: xUnitUSD(p), cost: Number(p.cost) || 0 });
     excRender();
 }
 function excAddFromSearch() {
@@ -412,14 +412,14 @@ function excAddFromSearch() {
     if (res.length === 1) { excAdd(res[0]); input.value = ''; box.innerHTML = ''; return; }
     box.innerHTML = res.map(p => `<button type="button" onclick="excAdd(tFindProduct('${xEsc(p.id)}'));document.getElementById('exc-results').innerHTML='';" style="${X_BTN}background:#fff;color:#334155;border:1px solid #cbd5e1;margin:2px;">${xEsc(p.name)}</button>`).join('') || '<small>ما لقيت</small>';
 }
-function excValue() { return xRound2(excLines.reduce((s, l) => s + l.price * l.qty, 0)); }
+function excValue() { return Math.round(excLines.reduce((s, l) => s + l.price * l.qty, 0) * 1e6) / 1e6; }
 function excRender() {
     const box = document.getElementById('exc-lines');
     if (!box) return;
     box.innerHTML = excLines.length ? `<table class="report-table" style="width:100%;"><tbody>${excLines.map((l, i) => `<tr>
         <td><b>${xEsc(l.name)}</b></td>
         <td><input type="number" min="1" value="${l.qty}" style="${X_INPUT}width:60px;" onchange="excLines[${i}].qty=Math.max(1,parseInt(this.value,10)||1);excRender();"></td>
-        <td>$<input type="number" min="0" step="0.01" value="${l.price}" style="${X_INPUT}width:80px;" onchange="excLines[${i}].price=Math.max(0,parseFloat(this.value)||0);excRender();"></td>
+        <td>$<input type="number" min="0" step="0.01" value="${xRound2(l.price)}" style="${X_INPUT}width:80px;" onchange="excLines[${i}].price=Math.max(0,parseFloat(this.value)||0);excRender();"></td>
         <td>${xLBP(l.price * l.qty).toLocaleString()} ل.ل</td>
         <td><button type="button" onclick="excLines.splice(${i},1);excRender();" style="${X_BTN}background:#dc2626;">✕</button></td></tr>`).join('')}</tbody></table>` : '';
     const v = excValue();
@@ -693,8 +693,9 @@ function pushQueueAdd(type, p, oldPrice) {
 }
 const PUSH_QUIET_MIN = 3;
 
-function pushPriceText(usd) {
-    const lbp = Math.round(xLBP(usd) / 500) * 500;
+function pushPriceText(usd, id) {
+    const p = id && typeof tFindProduct === 'function' ? tFindProduct(id) : null;
+    const lbp = xLBP(xUnitUSD({ price: usd, priceLBP: p && p.priceLBP }));
     return `${lbp.toLocaleString()} ل.ل`;
 }
 
@@ -707,10 +708,10 @@ function buildPushMessage(items) {
     if (all.length === 1) {
         const i = all[0];
         const m = i.type === 'new'
-            ? { title: '🆕 صنف جديد بـ Stop & Shop', body: `${i.name} — ${pushPriceText(i.price)}` }
+            ? { title: '🆕 صنف جديد بـ Stop & Shop', body: `${i.name} — ${pushPriceText(i.price, i.id)}` }
             : i.type === 'down'
-                ? { title: '🔻 نزل السعر!', body: `${i.name}: كان ${pushPriceText(i.oldPrice)} وصار ${pushPriceText(i.price)}` }
-                : { title: '🏷️ سعر جديد', body: `${i.name}: صار ${pushPriceText(i.price)}` };
+                ? { title: '🔻 نزل السعر!', body: `${i.name}: كان ${pushPriceText(i.oldPrice)} وصار ${pushPriceText(i.price, i.id)}` }
+                : { title: '🏷️ سعر جديد', body: `${i.name}: صار ${pushPriceText(i.price, i.id)}` };
         if (i.image) m.image = i.image;
         return Object.assign(m, { tag: 'p-' + i.id });
     }

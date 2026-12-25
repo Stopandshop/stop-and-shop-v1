@@ -917,6 +917,7 @@ function applyEmployeeSwitch(name) {
         lastAddedIndex = -1;
         lastPaymentMeta = null;
         window.pendingPointsRedeem = null;
+        if (typeof clearAddOn === 'function') clearAddOn();
         // بيلغي أي حفظ متأخّر للسلة القديمة وبيحفظ سلة الموظف الجديد باسمو
         saveLocalEmployeeCart(name);
         renderCart(false);
@@ -1267,7 +1268,7 @@ function recordLocalSale(p) {
         pointsEarned: Number(p.pointsEarned) || 0, customerPhone: p.customerPhone || '',
         wholesaleName: (p.wholesaleCustomer && p.wholesaleCustomer.name) || p.wholesaleName || '',
         paymentMeta: p.paymentMeta ? { method: p.paymentMeta.method || '' } : null,
-        debt: p.debt || null, isRefund: !!p.isRefund, refundOf: p.refundOf || '',
+        debt: p.debt || null, isRefund: !!p.isRefund, refundOf: p.refundOf || '', addOnTo: p.addOnTo || '',
         date: p.date || new Date().toISOString(),
         items: (p.items || []).map(i => ({
             name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0,
@@ -1350,7 +1351,7 @@ const InvoiceStore = (() => {
             totalUSD: Number(d.totalUSD) || 0, totalLBP: Number(d.totalLBP) || 0, discountUSD: Number(d.discountUSD) || 0,
             customerPhone: d.customerPhone || '', wholesaleName: (d.wholesaleCustomer && d.wholesaleCustomer.name) || '',
             paymentMeta: d.paymentMeta ? { method: d.paymentMeta.method || '' } : null,
-            isRefund: !!d.isRefund, refundOf: d.refundOf || '', date: dt.toISOString(), cloud: true,
+            isRefund: !!d.isRefund, refundOf: d.refundOf || '', addOnTo: d.addOnTo || '', date: dt.toISOString(), cloud: true,
             items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '' }))
         };
     }

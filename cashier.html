@@ -744,6 +744,10 @@
         <i class="fas fa-undo-alt"></i> إرجاع فاتورة
     </button>
 
+    <button class="btn-action" style="background: #0891b2; color: white;" onclick="openReviewInvoicesModal()">
+        <i class="fas fa-plus-circle"></i> زيد على فاتورة سابقة
+    </button>
+
     <button class="btn-action btn-reports" onclick="openReportsCenterModal()">
         <i class="fas fa-chart-bar"></i> التقارير الشاملة
     </button>
@@ -850,6 +854,7 @@
                 <span class="summary-badge highlight" id="cart-pieces-count">0 قطع</span>
             </div>
         </div>
+        <div id="addon-banner" style="display:none;align-items:center;justify-content:space-between;gap:10px;background:#ecfeff;border:2px solid #0891b2;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:.9rem;"></div>
         <div id="cart-container" style="flex: 1; overflow-y: auto; padding-right: 5px;">
             <div style="text-align: center; color: #a4b0be; margin-top: 45px;">
                 <i class="fas fa-cart-arrow-down fa-3x" style="opacity: 0.4; margin-bottom: 12px;"></i>
@@ -1779,12 +1784,14 @@
             fixedDiscountCurrency,
             wholesaleCustomer: wholesaleCustomer ? { ...wholesaleCustomer } : null,
             items: cart.map(i => ({ ...i })),
+            addOn: addOnSale,
             totalUSD,
             totalLBP
         });
         persistHeldInvoices();
 
         cart = [];
+        clearAddOn();
         lastPaymentMeta = null;
         const phoneInputEl = document.getElementById('customer-phone');
         if (phoneInputEl) phoneInputEl.value = '';
@@ -1805,6 +1812,7 @@
 
         cart = (record.items || []).map(i => ({ ...i }));
         wholesaleCustomer = record.wholesaleCustomer ? { ...record.wholesaleCustomer } : null;
+        setAddOn(record.addOn);
         updateWholesaleUI();
 
         if (document.getElementById('customer-phone')) document.getElementById('customer-phone').value = record.phone || '';
@@ -1993,7 +2001,8 @@
         tbody.innerHTML = list.map((s, i) => {
             window.archivedInvoicesCache[i] = s;
             const dt = new Date(s.date).toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
-            const tags = (s.isRefund ? ' <span style="color:#be123c;font-size:.76rem;">↩️ مرتجع</span>' : '') + (s.pending ? ' <span style="color:#d97706;font-size:.76rem;">⏳ لسا ما انرفعت</span>' : '');
+            const tags = (s.isRefund ? ' <span style="color:#be123c;font-size:.76rem;">↩️ مرتجع</span>' : '') + (s.pending ? ' <span style="color:#d97706;font-size:.76rem;">⏳ لسا ما انرفعت</span>' : '')
+                + (s.addOnTo ? ` <span style="color:#0891b2;font-size:.76rem;">➕ زيادة على #${escapeQuickHtml(s.addOnTo)}</span>` : '');
             const btn = 'color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;font-size:.82rem;';
             return `
                 <tr style="border-bottom:1px solid #e2e8f0;">
@@ -2002,7 +2011,7 @@
                     <td style="padding:10px 12px;font-weight:bold;color:${s.isRefund ? '#be123c' : '#0f766e'};">$${s.totalUSD.toFixed(2)}<div style="font-size:.76rem;color:#64748b;font-weight:normal;">${s.totalLBP.toLocaleString()} ل.ل</div></td>
                     <td style="padding:10px 12px;text-align:left;white-space:nowrap;">
                         <button type="button" onclick="toggleReviewItems(${i})" style="background:#0f766e;${btn}">👁️ الأصناف</button>
-                        ${s.isRefund ? '' : `<button type="button" onclick="reprintArchivedInvoice(${i})" style="background:#2c3e50;${btn}"><i class="fas fa-print"></i> إعادة طباعة</button>`}
+                        ${s.isRefund ? '' : `<button type="button" onclick="startAddOn(${i})" style="background:#0891b2;${btn}">➕ زيد عليها</button> <button type="button" onclick="reprintArchivedInvoice(${i})" style="background:#2c3e50;${btn}"><i class="fas fa-print"></i> إعادة طباعة</button>`}
                     </td>
                 </tr>
                 <tr id="review-items-${i}" style="display:none;background:#f8fafc;"><td colspan="4" style="padding:8px 16px;font-size:.88rem;"></td></tr>`;
@@ -2018,6 +2027,58 @@
             `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dotted #cbd5e1;"><span>${escapeQuickHtml(it.name || 'صنف')} × ${it.qty}</span><b>$${(it.price * it.qty).toFixed(2)}</b></div>`).join('')
             + (s.discountUSD > 0 ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#be123c;"><span>🏷️ الخصم</span><b>-$${s.discountUSD.toFixed(2)}</b></div>` : '')
             + (s.customerPhone ? `<div style="padding:3px 0;color:#64748b;">📱 ${escapeQuickHtml(s.customerPhone)}</div>` : '');
+    }
+
+    // ---------- ➕ زيادة على فاتورة سابقة ----------
+    // الفاتورة الأصلية ما بتتغيّر: الزيادة فاتورة جديدة مربوطة فيها، فالمخزون والصندوق والتقارير بيضلو صح
+    const ADDON_KEY = 'stopshop_addon_v1';
+    let addOnSale = null;
+    try { addOnSale = JSON.parse(sessionStorage.getItem(ADDON_KEY) || 'null'); } catch (e) {}
+
+    function setAddOn(a) {
+        addOnSale = a || null;
+        try { addOnSale ? sessionStorage.setItem(ADDON_KEY, JSON.stringify(addOnSale)) : sessionStorage.removeItem(ADDON_KEY); } catch (e) {}
+        renderAddOnBanner();
+    }
+    function clearAddOn() { if (addOnSale) setAddOn(null); }
+
+    function renderAddOnBanner() {
+        const box = document.getElementById('addon-banner');
+        if (!box) return;
+        box.style.display = addOnSale ? 'flex' : 'none';
+        box.innerHTML = addOnSale ? `<span>➕ <b>زيادة على الفاتورة #${escapeQuickHtml(addOnSale.root)}</b> — كانت $${addOnSale.prevUSD.toFixed(2)} (${addOnSale.prevLBP.toLocaleString()} ل.ل)<br><small style="color:#475569;">امسح الأغراض الجديدة بس. الزبون بيدفع الزيادة بس.</small></span>
+            <button type="button" onclick="clearAddOn();focusBarcodeInput();" style="background:#fff;color:#0e7490;border:2px solid #0891b2;border-radius:8px;padding:5px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;white-space:nowrap;">✕ إلغاء الربط</button>` : '';
+    }
+
+    async function startAddOn(i) {
+        const s = window.archivedInvoicesCache?.[i];
+        if (!s || s.isRefund) return;
+        if (cart.length && !confirm('في أصناف بالسلة هلق. بدك تعتبرها زيادة على الفاتورة #' + s.invoiceNumber + '؟')) return;
+        const root = s.addOnTo || s.invoiceNumber;
+        // الأصلية + أي زيادات قبل + المرتجع منها
+        const from = new Date(new Date(s.date).getTime() - (s.addOnTo ? 30 * 86400000 : 1000));
+        const all = await InvoiceStore.list(from, null, 50000);
+        const sales = all.filter(v => !v.isRefund && (v.invoiceNumber === root || v.addOnTo === root));
+        if (!sales.some(v => v.invoiceNumber === s.invoiceNumber)) sales.push(s);
+        const nums = new Set(sales.map(v => v.invoiceNumber));
+        const refunds = all.filter(v => v.isRefund && nums.has(v.refundOf));
+        const sum = (l, k) => l.reduce((t, v) => t + (Number(v[k]) || 0), 0);
+        setAddOn({
+            root,
+            prevUSD: sum(sales, 'totalUSD') + sum(refunds, 'totalUSD'),
+            prevLBP: sum(sales, 'totalLBP') + sum(refunds, 'totalLBP'),
+            refundUSD: -sum(refunds, 'totalUSD'),
+            items: sales.sort((a, b) => (a.date < b.date ? -1 : 1)).flatMap(v => (v.items || []).map(it => ({ name: it.name, qty: it.qty, price: it.price })))
+        });
+        const phoneEl = document.getElementById('customer-phone');
+        if (phoneEl && !phoneEl.value.trim() && s.customerPhone) {
+            phoneEl.value = s.customerPhone;
+            try { refreshCustomerLoyaltyPreview(); } catch (e) {}
+        }
+        closeReviewInvoicesModal();
+        if (s.wholesaleName && !wholesaleCustomer) showToast(`📦 الفاتورة الأصلية جملة (${s.wholesaleName}). فعّل زبون الجملة إذا بدك أسعار الجملة`, 'warning');
+        else if (refunds.length) showToast('↩️ انتبه: في مرتجع على هالفاتورة من قبل', 'warning');
+        else showToast('➕ امسح الأغراض الجديدة', 'info');
     }
 
     async function openReviewInvoicesModal() {
@@ -2078,7 +2139,7 @@
             if (d.totalUSD > 0 && d.totalLBP > 0) rate = d.totalLBP / d.totalUSD;
             lastPaymentMeta = d.paymentMeta && /Wish/.test(d.paymentMeta.method || '') ? { method: d.paymentMeta.method } : null;
             wholesaleCustomer = d.wholesaleName ? { name: d.wholesaleName } : null;
-            window.__reprintInfo = { date: d.date, employee: d.employee };
+            window.__reprintInfo = { date: d.date, employee: d.employee, addOnTo: d.addOnTo || '' };
             renderCart(false);
             printInvoiceFallback(d.invoiceNumber, null);
         } finally {
@@ -4228,6 +4289,7 @@
     function clearCartAndReset() {
         if (confirm('مسح السلة؟')) {
             cart = [];
+            clearAddOn();
             lastPaymentMeta = null;
             lastAddedIndex = -1;
             renderCart();
@@ -4689,6 +4751,7 @@
                 currentEmployee = staffData.name;
                 localStorage.setItem('emp_name', currentEmployee);
                 cart = [];
+                clearAddOn();
                 updateUI();
                 renderCart(false);
                 startEmployeeCartSyncListener();
@@ -5192,6 +5255,7 @@
         document.getElementById('discount-val').value = 0;
         document.getElementById('fixed-discount-val').value = 0;
         cart = [];
+        clearAddOn();
         lastAddedIndex = -1;
         lastPaymentMeta = null;
         window.pendingPointsRedeem = null;
@@ -5351,6 +5415,7 @@
             customerPhone: customerPhoneVal || '', // لخصم النقاط إذا انرجعت الفاتورة
             paymentMeta: paymentMetaObj,
             debt: debtInfo,
+            addOnTo: addOnSale ? addOnSale.root : '',
             date: new Date().toISOString()
         };
 
@@ -5759,6 +5824,7 @@
             }
             if(cart.length > 0 && confirm('مسح السلة؟')){ 
                 cart = []; 
+                clearAddOn();
                 lastAddedIndex = -1;
                 lastPaymentMeta = null;
                 renderCart(); 
@@ -5877,6 +5943,19 @@
                 </div>`;
         }
 
+        // ➕ زيادة على فاتورة سابقة: الأصناف القديمة للعلم، والمطلوب هو الزيادة بس
+        const addOn = reprint ? null : addOnSale;
+        const addOnRoot = reprint ? reprint.addOnTo : (addOn && addOn.root);
+        const addOnHeadHtml = addOnRoot ? `<div class="info-row" style="font-weight:bold;"><span>➕ زيادة على الفاتورة:</span> <span>#${escapeQuickHtml(addOnRoot)}</span></div>` : '';
+        const addOnOldHtml = addOn ? `<div style="font-size:12px;font-weight:bold;margin-bottom:3px;">من الفاتورة السابقة:</div>
+            ${addOn.items.map(it => `<div class="info-row"><span>${escapeQuickHtml(it.name)} x ${it.qty}</span><span>$${(it.price * it.qty).toFixed(2)}</span></div>`).join('')}
+            ${addOn.refundUSD > 0.004 ? `<div class="info-row"><span>↩️ مرتجع:</span><span>-$${addOn.refundUSD.toFixed(2)}</span></div>` : ''}
+            <div class="info-row" style="font-weight:bold;"><span>مجموع السابق:</span><span>$${addOn.prevUSD.toFixed(2)} (${addOn.prevLBP.toLocaleString()} ل.ل)</span></div>
+            <div class="line"></div>
+            <div style="font-size:12px;font-weight:bold;margin-bottom:3px;">الزيادة:</div>` : '';
+        const nowTotals = addOn ? getCurrentInvoiceTotals() : null;
+        const addOnTotalHtml = addOn ? `<div class="info-row" style="font-weight:bold;margin-top:5px;"><span>المجموع الكلي مع السابق:</span><span>$${(addOn.prevUSD + nowTotals.totalUSD).toFixed(2)} (${(addOn.prevLBP + nowTotals.totalLBP).toLocaleString()} ل.ل)</span></div>` : '';
+
         let paymentDetailsHtml = '';
         if (lastPaymentMeta) {
             if (lastPaymentMeta.method && lastPaymentMeta.method.includes('Wish')) {
@@ -5967,11 +6046,13 @@
                         <div style="direction: ltr; font-weight: bold; font-size: 12px;">📲 Wish / Whatsapp: +961 ${wishNumber}</div>
                     </div>
                     <div class="info-row"><span>🧾 رقم الفاتورة:</span> <span><b>#${serialText}</b></span></div>
+                    ${addOnHeadHtml}
                     ${wholesaleRowHtml}
                     <div class="info-row"><span>📅 التاريخ:</span> <span>${date}</span></div>
                     <div class="info-row"><span>👤 الموظف:</span> <span>${employee}</span></div>
                     <div class="info-row"><span>📦 الأصناف / القطع:</span> <span>${cart.length} أصناف (${totalPieces} قطع)</span></div>
                     <div class="line"></div>
+                    ${addOnOldHtml}
                     ${itemsHtml}
                     <div class="line"></div>
                     ${typeof receiptExtraRows === 'function' ? receiptExtraRows() : ''}
@@ -5979,10 +6060,11 @@
                     ${paymentDetailsHtml}
                     ${loyaltyReceiptHtml}
                     <div class="total-section">
-                        <div style="font-size: 12px;">المبلغ المطلوب بالليرة اللبنانية</div>
+                        <div style="font-size: 12px;">${addOn ? 'المطلوب هلق (الزيادة بس)' : 'المبلغ المطلوب بالليرة اللبنانية'}</div>
                         <div class="big-price">${totalLBP}</div>
                         <div style="border-top: 1px solid #000; padding-top: 4px; font-size: 12px;">صافي بالدولار: <b>${finalUSD}</b></div>
                     </div>
+                    ${addOnTotalHtml}
                     <div style="text-align: center; margin-top: 10px;">
                         <div id="qrcode" style="display: flex; justify-content: center; margin: 6px 0;"></div>
                         <p style="margin: 4px 0; font-weight: bold; font-size: 12px;">شكراً لزيارتكم ❤️</p>
@@ -6095,6 +6177,7 @@
         }
         if (!localStorage.getItem('emp_name')) loginSystem();
         if (typeof startPosExtras === 'function') { try { startPosExtras(); } catch (e) { console.warn('pos-extras', e); } }
+        renderAddOnBanner();
         setTimeout(focusBarcodeInput, 200);
     }
 

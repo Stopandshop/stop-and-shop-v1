@@ -881,15 +881,70 @@ function scheduleEachCommit(id) {
 }
 
 // ================== الاعتماد بالسحابة ==================
+// العد ممكن ينرفع بعد ساعات (حصة Firebase خلصت، أو بلا نت). بهالوقت الكاشير عم يبيع،
+// فمنخصم من العد الفواتير اللي انباعت بعد لحظة العد، ومنزيد المرتجعات.
+const LATE_MS = 90 * 1000;              // عد أقدم من هيك = لازم نحسب شو انباع بعدو
+const QUOTA_WAIT_MS = 5 * 60 * 1000;    // بعد رفض الحصة منستنّى قبل ما نجرّب مرة تانية
+let quotaUntil = 0;
+const committing = new Set();
+const isQuotaError = e => /429|quota|exhausted/i.test((e && (e.code + ' ' + e.message)) || '');
+const QUEUED_TEXT = 'حصة Firebase خلصت — محفوظ عالجهاز وبينرفع لحالو';
+function hitQuota() {
+    if (Date.now() >= quotaUntil) toast('⛔ حصة Firebase خلصت هلق. كمّل عدّ عادي: كلو محفوظ عالجهاز وبينرفع لحالو، ناقص اللي بينباع', 'warning', 7000);
+    quotaUntil = Date.now() + QUOTA_WAIT_MS;
+}
+
+// كل الفواتير والمرتجعات اللي وصلت عالسحابة من وقت معيّن (قراءة وحدة لكل الأصناف سوا)
+async function salesSince(iso) {
+    const from = new Date(new Date(iso).getTime() - 10 * 60 * 1000); // هامش لفرق الساعة بين الأجهزة
+    const snap = await db.collection('sales').where('time', '>', from).get({ source: 'server' });
+    return snap.docs.map(d => {
+        const x = d.data() || {};
+        const time = x.time && x.time.toMillis ? x.time.toMillis() : 0;
+        return { at: Date.parse(x.date) || time, sign: x.isRefund ? -1 : 1, items: Array.isArray(x.items) ? x.items : [] };
+    });
+}
+function soldAfterCount(sales, item) {
+    const from = Date.parse(item.countedAt) || 0;
+    let sold = 0;
+    sales.forEach(x => {
+        if (x.at <= from) return;
+        x.items.forEach(it => {
+            if (it.isManual) return;
+            const pid = String(it.productId || it.id || '').trim();
+            const same = pid ? pid === String(item.productId) : !!it.barcode && compact(it.barcode) === compact(item.barcode);
+            if (same) sold += x.sign * (Number(it.qty) || 1);
+        });
+    });
+    return Math.round(sold * 1000) / 1000;
+}
+
 async function commitItem(id, opts = {}) {
+    if (committing.has(id)) return false;
+    committing.add(id);
+    try { return await commitItemNow(id, opts); }
+    finally { committing.delete(id); }
+}
+
+async function commitItemNow(id, opts) {
     const item = session.items[id];
     if (!item || item.committed) return true;
     const markWhy = (why) => { item.error = why; saveSession(id); refreshAll(); };
+    delete item.held;
+    if (!opts.auto && !opts.manual && Date.now() < quotaUntil) { item.queued = true; markWhy(QUEUED_TEXT); return false; }
+    const late = Date.now() - (Date.parse(item.countedAt) || 0) > LATE_MS;
     if (!navigator.onLine) { markWhy('ما في إنترنت — محفوظ عالجهاز'); toast('لا يوجد إنترنت، الجرد محفوظ على الجهاز وسيُعتمد لاحقاً', 'warning'); return false; }
 
     // 🛡️ فحص المبيعات غير المرفوعة لنفس المنتج
     let compensation = 0;
     const pendingQty = getPendingQty(item);
+    if (pendingQty > 0 && late) {
+        // جزء من هالفواتير قبل العد وجزء بعدو: منستنّى لتنرفع، وبعدها منحسب كل فاتورة حسب وقتها
+        item.waitingSync = true;
+        delete item.queued;
+        markWhy('بانتظار رفع فواتير الكاشير');
+        return false;
+    }
     if (pendingQty > 0) {
         const choice = await askPendingDecision(item, pendingQty);
         if (choice === 'compensate') {
@@ -901,31 +956,49 @@ async function commitItem(id, opts = {}) {
                 saveSession(id); refreshAll();
                 toast(`⏳ ${item.name}: محفوظ، وبينعتمد لحاله لما تنرفع فواتير الكاشير`, 'info', 3500);
             } else {
+                item.held = true;
                 markWhy('انلغى (في فواتير كاشير مش مرفوعة لهالصنف)');
             }
             return false;
         }
     }
     const staleDevices = getDeviceStates().filter(d => d.stale);
+    if (staleDevices.length && opts.auto) {
+        markWhy(`بانتظار ${staleDevices[0].label} ليفتح (ممكن عندو فواتير مش مرفوعة)`);
+        return false;
+    }
     if (staleDevices.length && !staleWarnedOnce) {
         staleWarnedOnce = true;
         if (!confirm(`في جهاز كاشير (${staleDevices.map(d => d.label).join('، ')}) مش متصل من فترة، وممكن يكون عم يبيع بلا نت.\nإذا باع من المنتجات اللي عم تجردها، رح تنخصم مرة تانية لما يرجع النت.\n\nبدك تكمّل الجرد؟`)) {
             staleWarnedOnce = false;
+            item.held = true;
             markWhy('انلغى (جهاز كاشير مش متصل)');
             return false;
         }
     }
-    const finalStock = item.counted + compensation;
+    let soldAfter = 0;
+    if (late) {
+        try { soldAfter = soldAfterCount(opts.sales || await salesSince(item.countedAt), item); }
+        catch (e) {
+            if (isQuotaError(e)) { hitQuota(); item.queued = true; markWhy(QUEUED_TEXT); }
+            else markWhy('ما قدرنا نحسب شو انباع بعد العد: ' + (e.message || e));
+            return false;
+        }
+    }
+    const target = Math.max(0, item.counted - soldAfter);
+    const finalStock = target + compensation;
 
     // ✓ مطابق للنظام: لا داعي لأي كتابة على Firebase (توفير كبير بالخطة المجانية)
     const localNow = products.find(p => p.id === id);
-    if (!compensation && localNow && (Number(localNow.stock) || 0) === item.counted && ProductSync.status === 'live') {
+    if (!compensation && localNow && (Number(localNow.stock) || 0) === target && ProductSync.status === 'live') {
         item.systemStock = item.counted;
+        item.soldAfter = soldAfter;
         item.matched = true;
         item.committed = true;
         item.committedAt = new Date().toISOString();
         delete item.error;
         delete item.waitingSync;
+        delete item.queued;
         saveSession(id);
         refreshAll();
         flushCountLogs(false);
@@ -952,8 +1025,10 @@ async function commitItem(id, opts = {}) {
         countWrites(1);
         // نعتمد قيمة النظام لحظة الاعتماد (قد تتغير بسبب بيع أثناء الجرد)
         // نعرض الفرق مقارنة بالمخزون الحقيقي (بعد طرح المبيعات المعلّقة التي سبقت العدّ)
-        item.systemStock = before - compensation;
+        item.systemStock = before - compensation + soldAfter; // رقم النظام لحظة العد
         item.compensation = compensation;
+        item.soldAfter = soldAfter;
+        delete item.queued;
         const localProd = products.find(p => p.id === id);
         if (localProd) {
             localProd.stock = finalStock;
@@ -972,7 +1047,8 @@ async function commitItem(id, opts = {}) {
         return true;
     } catch (err) {
         console.error('commit failed', err);
-        item.error = /429|quota|exhausted/i.test(err.message || '') ? 'تجاوز حصة Firebase' : (err.message || 'خطأ');
+        if (isQuotaError(err)) { hitQuota(); item.queued = true; markWhy(QUEUED_TEXT); return false; }
+        item.error = err.message || 'خطأ';
         saveSession(id);
         refreshAll();
         toast(`تعذر اعتماد ${item.name}: ${item.error}`, 'error');
@@ -985,19 +1061,62 @@ async function retryCommit(id) {
     if (!item) return;
     delete item.waitingSync;
     staleWarnedOnce = false;
-    const ok = await commitItem(id);
-    if (ok) toast(`✓ ${item.name}: ${item.counted} — انعتمد والكاشير رح يشوفو`, 'success');
+    const ok = await commitItem(id, { manual: true });
+    if (ok) toast(`✓ ${item.name}: ${item.counted}${item.soldAfter > 0 ? ` ناقص ${item.soldAfter} انباعوا بعد العد` : ''} — انعتمد والكاشير رح يشوفو`, 'success');
+}
+
+// بيرفع لائحة أصناف: فواتير الكاشير بتنقرا مرة وحدة للكل، وبيوقف أول ما ترفض الحصة
+let draining = false;
+async function commitList(list, opts) {
+    if (draining || !list.length || !navigator.onLine) return 0;
+    draining = true;
+    let ok = 0;
+    try {
+        await refreshPosStatuses();
+        const late = list.filter(i => Date.now() - (Date.parse(i.countedAt) || 0) > LATE_MS);
+        const oldest = late.map(i => i.countedAt).sort()[0];
+        const readAt = Date.now();
+        let sales = oldest ? await salesSince(oldest) : null;
+        let last = readAt;
+        for (const i of list) {
+            if (session.items[i.productId] !== i || i.committed) continue;
+            // لائحة طويلة: منجدّد الفواتير كل دقيقتين حتى ما تفوتنا بيعة جديدة
+            if (sales && Date.now() - last > 2 * 60 * 1000) { sales = await salesSince(oldest); last = Date.now(); }
+            const asked = quotaUntil;
+            if (await commitItem(i.productId, { ...opts, sales })) ok++;
+            else if (quotaUntil !== asked) break;
+        }
+    } catch (e) {
+        if (isQuotaError(e)) hitQuota(); else console.warn('commitList', e);
+    } finally { draining = false; }
+    return ok;
 }
 
 async function commitAllPending() {
     const pending = Object.values(session.items).filter(i => !i.committed);
     if (!pending.length) { toast('لا يوجد شيء معلّق', 'info'); return; }
-    let ok = 0;
-    for (const i of pending) { if (await commitItem(i.productId)) ok++; }
+    staleWarnedOnce = false;
+    pending.forEach(i => { delete i.waitingSync; });
+    const ok = await commitList(pending, { manual: true });
     toast(`تم اعتماد ${ok} من ${pending.length}`, ok === pending.length ? 'success' : 'warning');
 }
 
-window.addEventListener('online', () => { updateNet(); const n = Object.values(session?.items || {}).filter(i => !i.committed).length; if (n && document.getElementById('auto-commit').checked) commitAllPending(); });
+// 🔁 كل دقيقة: المعلّقين بينرفعوا لحالهم أول ما ترجع الحصة أو النت
+async function autoDrain() {
+    if (!session || draining || !navigator.onLine || Date.now() < quotaUntil) return;
+    if (!document.getElementById('auto-commit').checked) return;
+    const list = Object.values(session.items).filter(i => !i.committed && !i.held && !i.waitingSync && Date.now() - (Date.parse(i.countedAt) || 0) > LATE_MS);
+    if (!list.length) return;
+    const ok = await commitList(list, { auto: true });
+    if (ok) toast(`☁️ انرفع ${ok} صنف من الجرد لحالهم، ناقص اللي انباع`, 'success', 5000);
+}
+async function refreshPosStatuses() {
+    const snap = await db.collection('pos_status').where('lastSeenMs', '>', Date.now() - 12 * 60 * 60 * 1000).get({ source: 'server' });
+    posStatuses = snap.docs.map(d => ({ deviceId: d.id, ...d.data() }));
+    renderPosBanner();
+}
+
+window.addEventListener('online', () => { updateNet(); setTimeout(autoDrain, 3000); });
 window.addEventListener('offline', updateNet);
 function updateNet() {
     const on = navigator.onLine;
@@ -1097,14 +1216,15 @@ function onPendingChanged() {
     renderCardPending();
     // المنتجات اللي كانت بانتظار المزامنة: إذا انرفعت فواتيرها، نعتمدها تلقائياً
     if (!session) return;
-    Object.values(session.items).forEach(i => {
-        if (i.waitingSync && !i.committed && getPendingQty(i) === 0 && navigator.onLine) {
-            i.waitingSync = false;
-            commitItem(i.productId, { silent: true }).then(ok => ok && toast(`✓ انرفعت فواتير الكاشير وانعتمد جرد ${i.name}`, 'success'));
-        }
+    if (draining || !navigator.onLine || Date.now() < quotaUntil) return;
+    const ready = Object.values(session.items).filter(i => i.waitingSync && !i.committed && getPendingQty(i) === 0);
+    if (!ready.length) return;
+    commitList(ready, { auto: true }).then(ok => {
+        if (ok) toast(ok === 1 && ready.length === 1 ? `✓ انرفعت فواتير الكاشير وانعتمد جرد ${ready[0].name}` : `✓ انرفعت فواتير الكاشير وانعتمد جرد ${ok} صنف`, 'success');
     });
 }
 
+let posWatchTimers = false;
 function startPosStatusWatch() {
     renderPosBanner();
     db.collection('pos_status')
@@ -1112,7 +1232,11 @@ function startPosStatusWatch() {
         .onSnapshot(snap => {
             posStatuses = snap.docs.map(d => ({ deviceId: d.id, ...d.data() }));
             onPendingChanged();
-        }, err => console.warn('pos_status', err));
+        }, err => { console.warn('pos_status', err); setTimeout(startPosStatusWatch, QUOTA_WAIT_MS); }); // المستمع بيموت بعد الخطأ: منرجّعو
+    if (posWatchTimers) return;
+    posWatchTimers = true;
+    setInterval(autoDrain, 60 * 1000);
+    setTimeout(autoDrain, 15 * 1000);
     // طابور الكاشير على نفس الجهاز يتغير من تبويب آخر
     window.addEventListener('storage', e => { if (e.key === OFFLINE_QUEUE_KEY) onPendingChanged(); });
     setInterval(onPendingChanged, 30000); // لتحديث "مش متصل من X دقيقة"
@@ -1341,11 +1465,11 @@ function refreshAll() {
 
 function statusCell(i) {
     if (i.committed && i.matched) return `<span class="status-ok" title="مطابق للنظام — ما احتاج كتابة على السحابة">مطابق ✓</span>`;
-    if (i.committed) return `<span class="status-ok">${i.isNew ? 'جديد ✓' : 'معتمد ✓'}${i.compensation ? ` <small title="تعويض مبيعات غير مرفوعة">(+${i.compensation})</small>` : ''}</span>`;
+    if (i.committed) return `<span class="status-ok">${i.isNew ? 'جديد ✓' : 'معتمد ✓'}${i.compensation ? ` <small title="تعويض مبيعات غير مرفوعة">(+${i.compensation})</small>` : ''}${i.soldAfter ? ` <small title="انباعوا بعد العد وقبل الرفع">(${i.soldAfter > 0 ? '−' : '+'}${Math.abs(i.soldAfter)} بعد العد)</small>` : ''}</span>`;
     if (i.waitingSync) return `<span class="status-pending">⏳ بانتظار الكاشير</span>`;
     // معلّق = الكمية بعدها مش بالسحابة، والكاشير لسا شايف الرقم القديم: منبيّن السبب وزر إعادة المحاولة
     const reason = i.error ? `<br><small style="font-weight:600;">${esc(i.error)}</small>` : '';
-    return `<span class="status-pending">${i.error ? '⚠️ ما انعتمد' : 'معلّق'}${reason}</span>
+    return `<span class="status-pending">${i.queued ? '💾 محفوظ' : i.error ? '⚠️ ما انعتمد' : 'معلّق'}${reason}</span>
         <button type="button" onclick="retryCommit(${esc(JSON.stringify(i.productId))})" style="margin-top:3px;border:none;background:#f97316;color:#fff;border-radius:8px;padding:3px 9px;cursor:pointer;font-family:inherit;font-weight:800;font-size:.75rem;">اعتمد هلق</button>`;
 }
 function diffCell(d) {

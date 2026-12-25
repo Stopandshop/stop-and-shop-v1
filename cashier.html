@@ -6187,42 +6187,48 @@
 
     let barcodeTimeout;
     const barcodeElem = document.getElementById('barcode-input');
-    const MANUAL_TYPING_DELAY_MS = 800;
+
+    // ⌨️ الكتابة باليد بتستنّى Enter مهما كانت بطيئة. السكانر بينعرف من سرعتو (الأحرف ورا بعض بأقل من 60 جزء بالألف)
+    // وبس السكانر اللي ما بيبعت Enter بينضاف لحالو
+    const SCAN_GAP_MS = 60, SCAN_MIN_CHARS = 6;
+    let burstCount = 0, burstLast = 0;
+    const scannedTail = () => burstCount >= SCAN_MIN_CHARS ? barcodeElem.value.slice(-burstCount) : '';
 
     if (barcodeElem) {
         barcodeElem.addEventListener('input', (e) => {
-            const val = normalizeBarcodeValue(e.target.value);
             clearTimeout(barcodeTimeout);
-            if (!val) return;
+            const oneKey = e.inputType === 'insertText' && (e.data || '').length === 1;
+            burstCount = !oneKey ? 0 : (e.timeStamp - burstLast <= SCAN_GAP_MS ? burstCount + 1 : 1);
+            burstLast = e.timeStamp;
+            if (burstCount < SCAN_MIN_CHARS) return;
 
             barcodeTimeout = setTimeout(() => {
-                const currentVal = normalizeBarcodeValue(barcodeElem.value);
-                if (!currentVal) return;
-
-                const exactMatch = Array.isArray(products)
-                    ? products.find(p => isExactBarcodeMatch(currentVal, p))
-                    : null;
-
-                if (exactMatch) {
-                    addProduct(exactMatch.barcode || exactMatch.name);
-                    barcodeElem.value = '';
-                    focusBarcodeInput();
-                }
-            }, MANUAL_TYPING_DELAY_MS);
+                const whole = normalizeBarcodeValue(barcodeElem.value);
+                if (!whole || /[*xX×]/.test(whole)) return; // "12*باركود" بيستنّى Enter
+                const code = [whole, normalizeBarcodeValue(scannedTail())].find(c => { const p = c && findMatchingProduct(c); return p && isExactBarcodeMatch(c, p); });
+                if (!code) return;
+                addProduct(code);
+                barcodeElem.value = '';
+                burstCount = 0;
+                focusBarcodeInput();
+            }, 180);
         });
 
         barcodeElem.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 clearTimeout(barcodeTimeout);
-                const val = normalizeBarcodeValue(barcodeElem.value);
+                let val = normalizeBarcodeValue(barcodeElem.value);
+                // رقم مكتوب ومنسي بالخانة وبعدو مسحة سكانر: منعتمد المسحة بس
+                const tail = normalizeBarcodeValue(scannedTail());
+                burstCount = 0;
+                if (tail && tail !== val && /^\d+$/.test(val) && !findMatchingProduct(val) && findMatchingProduct(tail)) val = tail;
                 if (!val) {
                     focusBarcodeInput();
                     return;
                 }
 
                 e.stopPropagation();
-                clearTimeout(staleBarcodeTimeout);
                 try {
                     // ✖️ كمية سريعة: "12*باركود" أو "12x باركود"
                     const multi = val.match(/^(\d+(?:\.\d+)?)\s*[*xX×]\s*(.+)$/);
@@ -6255,19 +6261,6 @@
             }
         });
 
-        // مسح أي رقم عالق في الحقل (مثل "111") لم يطابق أي منتج بعد ثانيتين ونصف من التوقف
-        let staleBarcodeTimeout;
-        barcodeElem.addEventListener('input', () => {
-            clearTimeout(staleBarcodeTimeout);
-            staleBarcodeTimeout = setTimeout(() => {
-                const leftover = normalizeBarcodeValue(barcodeElem.value);
-                if (!leftover || !/^\d+$/.test(leftover.replace(/\s+/g, ''))) return;
-                if (findMatchingProduct(leftover)) return;
-                notifyUnknownBarcode(leftover);
-                barcodeElem.value = '';
-                focusBarcodeInput();
-            }, 2500);
-        });
     }
 // 🔑 رمز التقارير محفوظ مشفّر بـ Firebase (secure/pins) — مش مكتوب بالكود
 async function verifyReportsArchivePin() {
@@ -6364,30 +6357,6 @@ async function verifyReportsArchivePin() {
         if (!includeEmpty && (Number(candidate.stock) || 0) <= 0) return null;
         return candidate;
     };
-
-    // 2. تقليل مهلة التعرف التلقائي لقارئ الباركود من 800ms إلى 180ms
-    const fastBarcodeInput = document.getElementById('barcode-input');
-    if (fastBarcodeInput) {
-        let ultraFastTimer = null;
-        fastBarcodeInput.addEventListener('input', () => {
-            clearTimeout(ultraFastTimer);
-            const val = normalizeBarcodeValue(fastBarcodeInput.value);
-            if (val.length < 4) return;
-
-            ultraFastTimer = setTimeout(() => {
-                const current = normalizeBarcodeValue(fastBarcodeInput.value);
-                if (!current) return;
-                rebuildFastProductIndex();
-                const compact = current.replace(/\s+/g, '').toLowerCase();
-                const hit = barcodeIndexMap.get(compact) || barcodeIndexMap.get(compact.replace(/^0+/, ''));
-                if (hit && isExactBarcodeMatch(current, hit)) {
-                    addProduct(hit.barcode || hit.name);
-                    fastBarcodeInput.value = '';
-                    focusBarcodeInput();
-                }
-            }, 180);
-        });
-    }
 
     // 3. تجميع الكتابة في localStorage (Debounced Storage) لمنع تجميد الواجهة
     let saveCartTimer = null;

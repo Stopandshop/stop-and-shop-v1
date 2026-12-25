@@ -5987,6 +5987,103 @@ async function newProdImportRun() {
 window.newProdImportRun = newProdImportRun;
 
 // ============================================================
+// 🔢 تصليح الأرقام القصيرة: fix = الاسم الصح للرقم · add = رقم ناقص بينزاد
+// ============================================================
+let shortFixPlan = null, shortFixBusy = false;
+function openShortFix() {
+    if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.csv';
+    inp.onchange = async () => { if (inp.files[0]) shortFixRead(await inp.files[0].text()); };
+    inp.click();
+}
+window.openShortFix = openShortFix;
+
+function shortFixRead(text) {
+    const box = document.getElementById('short-fix-status');
+    const say = (h, c) => { box.innerHTML = h; box.style.color = c || '#334155'; };
+    if (productsSource !== 'full' || products.length < 100) return say('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة', '#e67e22');
+    const rows = imgImportParseCSV(text), head = rows[0] || [];
+    if (head[0] !== 'op' || head[1] !== 'barcode') return say('❌ هيدا مش ملف تصليح الأرقام القصيرة', '#e74c3c');
+    const byCode = new Map(), byId = new Map();
+    products.forEach(p => { byId.set(String(p.id), p); const c = imgNormCode(p.barcode) || imgNormCode(p.id); if (c) byCode.set(c, p); });
+    const plan = { fix: [], add: [], done: 0, changed: [] };
+    rows.slice(1).forEach(r => {
+        const o = {}; head.forEach((k, i) => { o[k] = String(r[i] == null ? '' : r[i]).trim(); });
+        const code = imgNormCode(o.barcode), price = newProdNum(o.price);
+        if (!code || !o.name) return;
+        if (o.op === 'fix') {
+            const p = byId.get(o.site_id);
+            if (!p || imgNormCode(p.barcode || p.id) !== code) return plan.changed.push(o);
+            if (imgNormName(p.name) === imgNormName(o.name)) return plan.done++;
+            if (imgNormName(p.name) !== imgNormName(o.old_name)) return plan.changed.push(o);
+            plan.fix.push({ ...o, p, price });
+        } else if (o.op === 'add') {
+            if (byCode.has(code)) return plan.done++;
+            if (!(price > 0) || byId.has(newProdDocId(o.barcode))) return plan.changed.push(o);
+            plan.add.push({ ...o, code: o.barcode, price, docId: newProdDocId(o.barcode) });
+        }
+    });
+    shortFixPlan = plan;
+    const n = plan.fix.length + plan.add.length;
+    say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
+        ✏️ أرقام رح يرجعلها الاسم الصح: <b style="color:#dc2626;">${plan.fix.length}</b><br>
+        ➕ أرقام ناقصة رح تنزاد: <b style="color:#16a34a;">${plan.add.length}</b><br>
+        ✓ خالصين من قبل: ${plan.done}${plan.changed.length ? `<br>🔒 تغيّرو من بعد الملف (ما رح ينلمسو): ${plan.changed.length}` : ''}
+        <details style="margin:6px 0;"><summary style="cursor:pointer;">👁️ شوف الكل</summary><div style="font-size:.85rem;">
+        ${plan.fix.map(x => `<div><b>${xEscImg(x.barcode)}</b>: ${xEscImg(x.p.name)} ← <b style="color:#dc2626;">${xEscImg(x.name)}</b>${x.price > 0 ? ` · السعر $${Number(x.p.price) || 0} ← $${x.price}` : ''}</div>`).join('')}
+        ${plan.add.map(x => `<div>➕ <b>${xEscImg(x.barcode)}</b>: ${xEscImg(x.name)} — $${x.price}</div>`).join('')}</div></details>
+        ${n ? `<button type="button" onclick="shortFixRun()" style="background:#dc2626;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:bold;cursor:pointer;font-family:inherit;">🔢 صلّح ${n}</button>` : ''}</div>`);
+}
+window.shortFixRead = shortFixRead;
+
+async function shortFixRun() {
+    const plan = shortFixPlan;
+    if (!plan || shortFixBusy) return;
+    if (!confirm(`🔢 رح يتصلّح اسم ${plan.fix.length} رقم، وينزاد ${plan.add.length} رقم ناقص.\n\nكمّل؟`)) return;
+    shortFixBusy = true;
+    const box = document.getElementById('short-fix-status');
+    try {
+        const FP = firebase.firestore.FieldPath;
+        const exist = new Set();
+        for (let i = 0; i < plan.add.length; i += 30) {
+            const snap = await db.collection('products').where(FP.documentId(), 'in', plan.add.slice(i, i + 30).map(x => x.docId)).get();
+            snap.forEach(d => exist.add(d.id));
+        }
+        const batch = db.batch(), local = [], images = new Map();
+        plan.fix.forEach(x => {
+            const upd = { name: x.name, nameAr: '' };
+            if (x.category) upd.category = x.category;
+            if (x.price > 0) { upd.price = x.price; upd.priceLBP = Math.round(newProdNum(x.pricelbp)) || 0; upd.pushNotifiedPrice = x.price; }
+            // الصورة الحقيقية كانت للاسم القديم: بتروح معو
+            if (imgHasRealImage(x.p)) { images.set(imgNormCode(x.twin), x.p.image); upd.image = ''; }
+            batch.update(db.collection('products').doc(String(x.p.id)), { ...upd, ...productStamp() });
+            local.push([x.p, { id: String(x.p.id), ...upd }]);
+        });
+        const added = plan.add.filter(x => !exist.has(x.docId)).map(x => ({
+            id: x.docId, name: x.name, price: x.price, priceLBP: Math.round(newProdNum(x.pricelbp)) || 0, cost: Math.max(0, newProdNum(x.cost) || 0),
+            category: x.category || 'عام', image: images.get(imgNormCode(x.code)) || '', barcode: x.code, stock: 0, isOutOfStock: true,
+            oldPrice: null, unitType: 'piece', linkedPieceId: '', piecesPerBox: 0,
+            createdAt: Date.now(), importSource: 'short-fix', pushNotifiedPrice: x.price, ...productStamp()
+        }));
+        added.forEach(d => batch.set(db.collection('products').doc(d.id), d));
+        await batch.commit();
+        local.forEach(([p, u]) => { Object.assign(p, u); if (window.ProductSync) ProductSync.putLocal(u); });
+        added.forEach(d => { products.push({ ...d }); if (window.ProductSync) ProductSync.putLocal({ ...d }); });
+        shortFixPlan = null;
+        box.innerHTML = `✅ تصلّح ${plan.fix.length} اسم وانزاد ${added.length} رقم`;
+        box.style.color = '#16a34a';
+        try { if (typeof rebuildWebCatalogNow === 'function' && confirm('بدك حدّث كتالوج الموقع هلق؟')) rebuildWebCatalogNow(); } catch (e) {}
+    } catch (e) {
+        console.error('short fix', e);
+        box.innerHTML = '❌ ما تغيّر شي: ' + xEscImg(e.message || e);
+        box.style.color = '#e74c3c';
+    } finally { shortFixBusy = false; }
+}
+window.shortFixRun = shortFixRun;
+
+// ============================================================
 // 💲 تحديث الأسعار بس من ملف الـ system
 // مطابقة بالباركود بالزبط (22 و 022 مختلفين). ما بيزيد أصناف وما بيلمس غير price/priceLBP/cost
 // ============================================================

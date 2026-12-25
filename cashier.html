@@ -6185,6 +6185,16 @@
         setTimeout(focusBarcodeInput, 200);
     }
 
+    // رقم قصير مش موجود بالزبط، بس في متلو بأصفار مختلفة: منسأل بدل ما ناخد صنف تاني بالغلط
+    function askZeroTwin(val) {
+        const code = String(val).replace(/\s+/g, '');
+        if (!/^\d{1,5}$/.test(code)) return null;
+        const bare = code.replace(/^0+/, '');
+        if (!bare) return null;
+        const twins = products.filter(p => /^\d+$/.test(p.barcode || '') && String(p.barcode).replace(/^0+/, '') === bare).slice(0, 3);
+        return twins.find(p => confirm(`ما في صنف رقمو ${code}.\n\nفي رقم ${p.barcode}: ${p.name}\nالسعر: ${(Math.round((Number(p.price) || 0) * rate / 500) * 500).toLocaleString()} ل.ل\n\nبدك هيدا؟`)) || null;
+    }
+
     let barcodeTimeout;
     const barcodeElem = document.getElementById('barcode-input');
 
@@ -6236,7 +6246,7 @@
                         addProductWithQty(multi[2].trim(), parseFloat(multi[1]));
                         return;
                     }
-                    const match = findMatchingProduct(val);
+                    const match = findMatchingProduct(val) || askZeroTwin(val);
                     if (match) {
                         addProduct(match.barcode || match.name);
                     } else if (typeof tryAddScaleBarcode === 'function' && tryAddScaleBarcode(val)) {
@@ -6300,8 +6310,9 @@ async function verifyReportsArchivePin() {
             const cleanCode = normalizeBarcodeValue(p.barcode || '').replace(/\s+/g, '').toLowerCase();
             if (cleanCode) {
                 barcodeIndexMap.set(cleanCode, p);
+                // الأرقام القصيرة (175 / 0175) أصناف مختلفة: بلا أصفار بس للباركود الطويل
                 const noZero = cleanCode.replace(/^0+/, '');
-                if (noZero && !barcodeIndexMap.has(noZero)) {
+                if (noZero.length >= 6 && !barcodeIndexMap.has(noZero)) {
                     barcodeIndexMap.set(noZero, p);
                 }
             }
@@ -6332,7 +6343,7 @@ async function verifyReportsArchivePin() {
             return barcodeIndexMap.get(compact);
         }
         const noZero = compact.replace(/^0+/, '');
-        if (noZero && barcodeIndexMap.has(noZero)) {
+        if (noZero.length >= 6 && barcodeIndexMap.has(noZero)) {
             return barcodeIndexMap.get(noZero);
         }
         return originalFindMatchingProduct(rawQuery);

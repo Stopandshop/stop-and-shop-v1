@@ -636,15 +636,68 @@ function saveSession(ids) {
     badge.style.display = pending ? 'inline' : 'none';
 }
 
+// ================== جردة وحدة على كل الأجهزة ==================
+// كل جهاز بيحفظ عدّو عندو، واللي انعدّ على جهاز تاني منعرفو من الصنف نفسه (lastCountedAt + lastCount) اللي أصلاً
+// بيوصل بالمزامنة: بلا قراءات زيادة. ومستند صغير واحد بيقول من إيمتى بلّشت الجردة.
+const INV_DEVICE = (() => {
+    const k = 'stopshop_inv_device_v1';
+    let v = localStorage.getItem(k);
+    if (!v) { v = 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); try { localStorage.setItem(k, v); } catch (e) {} }
+    return v;
+})();
+let sharedStart = 0;            // بداية الجردة المشتركة (ms)
+let mergedItems = {};           // أصناف هالجهاز + الأجهزة التانية (للعرض بس)
+function countStamp(counted, systemStock) {
+    return {
+        lastCountedAt: firebase.firestore.FieldValue.serverTimestamp(), lastCountedBy: employee,
+        lastCount: { q: counted, sys: systemStock, dev: INV_DEVICE }
+    };
+}
+function mergeCounts() {
+    const from = sharedStart || Date.parse(session.startedAt) || Date.now();
+    mergedItems = { ...session.items };
+    products.forEach(p => {
+        const at = Number(p.lastCountedAt) || 0;
+        if (at < from) return;
+        const mine = session.items[p.id], c = p.lastCount || {};
+        // عدّي أنا بيضل، إلا إذا جهاز تاني عدّ نفس الصنف بعدي
+        if (mine && !(mine.committed && c.dev && c.dev !== INV_DEVICE && at > (Date.parse(mine.countedAt) || 0))) return;
+        mergedItems[p.id] = {
+            productId: p.id, barcode: p.barcode || '', name: p.name || '', category: p.category || '',
+            systemStock: c.sys ?? null, counted: c.q ?? null, cost: Number(p.cost) || 0, price: Number(p.price) || 0,
+            committed: true, remote: c.dev !== INV_DEVICE, countedAt: new Date(at).toISOString(), employee: p.lastCountedBy || ''
+        };
+    });
+}
+const countDiff = i => i.counted === null || i.systemStock === null ? null : i.counted - i.systemStock;
+
+function startSharedSession() {
+    const ref = db.collection('sync_meta').doc('inventory_session');
+    ref.onSnapshot(s => {
+        const d = s.exists ? s.data() : null, mine = Date.parse(session.startedAt) || Date.now(), cloud = d ? Number(d.startedAt) || 0 : 0;
+        // جلسة جديدة بالزر = بداية جديدة للكل. غير هيك: أقدم جهاز بلّش هو البداية
+        sharedStart = !cloud ? mine : session.explicit ? Math.max(cloud, mine) : d.explicit ? cloud : Math.min(cloud, mine);
+        if (sharedStart !== cloud && !s.metadata?.fromCache) {
+            countWrites(1);
+            ref.set({ startedAt: sharedStart, explicit: !!session.explicit, by: employee }).catch(e => console.warn('inventory session', e));
+        }
+        scheduleRefreshAll();
+    }, e => console.warn('inventory session', e));
+}
+
 async function startNewSession() {
     const pending = Object.values(session.items).filter(i => !i.committed).length;
     const msg = pending
         ? `في ${pending} صنف ما انعتمد بعد بالسحابة وسيضيع. متأكد بدك تبلّش جلسة جديدة؟`
-        : 'إنهاء الجلسة الحالية وبدء جلسة جرد جديدة؟ (السجل المعتمد محفوظ بالسحابة)';
+        : 'إنهاء الجلسة الحالية وبدء جلسة جرد جديدة؟ لائحة الجرد بتبلّش من جديد، واللي انجرد على باقي الأجهزة ما بقى يبيّن هون. (السجل المعتمد محفوظ بالسحابة)';
     if (!confirm(msg)) return;
     await flushCountLogs(true);
     session = newSessionObj();
     session.items = {};
+    session.explicit = true;
+    sharedStart = Date.parse(session.startedAt);
+    db.collection('sync_meta').doc('inventory_session').set({ startedAt: sharedStart, explicit: true, by: employee }).catch(e => console.warn('inventory session', e));
+    countWrites(1);
     invItemsOp(s => s.clear()).catch(() => {});
     saveSession();
     clearCurrent();
@@ -800,7 +853,7 @@ function renderCardStats() {
     document.getElementById('pc-system').textContent = Number(p.stock) || 0;
     document.getElementById('pc-price').textContent = money(p.price);
     document.getElementById('pc-cost').textContent = money(p.cost);
-    document.getElementById('pc-last').textContent = p.lastCountedAt ? `${toDateText(p.lastCountedAt)}${p.lastCountedBy ? ' · ' + p.lastCountedBy : ''}` : 'أبداً';
+    document.getElementById('pc-last').textContent = p.lastCountedAt ? `${toDateText(p.lastCountedAt)}${p.lastCountedBy ? ' · ' + p.lastCountedBy : ''}${p.lastCount ? ' · عدّ ' + p.lastCount.q : ''}` : 'أبداً';
     updateDiff();
 }
 
@@ -988,7 +1041,7 @@ async function commitItemNow(id, opts) {
     const target = Math.max(0, item.counted - soldAfter);
     const finalStock = target + compensation;
 
-    // ✓ مطابق للنظام: لا داعي لأي كتابة على Firebase (توفير كبير بالخطة المجانية)
+    // ✓ مطابق للنظام: الكمية ما بتنكتب، بس منعلّم الصنف "انجرد" حتى يبيّن على باقي الأجهزة
     const localNow = products.find(p => p.id === id);
     if (!compensation && localNow && (Number(localNow.stock) || 0) === target && ProductSync.status === 'live') {
         item.systemStock = item.counted;
@@ -999,6 +1052,9 @@ async function commitItemNow(id, opts) {
         delete item.error;
         delete item.waitingSync;
         delete item.queued;
+        countWrites(1);
+        db.collection('products').doc(id).update({ ...countStamp(item.counted, item.systemStock), ...ProductSync.stamp() })
+            .catch(e => { if (isQuotaError(e)) hitQuota(); console.warn('count mark', e); });
         saveSession(id);
         refreshAll();
         flushCountLogs(false);
@@ -1016,8 +1072,7 @@ async function commitItemNow(id, opts) {
             tx.update(ref, {
                 stock: finalStock,
                 isOutOfStock: finalStock <= 0,
-                lastCountedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                lastCountedBy: employee,
+                ...countStamp(item.counted, before - compensation + soldAfter),
                 ...ProductSync.stamp()
             });
             // سجل الجرد لم يعد يُكتب لكل صنف هنا؛ يُجمع ويُرفع كل 100 صنف (flushCountLogs)
@@ -1035,6 +1090,7 @@ async function commitItemNow(id, opts) {
             localProd.isOutOfStock = finalStock <= 0;
             localProd.lastCountedAt = Date.now();
             localProd.lastCountedBy = employee;
+            localProd.lastCount = { q: item.counted, sys: item.systemStock, dev: INV_DEVICE };
             ProductSync.putLocal(localProd);
         }
         item.committed = true;
@@ -1433,7 +1489,7 @@ async function saveNewProduct() {
             image: '', oldPrice: null,
             minStock: minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0),
             createdAt: Date.now(), createdBy: employee,
-            lastCountedAt: firebase.firestore.FieldValue.serverTimestamp(), lastCountedBy: employee,
+            ...countStamp(stock, stock),
             ...ProductSync.stamp()
         };
         await ref.set(data);
@@ -1460,6 +1516,7 @@ async function saveNewProduct() {
 
 // ================== العرض ==================
 function refreshAll() {
+    mergeCounts();
     renderRecent();
     renderProgress();
     renderSession();
@@ -1468,6 +1525,7 @@ function refreshAll() {
 }
 
 function statusCell(i) {
+    if (i.remote) return `<span class="status-ok">📱 جهاز تاني ✓</span><br><small>${esc(i.employee)}</small>`;
     if (i.committed && i.matched) return `<span class="status-ok" title="مطابق للنظام — ما احتاج كتابة على السحابة">مطابق ✓</span>`;
     if (i.committed) return `<span class="status-ok">${i.isNew ? 'جديد ✓' : 'معتمد ✓'}${i.compensation ? ` <small title="تعويض مبيعات غير مرفوعة">(+${i.compensation})</small>` : ''}${i.soldAfter ? ` <small title="انباعوا بعد العد وقبل الرفع">(${i.soldAfter > 0 ? '−' : '+'}${Math.abs(i.soldAfter)} بعد العد)</small>` : ''}</span>`;
     if (i.waitingSync) return `<span class="status-pending">⏳ بانتظار الكاشير</span>`;
@@ -1477,19 +1535,20 @@ function statusCell(i) {
         <button type="button" onclick="retryCommit(${esc(JSON.stringify(i.productId))})" style="margin-top:3px;border:none;background:#f97316;color:#fff;border-radius:8px;padding:3px 9px;cursor:pointer;font-family:inherit;font-weight:800;font-size:.75rem;">اعتمد هلق</button>`;
 }
 function diffCell(d) {
+    if (d === null) return '-';
     const color = d === 0 ? 'var(--ok)' : d > 0 ? 'var(--info)' : 'var(--bad)';
     return `<b style="color:${color}">${d > 0 ? '+' : ''}${d}</b>`;
 }
 function sessionItems() {
-    return Object.values(session.items).sort((a, b) => (b.countedAt || '').localeCompare(a.countedAt || ''));
+    return Object.values(mergedItems).sort((a, b) => (b.countedAt || '').localeCompare(a.countedAt || ''));
 }
 
 function renderRecent() {
     const rows = sessionItems().slice(0, 15);
     document.getElementById('recent-body').innerHTML = rows.length ? rows.map(i => `
         <tr onclick="pickProduct('${esc(i.productId)}')" style="cursor:pointer">
-            <td><b>${esc(i.name)}</b></td><td class="num">${i.systemStock}</td><td class="num">${i.counted}</td>
-            <td class="num">${diffCell(i.counted - i.systemStock)}</td><td class="num">${statusCell(i)}</td>
+            <td><b>${esc(i.name)}</b></td><td class="num">${i.systemStock ?? '-'}</td><td class="num">${i.counted ?? '-'}</td>
+            <td class="num">${diffCell(countDiff(i))}</td><td class="num">${statusCell(i)}</td>
             <td class="num">${liveStockCell(i)}</td>
         </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">ابدأ بمسح أول منتج...</td></tr>`;
 }
@@ -1522,7 +1581,7 @@ function liveStockCell(i) {
 
 function renderProgress() {
     const total = products.length;
-    const done = Object.keys(session.items).length;
+    const done = Object.keys(mergedItems).length;
     const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
     document.getElementById('progress-fill').style.width = pct + '%';
     document.getElementById('progress-label').textContent = `تم جرد ${done} من ${total} صنف`;
@@ -1534,7 +1593,7 @@ function renderSession() {
     const all = sessionItems();
     let minus = 0, plus = 0, value = 0, pending = 0;
     all.forEach(i => {
-        const d = i.counted - i.systemStock;
+        const d = countDiff(i) || 0;
         if (d < 0) minus++; if (d > 0) plus++;
         value += d * (i.cost || 0);
         if (!i.committed) pending++;
@@ -1547,14 +1606,14 @@ function renderSession() {
     sv.textContent = (value < 0 ? '-' : '') + money(Math.abs(value));
     sv.style.color = value < 0 ? 'var(--bad)' : value > 0 ? 'var(--info)' : 'var(--ok)';
 
-    const rows = onlyDiff ? all.filter(i => i.counted !== i.systemStock) : all;
+    const rows = onlyDiff ? all.filter(i => countDiff(i)) : all;
     document.getElementById('session-body').innerHTML = rows.length ? rows.map(i => {
-        const d = i.counted - i.systemStock;
+        const d = countDiff(i);
         return `<tr>
             <td><b>${esc(i.name)}</b><br><small style="color:var(--muted)">${esc(i.category || '')}</small></td>
             <td>${esc(i.barcode || '-')}</td>
-            <td class="num">${i.systemStock}</td><td class="num"><b>${i.counted}</b></td>
-            <td class="num">${diffCell(d)}</td><td class="num">${money(d * (i.cost || 0))}</td>
+            <td class="num">${i.systemStock ?? '-'}</td><td class="num"><b>${i.counted ?? '-'}</b></td>
+            <td class="num">${diffCell(d)}</td><td class="num">${d === null ? '-' : money(d * (i.cost || 0))}</td>
             <td class="num">${statusCell(i)}</td>
             <td class="num no-print">${i.committed ? '' : `<button class="btn btn-ok" style="padding:4px 10px;font-size:.78rem" onclick="commitItem('${esc(i.productId)}')">اعتماد</button> <button class="link-btn" onclick="removeItem('${esc(i.productId)}')">حذف</button>`}</td>
         </tr>`;
@@ -1607,7 +1666,7 @@ function renderUncounted() {
     const cat = document.getElementById('unc-category').value;
     const q = document.getElementById('unc-search').value.trim().toLowerCase();
     const rows = products
-        .filter(p => !session.items[p.id])
+        .filter(p => !mergedItems[p.id])
         .filter(p => !cat || String(p.category || '').trim() === cat)
         .filter(p => !q || String(p.name || '').toLowerCase().includes(q) || compact(p.barcode).includes(q))
         .sort((a, b) => String(a.category || '').localeCompare(String(b.category || '')) || String(a.name || '').localeCompare(String(b.name || '')));
@@ -1695,7 +1754,7 @@ async function resetAllStockForNewCount() {
 function exportSessionCSV() {
     const rows = [['المنتج', 'الباركود', 'القسم', 'بالنظام', 'الفعلي', 'الفرق', 'الكلفة', 'قيمة الفرق', 'الحالة', 'الموظف', 'الوقت']];
     sessionItems().forEach(i => {
-        const d = i.counted - i.systemStock;
+        const d = countDiff(i);
         rows.push([i.name, i.barcode, i.category, i.systemStock, i.counted, d, i.cost, (d * (i.cost || 0)).toFixed(2), i.committed ? 'معتمد' : 'معلّق', i.employee, new Date(i.countedAt).toLocaleString('ar-LB')]);
     });
     downloadCSV(`جرد-${session.id}.csv`, rows);
@@ -1758,6 +1817,7 @@ async function boot() {
     await loadSession();
     loadProducts();
     startPosStatusWatch();
+    startSharedSession();
     updateNet();
     refreshAll();
     focusScan();

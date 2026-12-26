@@ -1354,7 +1354,7 @@ function applyProductsList(list) {
         if (loadingText) loadingText.innerText = "⚙️ يتم الآن ترتيب المنتجات...";
         showProgress(70);
 
-        let allProducts = list.map(p => ({ ...p, id: String(p.id), firestoreDocId: String(p.id) }));
+        let allProducts = overlayAdminEdits(list).map(p => ({ ...p, id: String(p.id), firestoreDocId: String(p.id) }));
 
         products = allProducts.sort((a, b) => {
             const dateA = a.createdAt || 0;
@@ -2540,6 +2540,7 @@ async function deleteProduct(id) {
             // محاولة الحذف المباشر (للمنتجات التي تتطابق أسماؤها مع الباركود أو الـ ID)
             try {
                 await db.collection("products").doc(String(docId)).delete();
+                adminEditsSet(adminEditsGet().filter(e => e.docId !== String(docId) && e.docId !== String(id)));
                 markProductDeleted(docId);
                 if (id && String(id) !== String(docId)) markProductDeleted(id);
             } catch (e) {
@@ -2950,6 +2951,9 @@ async function saveProduct() {
     const stockLoaded = stockEl && stockEl.dataset.loaded !== undefined ? parseFloat(stockEl.dataset.loaded) : null;
     const stockEditedByHand = stockLoaded === null || Number.isNaN(stockLoaded) || safeStock !== Math.max(0, stockLoaded);
 
+    const editUid = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    data.adminEditId = editUid; // إذا انرفع والجواب ما وصل، ما بينرفع مرة تانية
+    let savedOnDevice = false;
     try {
         const ref = db.collection("products").doc(docId);
         const buildOut = (base) => {
@@ -2964,33 +2968,38 @@ async function saveProduct() {
         };
         const runTx = () => db.runTransaction(async tx => {
             const snap = await tx.get(ref);
+            if (snap.exists && snap.data().adminEditId === editUid) return Math.max(0, Number(snap.data().stock) || 0); // انحفظ من المحاولة الأولى
             const cloudStock = snap.exists ? Math.max(0, Number(snap.data().stock) || 0) : 0;
             // إذا غيّرت الكمية بإيدك منعتمدها، وإلا منبلّش من الكمية الحالية بالسحابة
             const { next, out } = buildOut((snap.exists && !stockEditedByHand) ? cloudStock : safeStock);
             tx.set(ref, out, { merge: true });
             return next;
         });
+        const saveOnDevice = () => {
+            const s = queueAdminEdit({ uid: editUid, docId, data, existing: existingProduct, stockEditedByHand, stockLoaded, safeStock, plus: incomingQty, minus: damagedDelta, outFlag: isOutOfStock,
+                push: pushType && price > 0 ? { type: pushType, id: docId, name, price, oldPrice: pushOldPrice, image } : null });
+            if (s === null) throw new Error('مساحة الجهاز ممتلئة، ما انحفظ التعديل');
+            savedOnDevice = true;
+            return s;
+        };
         let finalStock;
         try {
-            finalStock = await runTx();
+            // في تعديل ناطر لنفس الصنف: هيدا بيوقف وراه بالدور
+            finalStock = adminEditsPending(docId) ? saveOnDevice() : await runTx();
         } catch (txErr) {
             // المعاملة بدها اتصال مباشر؛ إذا الاتصال فصل لحظة ("Connection failed") منعيد مرة،
             // وبعدها منحفظ حفظ عادي بالكمية المحلية (Firebase بيرفعو لحالو أول ما يرجع الاتصال)
             const msg = String(txErr && (txErr.code || txErr.message) || '');
-            if (/permission|denied|quota|exhausted|invalid/i.test(msg)) throw txErr;
+            if (/permission|denied|invalid/i.test(msg) || savedOnDevice) throw txErr;
             console.warn('transaction failed, retrying / falling back:', txErr);
-            try {
+            if (/quota|exhausted|429/i.test(msg + ' ' + (txErr && txErr.message))) {
+                adminEditsWaitUntil = Date.now() + 5 * 60 * 1000;
+                finalStock = saveOnDevice();
+            } else try {
                 await new Promise(r => setTimeout(r, 1200));
                 finalStock = await runTx();
             } catch (txErr2) {
-                const localProd = existingProduct || (Array.isArray(products) ? products.find(p => p.id === docId) : null);
-                const localStock = localProd ? Math.max(0, Number(localProd.stock) || 0) : safeStock;
-                const { next, out } = buildOut(stockEditedByHand ? safeStock : localStock);
-                const write = ref.set(out, { merge: true });
-                const done = await Promise.race([write.then(() => 'ok'), new Promise(r => setTimeout(() => r('queued'), 6000))]);
-                if (done === 'queued') write.catch(e => console.error('queued product write failed', e));
-                finalStock = next;
-                if (done === 'queued') alert('📶 الاتصال ضعيف: الصنف انحفظ وبيترفع لحالو أول ما يرجع الاتصال. لا تسكّر الصفحة هلّق.');
+                finalStock = saveOnDevice();
             }
         }
 
@@ -3007,8 +3016,9 @@ async function saveProduct() {
         if (incomingQty > 0) extra += `\n📦 انضاف للمخزون: +${incomingQty}`;
         if (damagedDelta > 0) extra += `\n⚠️ انخصم تالف: -${damagedDelta}`;
         if (extra) extra += `\n= الكمية الحالية: ${finalStock}`;
-        alert(((id || existingProduct) ? "تم تحديث بيانات المنتج بنجاح! ✅" : "تمت إضافة المنتج الجديد بنجاح! ✨") + extra);
-        if (pushType && price > 0) {
+        if (savedOnDevice) alert(`💾 انحفظ التعديل عالجهاز: ${name}\n\nالسحابة مش عم تستقبل هلق (الحصة خالصة أو النت ضعيف). بيرتفع لحالو أول ما ترجع.${extra}`);
+        else alert(((id || existingProduct) ? "تم تحديث بيانات المنتج بنجاح! ✅" : "تمت إضافة المنتج الجديد بنجاح! ✨") + extra);
+        if (pushType && price > 0 && !savedOnDevice) {
             try { webPushQueue({ type: pushType, id: docId, name, price, oldPrice: pushOldPrice, image, already: data.pushNotifiedPrice === price }); } catch (e) { console.warn('push', e); }
         }
 
@@ -3032,6 +3042,165 @@ async function saveProduct() {
         alert("خطأ تقني أثناء الحفظ: " + e.message);
     }
 }
+// =========================================================
+// 💾 تعديلات ناطرة: إذا حصة Firebase خالصة أو النت مقطوع، التعديل بينحفظ عالجهاز وبيرتفع لحالو
+// كل تعديل لحالو وبالدور، ومعو رقم (uid) بينكتب عالصنف، فإذا انعادت المحاولة ما بينحسب مرتين.
+// الكمية بتنحفظ كفرق (+/-) مش كرقم، حتى ما يضيع اللي انباع بين الحفظ والرفع.
+// =========================================================
+const ADMIN_EDITS_KEY = 'stopshop_admin_edits_v1';
+let adminEditsBusy = false, adminEditsWaitUntil = 0;
+function adminEditsGet() { try { return JSON.parse(localStorage.getItem(ADMIN_EDITS_KEY) || '[]'); } catch (e) { return []; } }
+function adminEditsSet(list) {
+    try { localStorage.setItem(ADMIN_EDITS_KEY, JSON.stringify(list)); } catch (e) { return false; }
+    renderAdminEdits();
+    return true;
+}
+function adminEditsPending(docId) { return adminEditsGet().some(e => e.docId === String(docId)); }
+function adminEditSame(a, b) {
+    const n = v => (v === undefined || v === null || v === '' || v === 0 || v === false) ? '' : v;
+    return JSON.stringify(n(a)) === JSON.stringify(n(b));
+}
+// القائمة المعروضة: نسخة السحابة + التعديلات الناطرة
+function overlayAdminEdits(list) {
+    const q = adminEditsGet();
+    if (!q.length || productsSource !== 'full') return list;
+    const by = new Map(list.map((p, i) => [String(p.id), i]));
+    const out = list.slice();
+    q.forEach(e => {
+        if (by.has(e.docId)) out[by.get(e.docId)] = { ...out[by.get(e.docId)], ...e.fields };
+        else if (e.isNew) { by.set(e.docId, out.length); out.push({ ...e.fields, id: e.docId, stock: e.newStock, isOutOfStock: e.outFlag || e.newStock <= 0 }); }
+    });
+    return out;
+}
+
+// بترجع true إذا انحفظ التعديل عالجهاز
+function queueAdminEdit({ uid, docId, data, existing, stockEditedByHand, stockLoaded, safeStock, plus, minus, outFlag, push }) {
+    const fields = {};
+    Object.keys(data).forEach(k => {
+        if (['id', 'syncAt', 'lastUpdated', 'stock', 'isOutOfStock', 'adminEditId'].includes(k)) return;
+        if (!existing || !adminEditSame(data[k], existing[k])) fields[k] = data[k] === undefined ? null : data[k];
+    });
+    const loaded = stockLoaded === null || Number.isNaN(stockLoaded) ? null : Math.max(0, stockLoaded);
+    const edit = {
+        uid, docId: String(docId), at: Date.now(), name: data.name, isNew: !existing, fields, push: push || null,
+        stockAbs: stockEditedByHand && loaded === null ? safeStock : null,
+        stockDelta: (stockEditedByHand && loaded !== null ? safeStock - loaded : 0) + plus - minus,
+        received: plus > 0, damaged: minus,
+        outFlag: !!outFlag, outChanged: !existing || !!outFlag !== !!existing.isOutOfStock,
+        newStock: Math.max(0, safeStock + plus - minus)
+    };
+    if (edit.stockAbs !== null) edit.stockDelta = plus - minus;
+    if (!adminEditsSet([...adminEditsGet(), edit])) return null;
+    const local = { ...(existing || {}), ...fields, id: edit.docId };
+    delete local.firestoreDocId;
+    const base = edit.stockAbs !== null ? edit.stockAbs : Math.max(0, Number(existing?.stock) || 0);
+    local.stock = Math.max(0, base + edit.stockDelta);
+    local.isOutOfStock = edit.outChanged ? (edit.outFlag || local.stock <= 0) : (edit.stockDelta || edit.stockAbs !== null ? local.stock <= 0 : !!existing.isOutOfStock);
+    if (minus > 0) local.damagedCount = (Number(existing?.damagedCount) || 0) + minus;
+    try { if (window.ProductSync) ProductSync.putLocal(local); } catch (e) { console.warn('putLocal', e); }
+    const inPage = products.find(p => String(p.id) === edit.docId);
+    if (inPage) Object.assign(inPage, local);
+    else products.unshift({ ...local, firestoreDocId: edit.docId });
+    activeFilteredProducts = [...products];
+    displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
+    return local.stock;
+}
+
+// بترجع بيانات الصنف بعد الكتابة، أو null إذا كان مرفوع من قبل، أو 'gone' إذا الصنف انمحى
+function commitAdminEdit(e) {
+    const ref = db.collection('products').doc(e.docId);
+    return db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        const cur = snap.exists ? (snap.data() || {}) : null;
+        if (cur && cur.adminEditId === e.uid) return null;
+        if (!cur && !e.isNew) return 'gone';
+        const out = { ...e.fields, id: e.docId, adminEditId: e.uid, ...productStamp() };
+        if (e.stockAbs !== null || e.stockDelta || e.outChanged || !cur) {
+            const base = e.stockAbs !== null ? e.stockAbs : Math.max(0, Number(cur && cur.stock) || 0);
+            out.stock = Math.max(0, base + e.stockDelta);
+            out.isOutOfStock = (e.outChanged && e.outFlag) || out.stock <= 0;
+        }
+        if (e.damaged > 0) out.damagedCount = Math.max(0, Number(cur && cur.damagedCount) || 0) + e.damaged;
+        if (e.received) out.lastReceivedAt = Date.now();
+        tx.set(ref, out, { merge: true });
+        return out;
+    });
+}
+
+async function flushAdminEdits(manual) {
+    if (adminEditsBusy || !adminEditsGet().length) return;
+    if (!manual && (!navigator.onLine || Date.now() < adminEditsWaitUntil)) return;
+    if (!(window.AuthGate && AuthGate.isSignedIn())) return;
+    adminEditsBusy = true;
+    renderAdminEdits('⏳ عم نرفع...');
+    const run = async () => {
+        let ok = 0, why = '';
+        const gone = [], skip = new Set();
+        for (;;) {
+            const e = adminEditsGet().find(x => !skip.has(x.docId));
+            if (!e) break;
+            try {
+                const res = await Promise.race([commitAdminEdit(e), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
+                if (res === 'gone') gone.push(e.name);
+                else {
+                    ok++;
+                    if (res) { const { syncAt, ...rest } = res; try { ProductSync.putLocal(rest); } catch (err) {} }
+                    if (res && e.push && webPushCanSend()) { try { webPushQueue({ ...e.push, already: true }); } catch (err) {} }
+                }
+                adminEditsSet(adminEditsGet().filter(x => x.uid !== e.uid));
+            } catch (err) {
+                console.warn('admin edit', e.docId, err);
+                const msg = String((err && (err.code || '')) + ' ' + (err && err.message));
+                if (/quota|exhausted|429/i.test(msg)) { adminEditsWaitUntil = Date.now() + 5 * 60 * 1000; why = 'حصة Firebase لسا خالصة (بترجع الساعة 10 الصبح)'; break; }
+                if (/permission|denied|invalid/i.test(msg)) { skip.add(e.docId); why = `"${e.name}": ${err.message}`; continue; }
+                why = 'النت مقطوع أو ضعيف';
+                break;
+            }
+        }
+        return { ok, why, gone };
+    };
+    let r = { ok: 0, why: '', gone: [] };
+    try {
+        // إذا لوحة الإدارة مفتوحة بصفحتين، وحدة بس بترفع
+        if (navigator.locks) r = await navigator.locks.request('stopshop-admin-edits', { ifAvailable: true }, l => l ? run() : r);
+        else r = await run();
+    } catch (e) { console.warn('flush admin edits', e); }
+    adminEditsBusy = false;
+    renderAdminEdits(r.why ? '⚠️ ' + r.why : '', r.ok);
+    if (r.gone.length) alert('⚠️ هالأصناف انمحت من السحابة قبل ما يرتفع تعديلها:\n' + r.gone.join('\n'));
+}
+
+let adminEditsNote = '';
+function renderAdminEdits(note, okCount) {
+    if (note !== undefined) adminEditsNote = note;
+    const btns = document.querySelector('.admin-btns');
+    if (!btns) return;
+    let box = document.getElementById('admin-edits-box');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'admin-edits-box';
+        btns.parentNode.insertBefore(box, btns);
+    }
+    const q = adminEditsGet();
+    if (!q.length) {
+        adminEditsNote = '';
+        box.innerHTML = okCount ? `<div style="background:#dcfce7;border:1px solid #86efac;color:#166534;border-radius:10px;padding:10px 12px;margin:10px 0;font-weight:bold;">☁️ ارتفعت كل التعديلات الناطرة (${okCount}) ✓</div>` : '';
+        return;
+    }
+    const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+    const names = [...new Set(q.map(e => e.name))];
+    box.innerHTML = `<div style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:10px;padding:10px 12px;margin:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <span style="flex:1;min-width:200px;"><b>💾 ${q.length} تعديل محفوظ عالجهاز وناطر السحابة</b><br><small>${esc(names.slice(0, 6).join('، '))}${names.length > 6 ? ' ...' : ''}${adminEditsNote ? '<br>' + esc(adminEditsNote) : '<br>بيرتفعوا لحالهم، خلّي الصفحة مفتوحة'}</small></span>
+        <button type="button" onclick="flushAdminEdits(true)" style="background:#ea580c;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:bold;cursor:pointer;">☁️ جرّب هلق</button></div>`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+    renderAdminEdits();
+    setTimeout(flushAdminEdits, 15000);
+    setInterval(flushAdminEdits, 60000);
+});
+window.addEventListener('online', () => setTimeout(flushAdminEdits, 4000));
+window.addEventListener('storage', e => { if (e.key === ADMIN_EDITS_KEY) renderAdminEdits(); });
+
 function editProduct(idOrBarcode) {
     if (!Array.isArray(products)) return;
     const product = products.find(

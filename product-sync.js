@@ -263,7 +263,7 @@
     const WEB_CHUNK_BYTES = 700 * 1024;
     const WEB_CHUNKS_PER_BATCH = 6; // حد الكتابة الواحدة بـ Firestore 10MB
     const WEB_DROP_KEYS = new Set(['syncAt', 'lastUpdated', 'lastCountedAt', 'lastCountedBy', 'minStock',
-        'soldCount', 'damagedCount', 'firestoreDocId', 'stockWh', 'whCountedAt', 'whCountedBy', 'pushNotifiedPrice']);
+        'soldCount', 'damagedCount', 'firestoreDocId', 'stockWh', 'whCountedAt', 'whCountedBy', 'pushNotifiedPrice', 'adminEditId']);
 
     /** نسخة الصنف اللي بتنعرض للزوار: بلا سعر الكلفة/الربح/المورّد وبلا حقول داخلية */
     function compactForWeb(p) {
@@ -536,7 +536,8 @@
         putLocal(list) {
             const arr = (Array.isArray(list) ? list : [list]).filter(p => p && p.id).map(p => sanitize(p, p.id));
             arr.forEach(p => state.map.set(p.id, Object.assign({}, state.map.get(p.id) || {}, p)));
-            idbPut(arr).catch(e => console.warn('[ProductSync] putLocal', e));
+            // منحفظ السطر كامل (كان ينحفظ الجزء المعدّل بس، فيطلع الصنف بلا اسم وسعر بعد التحديث إذا السحابة مسكّرة)
+            idbPut(arr.map(p => state.map.get(p.id))).catch(e => console.warn('[ProductSync] putLocal', e));
         },
 
         /** تنزيل كامل يدوي (15,000 قراءة) — للطوارئ فقط */

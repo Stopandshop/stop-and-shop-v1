@@ -694,15 +694,17 @@
             width: 90%; max-width: 400px; text-align: center;
             box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         }
-        .side-group { flex-shrink: 0; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
-        .side-group > summary { list-style: none; cursor: pointer; padding: 10px 12px; font-weight: 800; color: #334155; display: flex; align-items: center; gap: 8px; user-select: none; }
-        .side-group > summary::-webkit-details-marker { display: none; }
-        .side-group[open] > summary { border-bottom: 1px solid #e2e8f0; color: #0f766e; }
-        .side-arrow { margin-inline-start: auto; font-size: .8rem; color: #94a3b8; transition: transform .15s; }
-        .side-group[open] .side-arrow { transform: rotate(180deg); }
-        .side-group-body { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+        .side-open { flex-shrink: 0; width: 100%; box-sizing: border-box; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: pointer; padding: 10px 12px; font: 800 .9rem Cairo, sans-serif; color: #334155; display: flex; align-items: center; gap: 8px; }
+        .side-open:hover { background: #ecfeff; border-color: #0891b2; }
+        .side-arrow { margin-inline-start: auto; font-size: .8rem; color: #94a3b8; }
         .side-dot { display: none; width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
-        .side-group:has(#tools-alert-badge:not([style*="display:none"]):not([style*="display: none"])) .side-dot { display: inline-block; }
+        .sidebar-actions:has(#tools-alert-badge:not([style*="display:none"]):not([style*="display: none"])) .side-dot { display: inline-block; }
+        .side-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+        .side-card { display: flex; align-items: center; gap: 12px; text-align: right; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px; min-height: 78px; cursor: pointer; font-family: Cairo, sans-serif; }
+        .side-card:hover, .side-card:focus-visible { border-color: #0891b2; box-shadow: 0 6px 18px rgba(8, 145, 178, .18); outline: none; }
+        .side-card .ic { flex-shrink: 0; width: 46px; height: 46px; border-radius: 12px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; }
+        .side-card b { color: #1e293b; font-size: 1rem; }
+        .side-card small { color: #64748b; display: block; font-size: .8rem; }
         .btn-confirm-pay {
             background-color: #2ecc71; color: white; border: none;
             padding: 10px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; font-family: 'Cairo';
@@ -759,62 +761,59 @@
         <i class="fas fa-trash-alt"></i> إفراغ السلة (Esc)
     </button>
 
-    <details class="side-group" name="side-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
-        <summary onclick="setTimeout(focusBarcodeInput, 0)"><i class="fas fa-boxes-stacked"></i> البضاعة والأدوات <span class="side-dot"></span><i class="fas fa-chevron-down side-arrow"></i></summary>
-        <div class="side-group-body" onclick="if (event.target.closest('button')) this.parentElement.open = false">
-    <button class="btn-action" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: white;" onclick="openInventoryPage()">
+    <button type="button" class="side-open" onclick="openSideMenu('goods')"><i class="fas fa-boxes-stacked"></i> البضاعة والأدوات <span class="side-dot"></span><i class="fas fa-chevron-left side-arrow"></i></button>
+    <button type="button" class="side-open" onclick="openSideMenu('money')"><i class="fas fa-coins"></i> الديون والمصاريف<i class="fas fa-chevron-left side-arrow"></i></button>
+    <button type="button" class="side-open" onclick="openSideMenu('manager')"><i class="fas fa-user-tie"></i> المدير والتقارير<i class="fas fa-chevron-left side-arrow"></i></button>
+    <!-- أزرار المجموعات: مخفية هون، وبتطلع بشاشة بنص الصفحة (openSideMenu) -->
+    <div hidden>
+        <div id="side-menu-goods" data-title="البضاعة والأدوات">
+    <button data-desc="عدّ الرفوف وتصليح الكميات" class="btn-action" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: white;" onclick="openInventoryPage()">
         <i class="fas fa-boxes-stacked"></i> الجردة والمخزون
         <span id="low-stock-badge" style="display:none; background:#fff; color:#ea580c; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
     </button>
-    <button class="btn-action" style="background: linear-gradient(135deg, #0f172a, #475569); color: white;" onclick="openToolsHub()">
+    <button data-desc="استلام بضاعة، تبديل، صلاحية، ديون الموردين..." class="btn-action" style="background: linear-gradient(135deg, #0f172a, #475569); color: white;" onclick="openToolsHub()">
         <i class="fas fa-toolbox"></i> أدوات إضافية
         <span id="tools-alert-badge" style="display:none; background:#ef4444; color:#fff; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
     </button>
-    <button class="btn-action" style="background: #0f766e; color: white;" onclick="openLabelsModal()">
+    <button data-desc="أسعار وباركود للرفوف" class="btn-action" style="background: #0f766e; color: white;" onclick="openLabelsModal()">
         <i class="fas fa-barcode"></i> طباعة ملصقات باركود
     </button>
-    <button class="btn-action" style="background: #ea580c; color: white;" onclick="openOffersModal()">
+    <button data-desc="أسعار مخفّضة لوقت محدّد" class="btn-action" style="background: #ea580c; color: white;" onclick="openOffersModal()">
         <i class="fas fa-gift"></i> العروض والتخفيضات
     </button>
         </div>
-    </details>
-    <details class="side-group" name="side-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
-        <summary onclick="setTimeout(focusBarcodeInput, 0)"><i class="fas fa-coins"></i> الديون والمصاريف <span class="side-dot"></span><i class="fas fa-chevron-down side-arrow"></i></summary>
-        <div class="side-group-body" onclick="if (event.target.closest('button')) this.parentElement.open = false">
-    <button class="btn-action" style="background: #7c3aed; color: white;" onclick="openDebtBook()">
+        <div id="side-menu-money" data-title="الديون والمصاريف">
+    <button data-desc="مين عليه دين، وتسجيل الدفعات" class="btn-action" style="background: #7c3aed; color: white;" onclick="openDebtBook()">
         <i class="fas fa-book"></i> دفتر الديون
     </button>
-    <button class="btn-action" style="background: #b45309; color: white;" onclick="openExpenseModal()">
+    <button data-desc="كهربا، ديليفري... بينطرح من الصندوق" class="btn-action" style="background: #b45309; color: white;" onclick="openExpenseModal()">
         <i class="fas fa-money-bill-wave"></i> مصروف من الصندوق
     </button>
         </div>
-    </details>
-    <details class="side-group" name="side-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
-        <summary onclick="setTimeout(focusBarcodeInput, 0)"><i class="fas fa-user-tie"></i> المدير والتقارير <span class="side-dot"></span><i class="fas fa-chevron-down side-arrow"></i></summary>
-        <div class="side-group-body" onclick="if (event.target.closest('button')) this.parentElement.open = false">
-    <button class="btn-action btn-shift" onclick="openShiftSummaryModal()">
+        <div id="side-menu-manager" data-title="المدير والتقارير">
+    <button data-desc="مبيعات الوردية وعدّ الصندوق" class="btn-action btn-shift" onclick="openShiftSummaryModal()">
         <i class="fas fa-clipboard-check"></i> إغلاق اليوم / الوردية
     </button>
-    <button class="btn-action btn-reports" onclick="openReportsCenterModal()">
+    <button data-desc="أرباح، نواقص، وأكتر أصناف مبيع" class="btn-action btn-reports" onclick="openReportsCenterModal()">
         <i class="fas fa-chart-bar"></i> التقارير الشاملة
     </button>
-    <button class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="showDailyReview()">
+    <button data-desc="كل فواتير اليوم" class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="showDailyReview()">
         <i class="fas fa-calendar-day"></i> أرشيف مبيعات اليوم
     </button>
-    <button class="btn-action btn-secondary" style="background: #2980b9; color: white;" onclick="showMonthlyReview()">
+    <button data-desc="كل فواتير الشهر" class="btn-action btn-secondary" style="background: #2980b9; color: white;" onclick="showMonthlyReview()">
         <i class="fas fa-chart-line"></i> أرشيف المبيعات الشهري
     </button>
-    <button class="btn-action" style="background: #475569; color: white;" onclick="openStaffModal()">
+    <button data-desc="أسماء الموظفين ورموزهم" class="btn-action" style="background: #475569; color: white;" onclick="openStaffModal()">
         <i class="fas fa-users"></i> الموظفين
     </button>
-    <button class="btn-action" style="background: #1e293b; color: white;" onclick="runDailyBackup()">
+    <button data-desc="ملف حماية على الكمبيوتر" class="btn-action" style="background: #1e293b; color: white;" onclick="runDailyBackup()">
         <i class="fas fa-download"></i> نسخة احتياطية
     </button>
-    <button onclick="openAdminPassModal()" class="btn-to-admin">
+    <button data-desc="المنتجات والأسعار والأقسام" onclick="openAdminPassModal()" class="btn-to-admin">
         <i class="fas fa-user-shield"></i> لوحة الإدارة
     </button>
         </div>
-    </details>
+    </div>
 
     <!-- نافذة حماية لوحة الإدارة -->
     <div id="adminPasswordModal" class="modal-overlay">
@@ -4295,6 +4294,30 @@
             !!document.getElementById('daily-archive-modal') ||
             !!document.getElementById('held-modal')
         );
+    }
+
+    // 🗂️ شاشة بنص الصفحة فيها أزرار المجموعة. كل بطاقة بتكبس الزر الأصلي المخفي
+    function openSideMenu(name) {
+        const store = document.getElementById('side-menu-' + name);
+        if (!store) return;
+        const buttons = [...store.querySelectorAll('button')];
+        const wrap = xModal('sideMenu', store.dataset.title, '<div class="side-cards">' + buttons.map((b, i) => {
+            const badge = b.querySelector('span[id$="-badge"]');
+            const count = badge && badge.style.display !== 'none' ? badge.textContent.trim() : '';
+            const label = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim();
+            const st = getComputedStyle(b);
+            const bg = st.backgroundImage !== 'none' ? st.backgroundImage : st.backgroundColor === 'rgba(0, 0, 0, 0)' ? '#334155' : st.backgroundColor;
+            return `<button type="button" class="side-card" data-i="${i}"><span class="ic" style="background:${bg};"><i class="${b.querySelector('i').className}"></i></span>
+                <span><b>${escapeQuickHtml(label)}</b>${count ? ` <span style="background:#ef4444;color:#fff;border-radius:999px;padding:0 7px;font-size:.75rem;">${escapeQuickHtml(count)}</span>` : ''}<small>${escapeQuickHtml(b.dataset.desc || '')}</small></span></button>`;
+        }).join('') + '</div>', 780);
+        document.activeElement?.blur();
+        wrap.addEventListener('click', e => {
+            const card = e.target.closest('.side-card');
+            if (!card) return;
+            wrap.remove();
+            buttons[card.dataset.i].click();
+            setTimeout(focusBarcodeInput, 60);
+        });
     }
 
     function focusBarcodeInput() {

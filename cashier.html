@@ -694,6 +694,15 @@
             width: 90%; max-width: 400px; text-align: center;
             box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         }
+        .side-group { flex-shrink: 0; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; }
+        .side-group > summary { list-style: none; cursor: pointer; padding: 10px 12px; font-weight: 800; color: #334155; display: flex; align-items: center; gap: 8px; user-select: none; }
+        .side-group > summary::-webkit-details-marker { display: none; }
+        .side-group[open] > summary { border-bottom: 1px solid #e2e8f0; color: #0f766e; }
+        .side-arrow { margin-inline-start: auto; font-size: .8rem; color: #94a3b8; transition: transform .15s; }
+        .side-group[open] .side-arrow { transform: rotate(180deg); }
+        .side-group-body { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+        .side-dot { display: none; width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
+        .side-group:has(#tools-alert-badge:not([style*="display:none"]):not([style*="display: none"])) .side-dot { display: inline-block; }
         .btn-confirm-pay {
             background-color: #2ecc71; color: white; border: none;
             padding: 10px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; font-family: 'Cairo';
@@ -708,10 +717,7 @@
 
 <!-- القائمة الجانبية اليمنى وعناصر العمليات الحية -->
 <div class="sidebar-actions">
-    <div style="margin-bottom: 2px; text-align: center;">
-        <i class="fas fa-desktop" style="font-size: 1.5rem; color: #cbd5e1;"></i>
-    </div>
-    
+    <!-- الأزرار اليومية ظاهرة، والباقي بمجموعات بتفتح بكبسة -->
     <button class="btn-action btn-save" onclick="openCalcModal('F9')">
         <i class="fas fa-check-circle fa-lg"></i> حفظ الفاتورة (F9)
     </button>
@@ -720,36 +726,28 @@
         <i class="fas fa-print"></i> طباعة إيصال (F10)
     </button>
 
-    <!-- "طباعة سريعة مباشرة" انشال: كان يحفظ بلا ما يسجّل شو دفع الزبون. البديل الأسرع: F10 ← F10 -->
-
-
     <button class="btn-action btn-wish-direct" onclick="openWishModalWithCurrentAmount()">
         <i class="fas fa-qrcode"></i> دفع Wish Money (F8)
     </button>
 
-    <button id="btn-wholesale-toggle" class="btn-action btn-wholesale" onclick="openWholesaleModal()">
-        <i class="fas fa-boxes"></i> تسجيل زبون جملة
+    <button class="btn-action btn-secondary" onclick="holdInvoice()">
+        <i class="fas fa-pause-circle"></i> تعليق الفاتورة (F4)
     </button>
 
-    <button class="btn-action btn-shift" onclick="openShiftSummaryModal()">
-        <i class="fas fa-clipboard-check"></i> إغلاق اليوم / الوردية
+    <button class="btn-action btn-secondary" onclick="showHeldInvoices()">
+        <i class="fas fa-layer-group"></i> الفواتير المعلقة (F3 = رجّع الأخيرة)
     </button>
 
-    <button class="btn-action" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: white;" onclick="openInventoryPage()">
-        <i class="fas fa-boxes-stacked"></i> الجردة والمخزون
-        <span id="low-stock-badge" style="display:none; background:#fff; color:#ea580c; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
+    <button onclick="openReviewInvoicesModal()" class="btn-action btn-secondary" style="background-color: #4b5563; color: white;">
+        <i class="fas fa-history"></i> الفواتير السابقة / إلغاء
     </button>
 
     <button class="btn-action btn-refund" onclick="openRefundModal()">
         <i class="fas fa-undo-alt"></i> إرجاع فاتورة
     </button>
 
-    <button class="btn-action" style="background: #0891b2; color: white;" onclick="openReviewInvoicesModal()">
-        <i class="fas fa-plus-circle"></i> زيد على فاتورة سابقة
-    </button>
-
-    <button class="btn-action btn-reports" onclick="openReportsCenterModal()">
-        <i class="fas fa-chart-bar"></i> التقارير الشاملة
+    <button id="btn-wholesale-toggle" class="btn-action btn-wholesale" onclick="openWholesaleModal()">
+        <i class="fas fa-boxes"></i> تسجيل زبون جملة
     </button>
 
     <button id="web-orders-btn" class="btn-action" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: white;" onclick="openWebOrdersModal()">
@@ -757,62 +755,66 @@
         <span id="web-orders-badge" style="display:none; background:#ef4444; color:#fff; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
     </button>
 
-    <button class="btn-action" style="background: #7c3aed; color: white;" onclick="openDebtBook()">
-        <i class="fas fa-book"></i> دفتر الديون
-    </button>
-
-    <button class="btn-action" style="background: #ea580c; color: white;" onclick="openOffersModal()">
-        <i class="fas fa-gift"></i> العروض والتخفيضات
-    </button>
-
-    <button class="btn-action" style="background: #0f766e; color: white;" onclick="openLabelsModal()">
-        <i class="fas fa-barcode"></i> طباعة ملصقات باركود
-    </button>
-
-    <button class="btn-action" style="background: #475569; color: white;" onclick="openStaffModal()">
-        <i class="fas fa-users"></i> الموظفين
-    </button>
-
-    <button class="btn-action" style="background: #1e293b; color: white;" onclick="runDailyBackup()">
-        <i class="fas fa-download"></i> نسخة احتياطية
-    </button>
-
-    <button class="btn-action" style="background: #b45309; color: white;" onclick="openExpenseModal()">
-        <i class="fas fa-money-bill-wave"></i> مصروف من الصندوق
-    </button>
-
-    <button class="btn-action" style="background: linear-gradient(135deg, #0f172a, #475569); color: white;" onclick="openToolsHub()">
-        <i class="fas fa-toolbox"></i> أدوات إضافية
-        <span id="tools-alert-badge" style="display:none; background:#ef4444; color:#fff; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
-    </button>
-    
-    <button class="btn-action btn-secondary" onclick="holdInvoice()">
-        <i class="fas fa-pause-circle"></i> تعليق الفاتورة (F4)
-    </button>
-    
-    <button class="btn-action btn-secondary" onclick="showHeldInvoices()">
-        <i class="fas fa-layer-group"></i> الفواتير المعلقة (F3 = رجّع الأخيرة)
-    </button>
-    
-    <button class="btn-action btn-secondary" style="background: #2980b9; color: white;" onclick="showMonthlyReview()">
-        <i class="fas fa-chart-line"></i> أرشيف المبيعات الشهري
-    </button>
-    
-    <button class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="showDailyReview()">
-        <i class="fas fa-calendar-day"></i> أرشيف مبيعات اليوم
-    </button>
-    
     <button class="btn-action btn-danger" onclick="clearCartAndReset()">
         <i class="fas fa-trash-alt"></i> إفراغ السلة (Esc)
     </button>
 
-    <button onclick="openReviewInvoicesModal()" class="btn-action btn-secondary" style="background-color: #4b5563; color: white;">
-        <i class="fas fa-history"></i> مراجعة وإعادة طباعة الفواتير
+    <details class="side-group" name="side-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
+        <summary onclick="setTimeout(focusBarcodeInput, 0)"><i class="fas fa-boxes-stacked"></i> البضاعة والأدوات <span class="side-dot"></span><i class="fas fa-chevron-down side-arrow"></i></summary>
+        <div class="side-group-body" onclick="if (event.target.closest('button')) this.parentElement.open = false">
+    <button class="btn-action" style="background: linear-gradient(135deg, #f59e0b, #ea580c); color: white;" onclick="openInventoryPage()">
+        <i class="fas fa-boxes-stacked"></i> الجردة والمخزون
+        <span id="low-stock-badge" style="display:none; background:#fff; color:#ea580c; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
     </button>
-    
+    <button class="btn-action" style="background: linear-gradient(135deg, #0f172a, #475569); color: white;" onclick="openToolsHub()">
+        <i class="fas fa-toolbox"></i> أدوات إضافية
+        <span id="tools-alert-badge" style="display:none; background:#ef4444; color:#fff; border-radius:999px; padding:0 8px; font-size:.78rem; font-weight:900; margin-right:4px;">0</span>
+    </button>
+    <button class="btn-action" style="background: #0f766e; color: white;" onclick="openLabelsModal()">
+        <i class="fas fa-barcode"></i> طباعة ملصقات باركود
+    </button>
+    <button class="btn-action" style="background: #ea580c; color: white;" onclick="openOffersModal()">
+        <i class="fas fa-gift"></i> العروض والتخفيضات
+    </button>
+        </div>
+    </details>
+    <details class="side-group" name="side-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
+        <summary onclick="setTimeout(focusBarcodeInput, 0)"><i class="fas fa-coins"></i> الديون والمصاريف <span class="side-dot"></span><i class="fas fa-chevron-down side-arrow"></i></summary>
+        <div class="side-group-body" onclick="if (event.target.closest('button')) this.parentElement.open = false">
+    <button class="btn-action" style="background: #7c3aed; color: white;" onclick="openDebtBook()">
+        <i class="fas fa-book"></i> دفتر الديون
+    </button>
+    <button class="btn-action" style="background: #b45309; color: white;" onclick="openExpenseModal()">
+        <i class="fas fa-money-bill-wave"></i> مصروف من الصندوق
+    </button>
+        </div>
+    </details>
+    <details class="side-group" name="side-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
+        <summary onclick="setTimeout(focusBarcodeInput, 0)"><i class="fas fa-user-tie"></i> المدير والتقارير <span class="side-dot"></span><i class="fas fa-chevron-down side-arrow"></i></summary>
+        <div class="side-group-body" onclick="if (event.target.closest('button')) this.parentElement.open = false">
+    <button class="btn-action btn-shift" onclick="openShiftSummaryModal()">
+        <i class="fas fa-clipboard-check"></i> إغلاق اليوم / الوردية
+    </button>
+    <button class="btn-action btn-reports" onclick="openReportsCenterModal()">
+        <i class="fas fa-chart-bar"></i> التقارير الشاملة
+    </button>
+    <button class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="showDailyReview()">
+        <i class="fas fa-calendar-day"></i> أرشيف مبيعات اليوم
+    </button>
+    <button class="btn-action btn-secondary" style="background: #2980b9; color: white;" onclick="showMonthlyReview()">
+        <i class="fas fa-chart-line"></i> أرشيف المبيعات الشهري
+    </button>
+    <button class="btn-action" style="background: #475569; color: white;" onclick="openStaffModal()">
+        <i class="fas fa-users"></i> الموظفين
+    </button>
+    <button class="btn-action" style="background: #1e293b; color: white;" onclick="runDailyBackup()">
+        <i class="fas fa-download"></i> نسخة احتياطية
+    </button>
     <button onclick="openAdminPassModal()" class="btn-to-admin">
         <i class="fas fa-user-shield"></i> لوحة الإدارة
     </button>
+        </div>
+    </details>
 
     <!-- نافذة حماية لوحة الإدارة -->
     <div id="adminPasswordModal" class="modal-overlay">

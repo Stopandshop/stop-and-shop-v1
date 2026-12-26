@@ -58,6 +58,8 @@
         return p;
     }
 
+    const clean = p => (global.ProductSync && ProductSync.hideAutoImage ? ProductSync.hideAutoImage(p) : p);
+
     // ---------- المحرك ----------
     const state = { db: null, map: new Map(), onProducts: null, onStatus: null, unsubP: null, unsubD: null, stopped: false };
 
@@ -95,7 +97,7 @@
     async function applyBuild(meta) {
         const items = await loadChunks(meta);
         if (state.stopped) return;
-        state.map = new Map(items.map(p => [String(p.id), p]));
+        state.map = new Map(items.map(p => [String(p.id), clean(p)]));
         currentBuildId = meta.buildId;
         emit();
         idbSet('catalog', { buildId: meta.buildId, builtAtMs: meta.builtAtMs, items }).catch(() => {});
@@ -137,7 +139,7 @@
             let cached = null;
             try { cached = await idbGet('catalog'); } catch (e) {}
             if (cached && Array.isArray(cached.items) && cached.items.length) {
-                state.map = new Map(cached.items.map(p => [String(p.id), p]));
+                state.map = new Map(cached.items.map(p => [String(p.id), clean(p)]));
                 currentBuildId = cached.buildId || null;
                 emit();
             }

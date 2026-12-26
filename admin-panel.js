@@ -150,9 +150,7 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
 
         // ---- الصور ----
         panels.images.append(cards([
-            card('📷', '#e84855', 'تصوير سريع', 'امسح الباركود، صوّر، وبتنحفظ لحالها', () => openQuickPhotoMode()),
-            card('🌐', '#16a34a', 'جيب الصور بالباركود', 'بيفتّش عن صور للأصناف الناقصة', () => fetchProductImagesByBarcode()),
-            card('👀', '#0ea5e9', 'راجع الصور اللي انجابت', 'وشيل اللي مش مظبوطة', () => reviewFetchedImages())
+            card('📷', '#e84855', 'تصوير سريع', 'امسح الباركود، صوّر، وبتنحفظ لحالها', () => openQuickPhotoMode())
         ]), title('طرق تانية'));
         const imgFiles = el('<div class="ap-files"></div>');
         imgFiles.append(B.img);

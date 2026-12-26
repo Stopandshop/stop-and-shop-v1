@@ -2987,6 +2987,7 @@ async function saveProduct() {
         ...productStamp()
     };
 
+    if (image && image !== (existingProduct?.image || '')) data.imageSource = 'link'; // صورة حطّها صاحب المحل بإيدو
     if (!id && !existingProduct) {
         data.createdAt = Date.now();
     } else if (existingProduct?.createdAt) {
@@ -5716,7 +5717,7 @@ async function imgImportRead(file) {
             const name = nameI >= 0 ? String(r[nameI] || '').trim() : '';
             if (!url && !code && !name) continue;
             plan.total++;
-            if (!/^https?:\/\/\S+$/i.test(url) || /via\.placeholder|placehold|unsplash|flaticon\.com\/512\/679/i.test(url)) { plan.badUrl++; continue; }
+            if (!/^https?:\/\/\S+$/i.test(url) || /via\.placeholder|placehold|unsplash|flaticon\.com\/512\/679|\/\/images\.open\w+facts\.org/i.test(url)) { plan.badUrl++; continue; }
             if (/^\d+([.,]\d+)?e\+?\d+$/i.test(code)) { plan.spoiled.push({ code: r[bcI], name, url }); continue; }
 
             let hit = code ? byCode.get(code) : null;

@@ -104,6 +104,13 @@
         const t = new Date(v).getTime();
         return isNaN(t) ? 0 : t;
     }
+    // صور Open Food Facts انجابت أوتوماتيكياً وصاحب المحل ما بدّو ياها (2026-12-26): منخبّيها بكل الصفحات وبيطلع الشعار.
+    // هيك بلا آلاف الكتابات بـ Firebase. صورو هو (كاميرا، استديو، رابط) ما بتنلمس، حتى لو حط رابط من نفس الموقع بإيدو.
+    const AUTO_IMG = /^https?:\/\/images\.open(food|beauty|products|petfood)facts\.org\//i;
+    function hideAutoImage(p) {
+        if (p && typeof p.image === 'string' && p.imageSource !== 'link' && AUTO_IMG.test(p.image)) p.image = '';
+        return p;
+    }
     // تحويل Timestamp إلى أرقام حتى تُحفظ في IndexedDB بشكل سليم
     function sanitize(data, docId) {
         const out = {};
@@ -112,7 +119,7 @@
             out[k] = (v && typeof v === 'object' && typeof v.toMillis === 'function') ? v.toMillis() : v;
         });
         out.id = String(docId);
-        return out;
+        return hideAutoImage(out);
     }
 
     // وقت السيرفر الحقيقي (لا نعتمد على ساعة الجهاز التي قد تكون خاطئة)
@@ -480,6 +487,7 @@
     }
 
     const ProductSync = {
+        hideAutoImage,
         /**
          * يبدأ المزامنة. onProducts(list, changedIds) تُستدعى فوراً بالنسخة المحلية ثم مع كل تغيير.
          */
@@ -493,7 +501,7 @@
             // 1) عرض فوري من IndexedDB (بدون أي قراءة من Firebase)
             try {
                 const local = await idbGetAll();
-                local.forEach(p => state.map.set(p.id, p));
+                local.forEach(p => state.map.set(p.id, hideAutoImage(p)));
             } catch (e) { console.warn('[ProductSync] idb read', e); }
             // آخر تصفير مخزون معروف (حتى بلا إنترنت الكاشير بيعرف شو انجرد وشو لأ)
             try { const r = await metaGet('stockReset'); if (r && r.resetId) state.stockReset = r; } catch (e) {}
@@ -503,7 +511,7 @@
                 for (const k of OLD_LS_KEYS) {
                     try {
                         const old = JSON.parse(localStorage.getItem(k) || '[]');
-                        old.forEach(p => { if (p && p.id) state.map.set(String(p.id), Object.assign({}, p, { id: String(p.id) })); });
+                        old.forEach(p => { if (p && p.id) state.map.set(String(p.id), hideAutoImage(Object.assign({}, p, { id: String(p.id) }))); });
                         if (state.map.size) break;
                     } catch (e) {}
                 }

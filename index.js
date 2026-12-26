@@ -1525,7 +1525,10 @@ function filterByCategory(category, btn) {
         return bTime - aTime;
     });
 
-    displayProducts(filtered);
+    // 50 بـ 50 مع النزول، متل البحث
+    displayedProductsCount = 50;
+    activeFilteredProducts = [...filtered];
+    displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
 }
 
 function updateCartCount() {
@@ -1781,7 +1784,7 @@ async function removeFromCart(index) {
             // 6. تحديث عرض المنتجات (UI) ليعكس الكمية الصحيحة
             // في حالة onSnapshot، الواجهة ستتحدث تلقائياً، ولكن استدعاءها هنا يضمن السلاسة
             if (typeof displayProducts === "function") {
-                displayProducts(products); 
+                displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
             } else if (typeof renderProducts === "function") {
                 renderProducts(products);
             }
@@ -7826,17 +7829,19 @@ function displayProducts(productsList) {
         const cleanBarcode = String(product.barcode || '').trim();
         const cleanName = String(product.name || '').trim().toLowerCase();
 
-        if (cleanBarcode && seenBarcodes.has(cleanBarcode)) {
-            return false;
+        // نفس الاسم بباركود مختلف = نوع تاني (طعمة أو وزن)، ولازم يبيّن. والإدارة بتشوف حتى السجلين على نفس الباركود
+        if (cleanBarcode) {
+            if (!isAdmin && seenBarcodes.has(cleanBarcode)) return false;
+            seenBarcodes.add(cleanBarcode);
+        } else {
+            if (cleanName && seenNames.has(cleanName)) return false;
+            if (cleanName) seenNames.add(cleanName);
         }
-        if (cleanName && seenNames.has(cleanName)) {
-            return false;
-        }
-
-        if (cleanBarcode) seenBarcodes.add(cleanBarcode);
-        if (cleanName) seenNames.add(cleanName);
         return true;
     });
+    // أنواع إلها نفس الاسم: منكتب الباركود تحت الاسم حتى الزبون يميّز بينهن
+    const nameCount = {};
+    uniqueProducts.forEach(p => { const k = String(p.name || '').trim().toLowerCase(); nameCount[k] = (nameCount[k] || 0) + 1; });
 
     uniqueProducts.forEach(product => {
         const priceLBP = (parseFloat(product.price) || 0) * exchangeRate;
@@ -7914,6 +7919,7 @@ function displayProducts(productsList) {
             ${badgeHTML} <img src="${productImageSrc(product)}" loading="lazy" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}';this.classList.add('img-fallback')" class="${productImageSrc(product) === PRODUCT_FALLBACK_IMG ? 'img-fallback' : ''}">
             ${adminButtons}
             <h3>${product.name}</h3>
+            ${product.barcode && nameCount[String(product.name || '').trim().toLowerCase()] > 1 ? `<p class="same-name-code" dir="ltr" style="margin:-4px 0 6px;font-size:.72rem;color:#64748b;">🔖 ${xEscImg(String(product.barcode))}</p>` : ''}
             ${product.nameAr && product.nameAr !== product.name ? `<p style="margin:-4px 0 6px;font-size:.8rem;color:#64748b;font-weight:bold;">${xEscImg(product.nameAr)}</p>` : ''}
             <div class="price-container">
                 <div style="display: flex; align-items: center; justify-content: center; gap: 8px;">

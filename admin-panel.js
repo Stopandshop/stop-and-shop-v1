@@ -144,7 +144,9 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
             $(id)?.before(el(`<label class="ap-label" for="${id}">${t}</label>`));
         });
         B.stock.classList.add('ap-box');
-        panels.products.append(finder, form, B.stock);
+        panels.products.append(finder, form, cards([
+            card('👯', '#be123c', 'أصناف مسجّلة مرتين', 'نفس الباركود بسعرين: ادمجهن بسجل واحد', () => openDupMerge())
+        ]), B.stock);
 
         // ---- الصور ----
         panels.images.append(cards([
@@ -299,4 +301,160 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
 
     window.openAdminTab = openTab;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build); else build();
+})();
+
+// ============================================================
+// 👯 أصناف مسجّلة مرتين: نفس الباركود بسجلين (وأوقات بسعرين)
+//    منخلّي السجل اللي رقمو هو الباركود، مناخد السعر اللي اختارو المدير، ومنشيل التاني.
+//    (حذف واحد منهن بإيدك من زر الحذف بيشيل التنين، لأنو بيمحي بالباركود)
+// ============================================================
+(function () {
+    'use strict';
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+    const codeOf = p => String(p.barcode || p.id || '').trim();
+    const num = v => Number(v) || 0;
+    const goodImg = s => /^https:/i.test(s || '') && !/dummyjson|placeholder/i.test(s);
+    const usd = p => '$' + num(p.price).toFixed(2);
+    let pairs = [], busy = false;
+
+    function findPairs(list) {
+        const g = new Map();
+        list.forEach(p => { const c = codeOf(p); if (c) g.has(c) ? g.get(c).push(p) : g.set(c, [p]); });
+        const out = { same: [], other: [] };
+        g.forEach((v, code) => {
+            if (v.length < 2) return;
+            const keep = v.find(p => String(p.id) === code), drop = v.find(p => p !== keep);
+            // سجلين لصنفين مختلفين على نفس الرقم، أو أكتر من سجلين: ما مندمج
+            if (!keep || v.length > 2 || !prodNameSimilar(keep.name, drop.name)) return out.other.push({ code, list: v });
+            // المقترح: السجل اللي إلو سعر بالليرة والتاني لأ (هيدا اللي إجا من النظام)
+            const pick = num(drop.priceLBP) > 0 && !(num(keep.priceLBP) > 0) ? 'drop' : num(keep.priceLBP) > 0 && !(num(drop.priceLBP) > 0) ? 'keep' : num(keep.price) === num(drop.price) ? 'keep' : '';
+            out.same.push({ code, keep, drop, pick });
+        });
+        out.same.sort((a, b) => Math.abs(b.keep.price - b.drop.price) - Math.abs(a.keep.price - a.drop.price));
+        return out;
+    }
+
+    // شو بينكتب على السجل اللي بيضل (k = بيضل، d = بينشال، pick = صاحب السعر الصح)
+    function mergedFields(k, d, pick, rate) {
+        const src = pick === 'drop' ? d : k, alt = src === d ? k : d;
+        const price = num(src.price), upd = { price, pushNotifiedPrice: price, barcode: codeOf(k) };
+        upd.priceLBP = num(src.priceLBP) > 0 ? num(src.priceLBP) : Math.round(price * rate / 500) * 500;
+        const cost = num(src.cost) || num(alt.cost);
+        if (cost > 0) upd.cost = cost;
+        if (src === d) { upd.name = src.name; upd.oldPrice = src.oldPrice || null; }
+        const imgs = [src.image, alt.image].filter(goodImg);
+        const image = imgs.find(i => !/openfoodfacts/i.test(i)) || imgs[0];
+        if (image && image !== k.image) upd.image = image;
+        const category = [src.category, alt.category].find(c => c && c !== 'عام');
+        if (category && category !== k.category) upd.category = category;
+        ['nameAr', 'minStock', 'quickProduct', 'stockWh', 'whCountedAt', 'whCountedBy'].forEach(f => { if (d[f] && !k[f]) upd[f] = d[f]; });
+        if (d.unitType === 'box' && k.unitType !== 'box') ['unitType', 'linkedPieceId', 'piecesPerBox'].forEach(f => { if (d[f]) upd[f] = d[f]; });
+        return upd;
+    }
+
+    function draw(msg) {
+        let box = document.getElementById('dup-merge');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'dup-merge';
+            box.dir = 'rtl';
+            box.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:12px;font-family:Tajawal,sans-serif;color:#1e293b;';
+            box.addEventListener('click', onClick);
+            document.body.appendChild(box);
+        }
+        const n = pairs.same.filter(x => x.pick).length;
+        const btn = (i, w, p, on) => `<button type="button" data-i="${i}" data-w="${w}" style="flex:1;min-width:105px;padding:8px;border-radius:10px;cursor:pointer;font-family:inherit;border:2px solid ${on ? '#16a34a' : '#cbd5e1'};background:${on ? '#dcfce7' : '#fff'};color:#1e293b;"><b style="font-size:1.1rem;">${on ? '✓ ' : ''}${usd(p)}</b><br><small>${num(p.priceLBP) > 0 ? num(p.priceLBP).toLocaleString('en-US') + ' ل.ل' : 'بلا سعر ليرة'}</small></button>`;
+        const old = box.querySelector('.dm-list'), top = old ? old.scrollTop : 0;
+        box.innerHTML = `<div style="background:#fff;border-radius:16px;width:min(680px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;">
+            <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:8px;align-items:center;"><b style="font-size:1.1rem;">👯 أصناف مسجّلة مرتين (${pairs.same.length})</b><button type="button" data-x="1" style="border:0;background:#f1f5f9;border-radius:8px;padding:8px 12px;cursor:pointer;color:#1e293b;">✕</button></div>
+            <div style="padding:10px 16px;background:#fff7ed;font-size:.92rem;line-height:1.7;">اختار <b>السعر الصح</b> لكل صنف. الأخضر هو المقترح، وفيك تغيّرو. اكبس الأخضر مرة تانية لتترك الصنف متل ما هو.</div>
+            <div class="dm-list" style="overflow:auto;padding:10px 16px;flex:1;">
+            ${pairs.same.map((x, i) => `<div style="border-bottom:1px solid #eef2f7;padding:10px 0;"><b>${esc(x.keep.name)}</b> <small dir="ltr" style="color:#64748b;">${esc(x.code)}</small><div style="display:flex;gap:8px;margin-top:6px;">${btn(i, 'drop', x.drop, x.pick === 'drop')}${btn(i, 'keep', x.keep, x.pick === 'keep')}</div></div>`).join('') || '<p>✅ ما في أصناف مسجّلة مرتين.</p>'}
+            ${pairs.other.length ? `<p style="margin-top:14px;"><b>⚠️ رقم واحد لصنفين مختلفين (ما مندمجهن):</b><br>${pairs.other.map(o => esc(o.code) + ': ' + o.list.map(p => esc(p.name) + ' ' + usd(p)).join(' / ')).join('<br>')}</p>` : ''}
+            </div>
+            <div style="padding:12px 16px;border-top:1px solid #e2e8f0;"><div id="dm-msg" style="font-weight:bold;margin-bottom:6px;">${msg || ''}</div>
+            ${pairs.same.length ? `<button type="button" data-go="1" ${busy || !n ? 'disabled' : ''} style="width:100%;border:0;border-radius:10px;padding:13px;font-weight:bold;font-size:1rem;font-family:inherit;cursor:pointer;color:#fff;background:${busy || !n ? '#94a3b8' : '#16a34a'};">${busy ? '⏳ لحظة...' : 'ادمج ' + n + ' صنف'}</button>` : ''}</div></div>`;
+        box.querySelector('.dm-list').scrollTop = top;
+    }
+
+    function onClick(e) {
+        if (busy) return;
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.x) return document.getElementById('dup-merge').remove();
+        if (b.dataset.go) return run();
+        const x = pairs.same[+b.dataset.i];
+        x.pick = x.pick === b.dataset.w ? '' : b.dataset.w;
+        draw();
+    }
+
+    async function run() {
+        const list = pairs.same.filter(x => x.pick);
+        if (!list.length || busy) return;
+        if (!confirm(`رح يندمج ${list.length} صنف، كل واحد بسجل واحد وبالسعر الأخضر.\n\nرح تنزل نسخة احتياط على جهازك قبل.\nكمّل؟`)) return;
+        busy = true; draw('⏳ عم نتأكد من السحابة...');
+        let done = 0, skipped = 0;
+        try {
+            const col = db.collection('products'), rate = typeof exchangeRate === 'number' && exchangeRate > 0 ? exchangeRate : 90000;
+            const waiting = new Set(adminEditsGet().map(e => String(e.docId)));
+            // منقرا السجلين من السحابة، مش من نسخة الجهاز
+            const fresh = await Promise.all(list.map(async x => {
+                const [k, d] = await Promise.all([col.doc(String(x.keep.id)).get({ source: 'server' }), col.doc(String(x.drop.id)).get({ source: 'server' })]);
+                return { x, k: k.exists ? k.data() : null, d: d.exists ? d.data() : null };
+            }));
+            const ok = fresh.filter(({ x, k, d }) => k && d && num(k.price) === num(x.keep.price) && num(d.price) === num(x.drop.price)
+                && !waiting.has(String(x.keep.id)) && !waiting.has(String(x.drop.id)));
+            skipped = fresh.length - ok.length;
+            if (ok.length) {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([JSON.stringify(ok.map(o => ({ code: o.x.code, pick: o.x.pick, keepId: String(o.x.keep.id), dropId: String(o.x.drop.id), keep: o.k, drop: o.d })), null, 1)], { type: 'application/json' }));
+                a.download = 'احتياط-الأصناف-المكررة-' + new Date().toISOString().slice(0, 10) + '.json';
+                a.click();
+            }
+            for (let i = 0; i < ok.length; i += 100) {
+                const part = ok.slice(i, i + 100), batch = db.batch(), after = [];
+                part.forEach(({ x, k, d }) => {
+                    const keepId = String(x.keep.id), dropId = String(x.drop.id);
+                    const upd = mergedFields({ ...k, id: keepId }, { ...d, id: dropId }, x.pick, rate), local = { ...upd };
+                    const more = num(d.stock);
+                    if (more > 0) {
+                        upd.stock = firebase.firestore.FieldValue.increment(more);
+                        local.stock = num(k.stock) + more;
+                        upd.isOutOfStock = local.isOutOfStock = local.stock <= 0;
+                        if (d.lastCountedAt && !k.lastCountedAt) upd.lastCountedAt = local.lastCountedAt = d.lastCountedAt;
+                    }
+                    batch.update(col.doc(keepId), { ...upd, ...productStamp() });
+                    batch.delete(col.doc(dropId));
+                    markProductDeleted(dropId, batch);
+                    // الصناديق المربوطة بالسجل اللي انشال بتصير مربوطة باللي ضل
+                    products.filter(p => String(p.linkedPieceId || '') === dropId).forEach(p => {
+                        batch.update(col.doc(String(p.id)), { linkedPieceId: keepId, ...productStamp() });
+                        after.push({ id: String(p.id), linkedPieceId: keepId });
+                    });
+                    after.push({ id: keepId, ...local });
+                });
+                await batch.commit();
+                const gone = new Set(part.map(o => String(o.x.drop.id)));
+                products = products.filter(p => !gone.has(String(p.id)));
+                after.forEach(u => { const p = products.find(q => String(q.id) === u.id); if (p) Object.assign(p, u); });
+                if (window.ProductSync) ProductSync.putLocal(after);
+                done += part.length;
+            }
+            busy = false;
+            pairs = findPairs(products);
+            draw(`✅ اندمج ${done} صنف.${skipped ? ' ⚠️ ' + skipped + ' تركناهن لأن تغيّرو هلق، سكّر الشباك وجرّب بعد شوي.' : ''} السعر بيوصل للموقع خلال شي 10 دقايق.`);
+        } catch (e) {
+            console.error('dup merge', e);
+            busy = false;
+            pairs = findPairs(products);
+            draw(`❌ وقف بعد ${done}: ${/quota|exhausted/i.test((e.code || '') + e.message) ? 'خلصت حصة اليوم، جرّب بكرا بعد الـ 10 الصبح.' : esc(e.message || e)} اللي ما اندمج بعدو متل ما كان.`);
+        }
+    }
+
+    window.openDupMerge = function () {
+        if (!isAdmin) return alert('لازم تكون بوضع الإدارة');
+        if (productsSource !== 'full' || !ProductSync.size || products.length < 100) return alert('⏳ استنّى لتتحمّل كل الأصناف وجرّب كمان مرة');
+        pairs = findPairs(products);
+        draw();
+    };
 })();

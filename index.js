@@ -3949,6 +3949,7 @@ window.addEventListener('load', () => {
         if (!isInstalled) {
             const installMsg = document.createElement('div');
             installMsg.style = "position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); color:white; padding:12px 20px; border-radius:30px; z-index:10000; font-size:13px; white-space:nowrap; border:1px solid #e74c3c;";
+            installMsg.className = 'install-tip';
             installMsg.innerHTML = "✨ ثبّت التطبيق الآن لتجربة تسوق أسرع! <button id='btn-ok' style='background:#e74c3c; border:none; color:white; padding:4px 10px; border-radius:15px; margin-right:10px; cursor:pointer;'>كيف؟</button>";
             document.body.appendChild(installMsg);
 

@@ -1194,7 +1194,7 @@
         <h3 style="margin-top: 0; margin-bottom: 5px; color: var(--primary); display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 1.4rem;">
             <i class="fas fa-file-invoice"></i> مراجعة والبحث عن الفواتير المحفوظة
         </h3>
-        <p style="font-size: 0.95rem; color: #718093; margin-bottom: 20px;">📴 فواتير هالجهاز محفوظة عليه، وبتفتح بلا نت. لتجيب فواتير الأجهزة التانية اكبس ☁️ (بدها نت).</p>
+        <p style="font-size: 0.95rem; color: #718093; margin-bottom: 20px;">📴 فواتير هالجهاز محفوظة عليه، وبتفتح بلا نت. بتفتح على كل فواتير اليوم. لتجيب فواتير الأجهزة التانية اكبس ☁️ (بدها نت).</p>
         
         <div style="background: #f1f2f6; padding: 15px; border-radius: var(--radius-md); margin-bottom: 25px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border: 1px solid rgba(0,0,0,0.03);">
             <label style="font-weight: 700; color: var(--dark); font-size: 0.95rem;"><i class="fas fa-calendar-alt" style="color:var(--primary);"></i> اختر التاريخ المطلوب:</label>
@@ -1203,14 +1203,18 @@
             <button type="button" onclick="searchInvoicesByDate()" style="background: var(--primary-gradient); color: white; border: none; padding: 9px 20px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-size: 0.95rem; display: inline-flex; align-items: center; gap: 6px; font-weight: bold;">
                 <i class="fas fa-search"></i> ابحث الآن
             </button>
-            <button type="button" onclick="openReviewInvoicesModal()" style="background: #747d8c; color: white; border: none; padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-weight: bold;">
-                عرض الأحدث
+            <button type="button" onclick="showReviewDay(0)" style="background: #16a34a; color: white; border: none; padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-weight: bold;">
+                كل فواتير اليوم
+            </button>
+            <button type="button" onclick="showReviewDay(1)" style="background: #747d8c; color: white; border: none; padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-weight: bold;">
+                مبارح
             </button>
             <button type="button" id="review-cloud-btn" onclick="fetchReviewFromCloud()" style="background: #0284c7; color: white; border: none; padding: 9px 16px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-weight: bold;">
                 ☁️ كل الأجهزة
             </button>
         </div>
         
+        <div id="review-count" style="font-weight:800;color:#0f766e;margin-bottom:10px;"></div>
         <div style="overflow-x: auto;">
             <table style="width: 100%; border-collapse: collapse; text-align: right; font-size: 1rem;">
                 <thead>
@@ -2004,22 +2008,24 @@
         return { sales: await InvoiceStore.list(from, null, 50000), offline, cut };
     }
 
-    let reviewDay = ''; // فاضي = الأحدث
+    let reviewDay = ''; // اليوم المعروض YYYY-MM-DD: كل فواتيره، بلا حد
     function reviewRange() {
-        if (!reviewDay) return [null, null];
         const [y, m, d] = reviewDay.split('-').map(Number);
         return [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)];
     }
 
     async function renderReviewInvoices() {
         const tbody = document.getElementById('review-invoices-tbody');
-        const list = await InvoiceStore.list(...reviewRange(), reviewDay ? 2000 : 60);
+        const list = await InvoiceStore.list(...reviewRange(), 50000);
         window.archivedInvoicesCache = {};
         // 🗑️ الملغاة: الإلغاء ممكن يكون بيوم غير يوم الفاتورة
-        const later = reviewDay && list.length ? await InvoiceStore.list(reviewRange()[0], null, 50000) : list;
+        const later = list.length ? await InvoiceStore.list(reviewRange()[0], null, 50000) : list;
         const voided = new Set(later.filter(v => v.isRefund && String(v.invoiceNumber).startsWith('VOID-')).map(v => v.refundOf));
+        const isToday = reviewDay === localDateKey(new Date()), sold = list.filter(s => !s.isRefund).length;
+        document.getElementById('review-count').textContent = list.length
+            ? `🧾 ${isToday ? 'فواتير اليوم' : 'فواتير ' + reviewDay}: ${sold}${list.length > sold ? ` + ${list.length - sold} مرتجع/إلغاء` : ''} — كلها ظاهرة تحت` : '';
         if (!list.length) {
-            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">${reviewDay ? 'ما في فواتير محفوظة على هالجهاز بهالتاريخ.' : 'ما في فواتير محفوظة على هالجهاز بعد.'}<br>إذا في نت اكبس "☁️ كل الأجهزة".</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:18px;color:#64748b;">${isToday ? 'ما في فواتير اليوم على هالجهاز بعد.' : 'ما في فواتير محفوظة على هالجهاز بهالتاريخ.'}<br>إذا في نت اكبس "☁️ كل الأجهزة".</td></tr>`;
             return;
         }
         tbody.innerHTML = list.map((s, i) => {
@@ -2110,7 +2116,14 @@
         const modal = document.getElementById('reviewInvoicesModal');
         if (!modal) return;
         modal.style.display = 'flex';
-        reviewDay = '';
+        await showReviewDay(0);
+    }
+
+    async function showReviewDay(daysAgo) {
+        const d = new Date();
+        d.setDate(d.getDate() - daysAgo);
+        reviewDay = localDateKey(d);
+        document.getElementById('search-invoice-date').value = reviewDay;
         await renderReviewInvoices();
     }
 
@@ -2125,20 +2138,32 @@
     }
 
     // ☁️ بس لما ينكبس الزر: منجيب فواتير كل الأجهزة ومنحفظها هون، فالمرة الجاية بتبيّن بلا نت
+    // كل اليوم على دفعات، والكبسة التانية بتجيب الجديد بس (حتى ما نصرف من حصة Firebase)
+    const reviewCloudAt = {};
     async function fetchReviewFromCloud() {
         if (!navigator.onLine) { showToast('📴 فواتير الأجهزة التانية بدها نت', 'warning'); return; }
         const btn = document.getElementById('review-cloud-btn');
         btn.disabled = true;
         try {
-            const [from, to] = reviewRange();
-            let q = db.collection("sales");
-            if (from) q = q.where("time", ">=", from).where("time", "<", to);
-            const snap = await cloudWithin(q.orderBy("time", "desc").limit(from ? 500 : 60).get({ source: 'server' }), 15000);
-            await InvoiceStore.put(snap.docs.map(InvoiceStore.fromCloud).filter(Boolean));
+            const day = reviewDay, [from, to] = reviewRange(), PAGE = 500;
+            // time = وقت الرفع: فاتورة انباعت بلا نت ممكن ترتفع تاني يوم، فمندوّر يوم زيادة
+            const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1);
+            let got = 0, size;
+            do {
+                let q = db.collection("sales").where("time", "<", end).orderBy("time", "asc");
+                q = reviewCloudAt[day] ? q.startAfter(reviewCloudAt[day]) : q.startAt(from);
+                const snap = await cloudWithin(q.limit(PAGE).get({ source: 'server' }), 15000);
+                const list = snap.docs.map(InvoiceStore.fromCloud).filter(Boolean);
+                await InvoiceStore.put(list);
+                got += list.filter(s => localDateKey(s.date) === day).length;
+                size = snap.docs.length;
+                if (size) reviewCloudAt[day] = snap.docs[size - 1];
+            } while (size === PAGE);
             await renderReviewInvoices();
-            showToast(`☁️ وصلت ${snap.docs.length} فاتورة وانحفظت على هالجهاز`, 'success');
+            showToast(got ? `☁️ وصلت ${got} فاتورة من السحابة وانحفظت على هالجهاز` : '☁️ ما في فواتير جديدة بالسحابة', 'success');
         } catch (e) {
             console.warn('review cloud', e);
+            await renderReviewInvoices(); // الدفعات اللي وصلت قبل الانقطاع
             showToast('⚠️ ما قدرنا نجيب فواتير الأجهزة التانية. فواتير هالجهاز ظاهرة.', 'warning');
         } finally { btn.disabled = false; }
     }

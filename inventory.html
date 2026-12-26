@@ -669,6 +669,13 @@ function mergeCounts() {
         };
     });
 }
+// وقت العد، ومعو التاريخ إذا مش اليوم
+function countTime(i) {
+    const d = new Date(i.countedAt);
+    if (isNaN(d)) return '';
+    const t = d.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? 'اليوم ' + t : d.toLocaleDateString('ar-LB', { day: 'numeric', month: 'numeric' }) + ' ' + t;
+}
 const countDiff = i => i.counted === null || i.systemStock === null ? null : i.counted - i.systemStock;
 
 function startSharedSession() {
@@ -1547,7 +1554,7 @@ function renderRecent() {
     const rows = sessionItems().slice(0, 15);
     document.getElementById('recent-body').innerHTML = rows.length ? rows.map(i => `
         <tr onclick="pickProduct('${esc(i.productId)}')" style="cursor:pointer">
-            <td><b>${esc(i.name)}</b></td><td class="num">${i.systemStock ?? '-'}</td><td class="num">${i.counted ?? '-'}</td>
+            <td><b>${esc(i.name)}</b><br><small style="color:var(--muted)">🕒 ${countTime(i)}</small></td><td class="num">${i.systemStock ?? '-'}</td><td class="num">${i.counted ?? '-'}</td>
             <td class="num">${diffCell(countDiff(i))}</td><td class="num">${statusCell(i)}</td>
             <td class="num">${liveStockCell(i)}</td>
         </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:20px;">ابدأ بمسح أول منتج...</td></tr>`;
@@ -1584,7 +1591,11 @@ function renderProgress() {
     const done = Object.keys(mergedItems).length;
     const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
     document.getElementById('progress-fill').style.width = pct + '%';
-    document.getElementById('progress-label').textContent = `تم جرد ${done} من ${total} صنف`;
+    const day = new Date().toDateString(), all = Object.values(mergedItems);
+    const today = all.filter(i => new Date(i.countedAt).toDateString() === day).length;
+    const first = all.map(i => i.countedAt || '').filter(Boolean).sort()[0];
+    document.getElementById('progress-label').textContent = `تم جرد ${done} من ${total} صنف — اليوم: ${today}`
+        + (done > today ? `، وقبل اليوم: ${done - today} (من ${toDateText(first)})` : '');
     document.getElementById('progress-pct').textContent = pct + '%';
 }
 
@@ -1610,7 +1621,7 @@ function renderSession() {
     document.getElementById('session-body').innerHTML = rows.length ? rows.map(i => {
         const d = countDiff(i);
         return `<tr>
-            <td><b>${esc(i.name)}</b><br><small style="color:var(--muted)">${esc(i.category || '')}</small></td>
+            <td><b>${esc(i.name)}</b><br><small style="color:var(--muted)">🕒 ${countTime(i)}${i.category ? ' · ' + esc(i.category) : ''}</small></td>
             <td>${esc(i.barcode || '-')}</td>
             <td class="num">${i.systemStock ?? '-'}</td><td class="num"><b>${i.counted ?? '-'}</b></td>
             <td class="num">${diffCell(d)}</td><td class="num">${d === null ? '-' : money(d * (i.cost || 0))}</td>

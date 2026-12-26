@@ -420,23 +420,62 @@ function setupImgbbKey() {
 }
 window.setupImgbbKey = setupImgbbKey;
 
+let photoUploadSeq = 0, photoUploading = false; // صورة عم تنرفع لصنف ما لازم تنحط على صنف غيرو
 function resetPhotoPreview(src) {
+    photoUploadSeq++; photoUploading = false;
     const pv = document.getElementById('new-image-preview'), st = document.getElementById('photo-upload-status');
     if (st) st.textContent = '';
     if (pv) { if (src && /^https?:/i.test(src)) { pv.src = src; pv.style.display = 'block'; } else { pv.removeAttribute('src'); pv.style.display = 'none'; } }
 }
 
-function captureProductPhoto() {
+// fromGallery = من الاستديو (صور التلفون) أو من ملفات الكمبيوتر، بلا ما تفتح الكاميرا
+function captureProductPhoto(fromGallery) {
     if (!getImgbbKey() && !(CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET)) {
         if (!setupImgbbKey()) return;
     }
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    input.setAttribute('capture', 'environment'); // الكاميرا الخلفية على الموبايل
+    if (!fromGallery) input.setAttribute('capture', 'environment'); // الكاميرا الخلفية على الموبايل
     input.onchange = () => { if (input.files && input.files[0]) uploadProductPhoto(input.files[0]); };
     input.click();
 }
+
+// 🖱️ سحب صورة وإفلاتها على فورم الصنف، أو لزقها بـ Ctrl+V
+function takeDroppedPhoto(file) {
+    if (!getImgbbKey() && !(CLOUDINARY_CLOUD_NAME && CLOUDINARY_UPLOAD_PRESET) && !setupImgbbKey()) return;
+    uploadProductPhoto(file);
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('add-product-form');
+    if (!form) return;
+    const pick = dt => [...((dt && dt.files) || [])].find(f => /^image\//.test(f.type));
+    const mark = on => { form.style.outline = on ? '4px dashed #0f766e' : ''; };
+    const usable = e => [...((e.dataTransfer && e.dataTransfer.types) || [])].some(t => t === 'Files' || t === 'text/html');
+    form.addEventListener('dragover', e => { if (usable(e)) { e.preventDefault(); mark(true); } });
+    form.addEventListener('dragleave', e => { if (!form.contains(e.relatedTarget)) mark(false); });
+    form.addEventListener('drop', async e => {
+        mark(false);
+        if (!usable(e)) return;
+        e.preventDefault();
+        const file = pick(e.dataTransfer);
+        if (file) return takeDroppedPhoto(file);
+        // صورة مسحوبة من صفحة نت: مناخد رابطها
+        const doc = new DOMParser().parseFromString(e.dataTransfer.getData('text/html') || '', 'text/html');
+        const src = (doc.querySelector('img') || { getAttribute: () => '' }).getAttribute('src') || '';
+        const status = document.getElementById('photo-upload-status');
+        if (/^data:image\//i.test(src)) return takeDroppedPhoto(await (await fetch(src)).blob());
+        if (/^https:\/\//i.test(src)) {
+            resetPhotoPreview(src);
+            document.getElementById('new-image').value = src;
+            if (status) { status.textContent = '✅ انحط رابط الصورة. اضغط "حفظ" لتثبيتها على الصنف'; status.style.color = '#16a34a'; }
+        } else if (status) { status.textContent = '❌ هيدا مش صورة'; status.style.color = '#dc2626'; }
+    });
+    form.addEventListener('paste', e => {
+        const file = pick(e.clipboardData);
+        if (file) { e.preventDefault(); takeDroppedPhoto(file); }
+    });
+});
 
 // تصغير الصورة على الجهاز قبل الرفع (أسرع وأوفر وأخف على الزباين): أكبر ضلع 600px، JPEG
 function shrinkImageFile(file, maxSide = 600, quality = 0.8) {
@@ -463,19 +502,25 @@ async function uploadProductPhoto(file) {
     const status = document.getElementById('photo-upload-status');
     const preview = document.getElementById('new-image-preview');
     const field = document.getElementById('new-image');
-    const setStatus = (t, c) => { if (status) { status.textContent = t; status.style.color = c || '#555'; } };
+    const seq = ++photoUploadSeq;
+    const setStatus = (t, c) => { if (status && seq === photoUploadSeq) { status.textContent = t; status.style.color = c || '#555'; } };
+    photoUploading = true;
     try {
         setStatus('⏳ عم نجهّز الصورة...');
         const blob = await shrinkImageFile(file);
+        if (seq !== photoUploadSeq) return;
         if (preview) { preview.src = URL.createObjectURL(blob); preview.style.display = 'block'; }
         setStatus('⏳ عم نرفع الصورة...');
         const url = await uploadImageBlobToHost(blob);
+        if (seq !== photoUploadSeq) return;
         if (field) field.value = url;
         if (preview) preview.src = url;
         setStatus('✅ انرفعت! اضغط "حفظ" لتثبيت الصورة على الصنف', '#16a34a');
     } catch (e) {
         console.error('رفع الصورة', e);
         setStatus('❌ ما زبط الرفع: ' + (e.message || e), '#dc2626');
+    } finally {
+        if (seq === photoUploadSeq) photoUploading = false;
     }
 }
 
@@ -1159,6 +1204,7 @@ function qpRenderCard(statusHtml, statusClass) {
         <div class="qp-actions">
             ${live ? '<button type="button" class="qp-shoot" onclick="qpCaptureLive()">📸 صوّر</button>' : ''}
             <button type="button" class="${live ? 'qp-alt' : 'qp-shoot'}" onclick="qpCaptureNative()">${qpIsTouch() ? '📷 كاميرا التلفون' : '🖼️ اختار صورة'}</button>
+            ${qpIsTouch() ? '<button type="button" class="qp-alt" onclick="qpCaptureNative(true)">🖼️ من الاستديو</button>' : ''}
             <button type="button" class="qp-alt" data-cancel="1">✖ رجوع</button>
         </div>
         <div id="qp-card-status" class="${qpEsc(statusClass || '')}">${statusHtml || ''}</div>`;
@@ -1211,14 +1257,14 @@ async function qpCaptureLive() {
 }
 
 // 📷 تطبيق الكاميرا تبع التلفون (أوضح) — أو اختيار صورة عالكمبيوتر
-function qpCaptureNative() {
+function qpCaptureNative(fromGallery) {
     const p = qp.product;
     if (!p || qp.busy) return;
     const touch = qpIsTouch();
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    if (touch) input.setAttribute('capture', 'environment');
+    if (touch && !fromGallery) input.setAttribute('capture', 'environment');
     let back = false;
     const comeBack = () => { if (back) return; back = true; setTimeout(qpEnsureScanner, 300); };
     input.onchange = async () => {
@@ -2843,6 +2889,7 @@ toggleBoxLinkFields();
     document.getElementById('new-name').focus();
 }
 async function saveProduct() {
+    if (photoUploading) return alert('⏳ الصورة بعدها عم تنرفع — نطور ثواني واضغط حفظ');
     const idInput = document.getElementById('edit-product-id');
     const id = idInput ? idInput.value.trim() : "";
 

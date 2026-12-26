@@ -156,7 +156,7 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
         imgFiles.append(B.img);
         // زرّين قدام ما كانوا يشتغلوا أبداً (دوالهم مش موجودة): واحد صار بحث Google، والتاني انشال
         autoImg.remove();
-        const finderBtn = $('find-product-image-btn');
+        const finderBtn = form.querySelector('#find-product-image-btn'); // الفورم بهاللحظة برّا الصفحة، فـ $ ما بتلاقيه
         if (finderBtn) {
             finderBtn.removeAttribute('onclick');
             finderBtn.textContent = '🔎 فتّش عن صورة بـ Google';

@@ -2936,6 +2936,13 @@ async function saveProduct() {
         return;
     }
 
+    const wrongEntry = window.ProductSync ? ProductSync.entryProblem(name, price) : '';
+    if (wrongEntry) return alert('❌ ' + wrongEntry);
+    // ما منخلّي صنفين على نفس الباركود
+    const twin = id && barcode && Array.isArray(products) ? products.find(p => String(p.id) !== id && String(p.barcode || '').trim() === barcode) : null;
+    const before = twin ? products.find(p => String(p.id) === id) : null;
+    if (twin && String((before && before.barcode) || '').trim() !== barcode) return alert(`❌ هيدا الباركود مسجّل لصنف تاني: ${twin.name} ($${(Number(twin.price) || 0).toFixed(2)})\n\nعدّل هيداك الصنف بدل ما تعمل واحد جديد.`);
+
     if (typeof calculateProfit === "function") calculateProfit();
 
     const unitType = document.getElementById('product-unit-type')?.value || 'piece';
@@ -6033,7 +6040,7 @@ async function newProdImportRead(file) {
             const n = imgNormName(p.name);
             if (n) byName.set(n, p);
         });
-        const plan = { add: [], exists: 0, looseExists: [], sameName: [], noCode: 0, spoiled: [], badPrice: [], dupInFile: 0, file };
+        const plan = { add: [], twinName: 0, exists: 0, looseExists: [], sameName: [], noCode: 0, spoiled: [], badPrice: [], dupInFile: 0, file };
         const seen = new Set();
         for (let i = 1; i < rows.length; i++) {
             const r = rows[i];
@@ -6049,7 +6056,9 @@ async function newProdImportRead(file) {
             const loose = code.replace(/^0+/, '');
             // بالـ system: 22 و 022 أصناف مختلفة. منعتبرو موجود بس إذا الاسم كمان بيشبه
             if (loose && byLoose.has(loose) && prodNameSimilar(name, byLoose.get(loose).name)) { plan.looseExists.push({ code: raw, name, site: byLoose.get(loose) }); continue; }
-            if (byName.has(imgNormName(name))) { plan.sameName.push({ code: raw, name, site: byName.get(imgNormName(name)) }); continue; }
+            // نفس الاسم بس باركود تاني = صنف تاني (طعمة أو وزن). قبل كنا نتركو، وكان ينطلب يندخل بالإيد
+            const nameTwin = byName.get(imgNormName(name));
+            if (nameTwin) plan.twinName++;
             let price = usdI >= 0 ? newProdNum(r[usdI]) : NaN;
             let priceLBP = lbpI >= 0 ? newProdNum(r[lbpI]) : NaN;
             if (!(price > 0) && priceLBP > 0) price = Math.round((priceLBP / rate) * 100) / 100;
@@ -6057,7 +6066,8 @@ async function newProdImportRead(file) {
             if (!(priceLBP > 0)) priceLBP = Math.round((price * rate) / 500) * 500;
             const cost = costI >= 0 ? Math.max(0, newProdNum(r[costI]) || 0) : 0;
             const stock = qtyI >= 0 ? Math.max(0, Math.floor(newProdNum(r[qtyI]) || 0)) : 0;
-            plan.add.push({ docId: newProdDocId(raw), code: raw, name, price, priceLBP, cost, stock });
+            if (price >= 500) { plan.badPrice.push({ code: raw, name }); continue; }
+            plan.add.push({ docId: newProdDocId(raw), code: raw, name, price, priceLBP, cost, stock, category: (nameTwin && nameTwin.category) || 'عام' });
         }
         // الصنف اللي باركودو بالموقع موجود أصلاً كرقم بالملف ما منصلّحو (ما منلعب فيه)، وكل صنف بالموقع بينصلّح مرّة وحدة
         const claimed = new Set();
@@ -6073,12 +6083,12 @@ async function newProdImportRead(file) {
         const skipped = plan.looseExists.length + plan.sameName.length + plan.spoiled.length + plan.badPrice.length;
         say(`<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px;line-height:1.9;color:#1e293b;">
             <b>📄 ${xEscImg(file.name)}</b><br>
-            ➕ أصناف جديدة رح تنزاد: <b style="color:#ea580c;font-size:1.1rem;">${plan.add.length}</b>${short ? ` (منهن ${short} باركودها رقمين أو 3)` : ''}<br>
+            ➕ أصناف جديدة رح تنزاد: <b style="color:#ea580c;font-size:1.1rem;">${plan.add.length}</b>${short ? ` (منهن ${short} باركودها رقمين أو 3)` : ''}${plan.twinName ? ` — ${plan.twinName} منهن إلن نفس اسم صنف موجود بس باركود تاني` : ''}<br>
             🔒 موجودة بالموقع وما رح تنلمس: <b>${plan.exists}</b><br>
             ${plan.looseExists.length ? `<div style="background:#fef3c7;border-radius:8px;padding:8px;margin:4px 0;">🔧 <b>${plan.looseExists.length}</b> صنف موجود بالموقع بس الصفر ناقص من الباركود (مثلاً <b>${xEscImg(plan.looseExists[0].site.barcode || plan.looseExists[0].site.id)}</b> بدل <b>${xEscImg(plan.looseExists[0].code)}</b>).<br>
                 <b>صلّحهن أول</b> (بيتغيّر الباركود بس، الصورة والسعر والكمية بيضلّو)، وبعدها بيرجع يقرا الملف لحالو.<br>
                 <button type="button" onclick="newProdFixZeros()" style="background:#d97706;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-weight:bold;cursor:pointer;font-family:inherit;margin-top:4px;">🔧 رجّع الصفر لـ ${plan.looseExists.length} باركود</button></div>` : ''}
-            ${plan.sameName.length ? `⚠️ في صنف بالموقع بنفس الاسم (تركناها حتى ما تتكرّر): ${plan.sameName.length}<br>` : ''}
+            ${plan.sameName.length ? `⚠️ في صنف بالموقع بباركود قريب (تركناها حتى ما تتكرّر): ${plan.sameName.length}<br>` : ''}
             ${plan.badPrice.length ? `💲 بلا سعر (تركناها): ${plan.badPrice.length}<br>` : ''}
             ${plan.spoiled.length ? `❌ باركود خربان من Excel: ${plan.spoiled.length}<br>` : ''}
             ${plan.noCode ? `· بلا باركود: ${plan.noCode}` : ''}${plan.dupInFile ? ` · مكرّرة بالملف: ${plan.dupInFile}` : ''}<br>
@@ -6099,7 +6109,7 @@ function newProdDownloadReport() {
     const rows = [['barcode', 'name', 'price_usd', 'stock', 'الحالة', 'الصنف بالموقع']];
     plan.add.forEach(x => rows.push([x.code, x.name, x.price, x.stock, 'جديد رح ينزاد', '']));
     plan.looseExists.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: باركود قريب موجود', `${x.site.barcode || x.site.id} — ${x.site.name || ''}`]));
-    plan.sameName.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: نفس الاسم موجود', `${x.site.barcode || x.site.id} — ${x.site.name || ''}`]));
+    plan.sameName.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: باركود قريب موجود بصنف تاني', `${x.site.barcode || x.site.id} — ${x.site.name || ''}`]));
     plan.badPrice.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: بلا سعر', '']));
     plan.spoiled.forEach(x => rows.push([x.code, x.name, '', '', 'تركناه: الباركود خربان', '']));
     namesCsvDownload(rows, `اصناف-جديدة-${new Date().toISOString().slice(0, 10)}.csv`);
@@ -6176,7 +6186,7 @@ async function newProdImportRun() {
                 const now = Date.now();
                 const data = {
                     id: x.docId, name: x.name, price: x.price, priceLBP: x.priceLBP, cost: x.cost,
-                    category: 'عام', image: '', barcode: x.code, stock: x.stock, isOutOfStock: x.stock <= 0,
+                    category: x.category || 'عام', image: '', barcode: x.code, stock: x.stock, isOutOfStock: x.stock <= 0,
                     oldPrice: null, unitType: 'piece', linkedPieceId: '', piecesPerBox: 0,
                     createdAt: now, importSource: 'system-new',
                     pushNotifiedPrice: x.price, // ما نبعت 1000 إشعار "صنف جديد"
@@ -6515,6 +6525,9 @@ window.processAndUploadCSV = function() {
             // استخدام نظام الـ Batch المتوافق مع نسخة الـ Compat الحالية لديك في المتجر
             let batch = firebase.firestore().batch(); 
 
+            // إذا الباركود موجود بصنف رقمو غير، منحدّث هيداك الصنف وما منعمل سجل تاني
+            const idByCode = new Map((Array.isArray(products) ? products : []).filter(p => p.barcode).map(p => [String(p.barcode).trim(), String(p.id)]));
+
             for (let i = 1; i < lines.length; i++) {
                 if (!lines[i].trim()) continue;
 
@@ -6551,7 +6564,7 @@ window.processAndUploadCSV = function() {
 
                 // إصلاح خطأ التحديث الذاتي الشامل:
                 // نضمن استخدام صيغة نصية فريدة وثابتة لمنع حدوث خطأ No document to update في مستندات Firebase الجديدة
-                const docId = barcode ? barcode : `product_${id}`;
+                const docId = barcode ? (idByCode.get(barcode) || barcode) : `product_${id}`;
                 const productRef = db.collection('products').doc(docId);
 
                 // حفظ وتحديث السعر والبيانات فوراً مع دمج التغييرات الآمنة

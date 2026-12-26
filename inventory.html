@@ -1349,6 +1349,8 @@ async function saveProductEdits() {
     const minRaw = document.getElementById('edit-min').value;
     const min = minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0);
     if (!name) { toast('اكتب اسم الصنف', 'warning'); document.getElementById('edit-name').focus(); return; }
+    const wrong = ProductSync.entryProblem(name === String(p.name || '').trim() ? '' : name, price);
+    if (wrong) { toast('❌ ' + wrong, 'error'); return; }
     if (newImage.state === 'loading') { toast('⏳ استنّى لتتحمّل الصورة الجديدة', 'warning'); return; }
     if (newImage.state === 'bad') { toast('❌ لينك الصورة مش شغّال. غيّرو أو امسحو', 'error'); return; }
 
@@ -1415,6 +1417,8 @@ async function saveNewProduct() {
     if (barcode && findByCode(barcode)) { toast('هذا الباركود مسجّل لمنتج آخر', 'error'); return; }
 
     const price = currency === 'lbp' ? rawPrice / exchangeRate : rawPrice;
+    const wrong = ProductSync.entryProblem(name, price);
+    if (wrong) { toast('❌ ' + wrong, 'error'); return; }
     const docId = barcode || `product_${Date.now()}`;   // نفس طريقة لوحة الإدارة: المعرّف = الباركود
     savingNew = true;
     try {

@@ -4554,6 +4554,7 @@
             return;
         }
         if (!Number.isFinite(v) || v < 0) { showToast('سعر غير صحيح', 'warning'); return; }
+        if (ProductSync.entryProblem('', v)) { showToast('❌ ' + ProductSync.entryProblem('', v), 'error'); return; }
         if (!navigator.onLine) { showToast('بدها إنترنت لتعديل السعر', 'warning'); return; }
         try {
             const activeRate = typeof rate !== 'undefined' ? rate : 90000;
@@ -4585,6 +4586,8 @@
         if (barcode && findMatchingProduct(barcode)) { showToast('هذا الباركود مستخدم لمنتج آخر بالفعل.', 'warning'); return; }
         const activeRate = typeof rate !== 'undefined' ? rate : 90000;
         const priceUSD = currency === 'lbp' ? rawPrice / activeRate : rawPrice;
+        const wrong = ProductSync.entryProblem(name, priceUSD);
+        if (wrong) { showToast('❌ ' + wrong, 'error'); return; }
         try {
             if (barcode && navigator.onLine) {
                 const duplicate = await Promise.race([
@@ -4684,6 +4687,8 @@
 
         const activeRate = (typeof sellingRate !== 'undefined' && sellingRate > 0) ? sellingRate : ((typeof rate !== 'undefined' && rate > 0) ? rate : 90000);
         const priceUSD = Math.round((currency === 'lbp' ? rawPrice / activeRate : rawPrice) * 100) / 100;
+        const wrong = ProductSync.entryProblem(name, priceUSD);
+        if (wrong) { showToast('❌ ' + wrong, 'error'); document.getElementById(priceUSD >= 500 ? 'np-price' : 'np-name').select(); return; }
         const docId = barcode || ('product_' + Date.now()); // نفس طريقة لوحة الإدارة: المعرّف = الباركود
 
         isSavingNewProduct = true;

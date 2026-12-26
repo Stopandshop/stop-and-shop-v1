@@ -525,6 +525,13 @@
             return { syncAt: firebase.firestore.FieldValue.serverTimestamp(), lastUpdated: Date.now() };
         },
 
+        /** غلطات الإدخال الشائعة: ليرة بخانة الدولار، أو باركود انمسح بخانة السعر أو الاسم. بترجّع نص المشكلة أو '' */
+        entryProblem(name, priceUSD) {
+            if (Number(priceUSD) >= 500) return 'السعر طالع ' + Math.round(priceUSD).toLocaleString('en-US') + ' دولار! إذا السعر بالليرة غيّر العملة لليرة، وإذا انمسح باركود بخانة السعر امسحو';
+            if (/^\d{6,}$/.test(String(name || '').replace(/\s/g, ''))) return 'الاسم طالع رقم باركود. اكتب اسم الصنف';
+            return '';
+        },
+
         /** تسجيل حذف منتج حتى تحذفه باقي الأجهزة من نسختها */
         markDeleted(db, id, batch) {
             const ref = (db || state.db).collection('deleted_products').doc(String(id));

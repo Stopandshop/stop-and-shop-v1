@@ -5706,10 +5706,72 @@
     }
 
     // --- 4. الحفظ الموحّد والمضمون (أونلاين وأوفلاين) ---
+    // 🔁 نفس الفاتورة انحفظت من شوي على هالجهاز؟ منسأل قبل ما تنحفظ مرة تانية
+    function savedJustBefore() {
+        if (addOnSale) return null; // زيادة على فاتورة: مقصودة
+        const since = Date.now() - REPEAT_MS;
+        const recent = getLocalSalesJournal().filter(s => new Date(s.date).getTime() >= since);
+        if (!recent.length) return null;
+        const r = findRepeats([...recent, {
+            invoiceNumber: '*', date: new Date().toISOString(), employee: currentEmployee || 'الكاشير',
+            totalUSD: Number(getCurrentInvoiceTotals().totalUSD) || 0, items: cart
+        }]).get('*');
+        return r && r.sure ? r : null;
+    }
+    let repeatAsking = false;
+    function askRepeat(r) {
+        return new Promise(resolve => {
+            const box = document.createElement('div');
+            box.id = 'repeat-ask';
+            box.setAttribute('dir', 'rtl');
+            box.style.cssText = 'position:fixed;inset:0;z-index:2147482000;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Cairo,sans-serif;';
+            const btn = 'flex:1;min-width:170px;border:none;border-radius:12px;padding:13px;font-family:inherit;font-weight:800;font-size:1rem;color:#fff;cursor:pointer;';
+            box.innerHTML = `<div style="background:#fff;border-radius:18px;padding:22px;max-width:460px;width:100%;text-align:center;">
+                <div style="font-size:2.2rem;">🔁</div>
+                <h3 style="margin:6px 0;color:#c2410c;">هالفاتورة نفسها انحفظت من ${gapText(r.ms)}</h3>
+                <p style="margin:0 0 16px;color:#475569;font-weight:bold;">نفس الأصناف والمبلغ: ${getCurrentInvoiceTotals().totalLBP.toLocaleString()} ل.ل<br><small>#${escapeQuickHtml(r.of)}</small></p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" data-a="no" style="${btn}background:#dc2626;">✋ مكررة، ما تحفظها</button>
+                    <button type="button" data-a="yes" style="${btn}background:#16a34a;">✅ زبون تاني، احفظ</button>
+                </div></div>`;
+            const no = box.querySelector('[data-a="no"]'), yes = box.querySelector('[data-a="yes"]');
+            const done = ok => { window.removeEventListener('keydown', keys, true); box.remove(); resolve(ok); };
+            // الاختصارات والسكانر ما بيشتغلوا ورا السؤال. Enter لحالو ما بيحفظ، حتى ما تنحفظ بالغلط
+            const keys = e => {
+                e.stopImmediatePropagation();
+                if (e.key === 'Escape') { e.preventDefault(); done(false); }
+                else if (e.key === 'Tab' || /^Arrow/.test(e.key)) { e.preventDefault(); (document.activeElement === no ? yes : no).focus(); }
+                else if (e.key === 'Enter' || e.key === ' ') { if (e.repeat || (document.activeElement !== no && document.activeElement !== yes)) e.preventDefault(); }
+                else e.preventDefault();
+            };
+            no.onclick = () => done(false);
+            yes.onclick = () => done(true);
+            window.addEventListener('keydown', keys, true);
+            document.body.appendChild(box);
+            no.focus();
+            playErrorBeep();
+        });
+    }
+
     async function finalizeInvoiceSave(shouldPrint = false) {
         if (!Array.isArray(cart) || cart.length === 0) {
             showToast('⚠️ السلة فارغة!', 'warning');
             return;
+        }
+        if (repeatAsking) return;
+        let repeat = null;
+        try { repeat = savedJustBefore(); } catch (e) { console.warn('repeat check', e); } // الفحص ما لازم يوقّف البيع أبداً
+        if (repeat) {
+            repeatAsking = true;
+            let ok;
+            try { ok = await askRepeat(repeat); } finally { repeatAsking = false; }
+            if (!ok) {
+                window.pendingDebtSale = null; // الدفع انلغى: إذا رجع حفظها بيختار من جديد
+                lastPaymentMeta = null;
+                showToast('✋ ما انحفظت. إذا مكررة فضّي السلة، والأولى محفوظة', 'warning');
+                focusBarcodeInput();
+                return;
+            }
         }
 
         const deviceShortId = POS_DEVICE_ID.replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase();

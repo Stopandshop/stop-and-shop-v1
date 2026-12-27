@@ -1250,7 +1250,7 @@
 
         <!-- المطلوب -->
         <div style="background: linear-gradient(135deg, #1e293b, #334155); color: #fff; border-radius: 12px; padding: 10px 14px; text-align: center; margin-bottom: 10px;">
-            <div style="font-size: 0.8rem; opacity: .85;">المطلوب من الزبون</div>
+            <div id="calc-due-label" style="font-size: 0.8rem; opacity: .85;">المطلوب من الزبون</div>
             <div id="calc-due-lbp" style="font-size: 1.7rem; font-weight: 900; line-height: 1.3;">0 ل.ل</div>
             <div id="calc-due-usd" style="font-size: 0.95rem; font-weight: 700; opacity: .9;">$0.00</div>
         </div>
@@ -2074,8 +2074,9 @@
         if (m.receivedLBP > 0) paid.push(Number(m.receivedLBP).toLocaleString() + ' ل.ل');
         if (!paid.length && m.receivedUSD > 0) paid.push('$' + Number(m.receivedUSD).toFixed(2));
         const debt = m.debtUSD > 0 ? line('#7c3aed', `📒 دين: ${m.debtLBP > 0 ? Number(m.debtLBP).toLocaleString() + ' ل.ل' : '$' + Number(m.debtUSD).toFixed(2)}`) : '';
-        if (!paid.length) return debt || '<div style="font-size:.74rem;color:#94a3b8;">ما انكتب شو دفع</div>';
-        return line('#334155', '💵 دفع: ' + paid.join(' + ')) + (debt || (m.changeLBP > 0
+        const both = m.withPrevLBP > 0 ? line('#0e7490', `➕ دفع عن الفاتورتين سوا (السابقة ${Number(m.withPrevLBP).toLocaleString()} ل.ل)`) : '';
+        if (!paid.length) return both + debt || '<div style="font-size:.74rem;color:#94a3b8;">ما انكتب شو دفع</div>';
+        return line('#334155', '💵 دفع: ' + paid.join(' + ')) + both + (debt || (m.changeLBP > 0
             ? line('#c2410c', `🔄 رجعلو: ${changeText(m)}${m.changeCashUSD > 0 ? '' : ` ($${Number(m.changeUSD || 0).toFixed(2)})`}`)
             : line('#64748b', '🔄 ما رجعلو شي')));
     }
@@ -2247,12 +2248,31 @@
         renderAddOnBanner();
     }
     function clearAddOn() { if (addOnSale) setAddOn(null); }
+    function setAddOnUnpaid(on) {
+        if (!addOnSale) return;
+        setAddOn({ ...addOnSale, unpaid: !!on });
+        syncWishPaymentDisplay();
+        try { pushCustomerDisplay(); } catch (e) {}
+        focusBarcodeInput();
+    }
+    // شو لازم يدفع الزبون هلق: الفاتورة الحالية، ومعها السابقة إذا ما كان دافعها
+    function dueTotals() {
+        const t = getCurrentInvoiceTotals(), prev = addOnSale && addOnSale.unpaid ? addOnSale : null;
+        const prevUSD = prev ? Number(prev.prevUSD) || 0 : 0, prevLBP = prev ? Number(prev.prevLBP) || 0 : 0;
+        return { prevUSD, prevLBP, totalUSD: (Number(t.totalUSD) || 0) + prevUSD, totalLBP: (Number(t.totalLBP) || 0) + prevLBP };
+    }
 
     function renderAddOnBanner() {
         const box = document.getElementById('addon-banner');
         if (!box) return;
         box.style.display = addOnSale ? 'flex' : 'none';
-        box.innerHTML = addOnSale ? `<span>➕ <b>زيادة على الفاتورة #${escapeQuickHtml(addOnSale.root)}</b> — كانت $${addOnSale.prevUSD.toFixed(2)} (${addOnSale.prevLBP.toLocaleString()} ل.ل)<br><small style="color:#475569;">امسح الأغراض الجديدة بس. الزبون بيدفع الزيادة بس.</small></span>
+        if (!addOnSale) { box.innerHTML = ''; return; }
+        const a = addOnSale, t = getCurrentInvoiceTotals(), money = (l, u) => `<bdi>${l.toLocaleString()}</bdi> ل.ل <small>(<bdi>$${u.toFixed(2)}</bdi>)</small>`;
+        box.innerHTML = addOnSale ? `<span style="flex:1;">➕ <b>زيادة على الفاتورة #${escapeQuickHtml(a.root)}</b> <small style="color:#475569;">امسح الأغراض الجديدة بس</small><br>
+            السابقة: ${money(a.prevLBP, a.prevUSD)} + الزيادة: ${money(t.totalLBP, t.totalUSD)}
+            <div id="addon-total" style="font-size:1.15rem;font-weight:900;color:#0e7490;">المجموع سوا: ${money(a.prevLBP + t.totalLBP, a.prevUSD + t.totalUSD)}</div>
+            ${a.debtUSD > 0.004 ? `<small style="color:#7c3aed;font-weight:bold;">📒 السابقة عليها دين $${a.debtUSD.toFixed(2)}: تسديدو من دفتر الديون. هون بيدفع الزيادة بس.</small>`
+            : `<label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-weight:800;color:${a.unpaid ? '#be123c' : '#334155'};"><input type="checkbox" id="addon-unpaid" ${a.unpaid ? 'checked' : ''} onchange="setAddOnUnpaid(this.checked)" style="width:19px;height:19px;"> الزبون ما دفع السابقة${a.unpaid ? ': بيدفع المجموع كلو' : ' (إذا دافعها، بيدفع الزيادة بس)'}</label>`}</span>
             <button type="button" onclick="clearAddOn();focusBarcodeInput();" style="background:#fff;color:#0e7490;border:2px solid #0891b2;border-radius:8px;padding:5px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;white-space:nowrap;">✕ إلغاء الربط</button>` : '';
     }
 
@@ -2274,6 +2294,7 @@
             prevUSD: sum(sales, 'totalUSD') + sum(refunds, 'totalUSD'),
             prevLBP: sum(sales, 'totalLBP') + sum(refunds, 'totalLBP'),
             refundUSD: -sum(refunds, 'totalUSD'),
+            debtUSD: sales.reduce((n, v) => n + (Number((v.debt && v.debt.amountUSD) || (v.paymentMeta && v.paymentMeta.debtUSD)) || 0), 0),
             items: sales.sort((a, b) => (a.date < b.date ? -1 : 1)).flatMap(v => (v.items || []).map(it => ({ name: it.name, qty: it.qty, price: it.price })))
         });
         const phoneEl = document.getElementById('customer-phone');
@@ -2284,7 +2305,7 @@
         closeReviewInvoicesModal();
         if (s.wholesaleName && !wholesaleCustomer) showToast(`📦 الفاتورة الأصلية جملة (${s.wholesaleName}). فعّل زبون الجملة إذا بدك أسعار الجملة`, 'warning');
         else if (refunds.length) showToast('↩️ انتبه: في مرتجع على هالفاتورة من قبل', 'warning');
-        else showToast('➕ امسح الأغراض الجديدة', 'info');
+        else showToast('➕ امسح الأغراض الجديدة. إذا ما كان دافع السابقة، علّم الخانة فوق', 'info');
     }
 
     async function openReviewInvoicesModal() {
@@ -2408,12 +2429,14 @@
     }
 
     async function confirmWishPayment() {
-        const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+        const { totalUSD, prevUSD, prevLBP } = dueTotals();
+        if (prevUSD > 0 && !confirm(`الفاتورة السابقة ($${prevUSD.toFixed(2)}) مسجّلة بالوردية كاش، وهلق عم تندفع Wish.\nالصندوق رح يبيّن ناقص بهالمبلغ آخر النهار. ماشي؟`)) return;
         lastPaymentMeta = {
             method: wholesaleCustomer ? 'Wholesale Wish Money' : 'Wish Money',
             receivedUSD: totalUSD,
             changeUSD: 0,
-            changeLBP: 0
+            changeLBP: 0,
+            withPrevUSD: prevUSD, withPrevLBP: prevLBP
         };
         closeWishModal();
         await finalizeInvoiceSave(true);
@@ -5391,8 +5414,9 @@
 
     // تحديث مبلغ نافذة Wish Money (كانت مفقودة فتوقف renderCart قبل مسح حقل الباركود)
     function syncWishPaymentDisplay() {
+        if (addOnSale) renderAddOnBanner(); // المجموع مع السابقة بيتحدّث مع كل صنف
         try {
-            const { totalUSD, totalLBP } = getCurrentInvoiceTotals();
+            const { totalUSD, totalLBP } = dueTotals();
             const usdEl = document.getElementById('wish-usd-amount');
             const lbpEl = document.getElementById('wish-lbp-amount');
             if (usdEl) usdEl.innerText = '$' + totalUSD.toFixed(2);
@@ -5941,7 +5965,7 @@
         }
 
         // 🖥️ شاشة الزبون: "شكراً" مع المبلغ والباقي
-        if (typeof pushCustomerDisplayThanks === 'function') { try { pushCustomerDisplayThanks(totalLBP, totalUSD, paymentMetaObj); } catch (e) {} }
+        if (typeof pushCustomerDisplayThanks === 'function') { try { const due = dueTotals(); pushCustomerDisplayThanks(due.totalLBP, due.totalUSD, paymentMetaObj); } catch (e) {} }
 
         // ⚡ الفاتورة صارت محفوظة عالجهاز (بالطابور): منفضّي الشاشة فوراً والزبون التاني بيبلّش،
         // والرفع لـ Firebase بيكمّل بالخلفية (إذا فشل بتضل بالطابور وبتنرفع لحالها بعدين)
@@ -6079,7 +6103,7 @@
     }
     // حالة الدفع: المطلوب، شو دفع (دولار + ليرة)، والباقي للزبون أو الناقص — كلو بالليرة متل المعروض عالفاتورة
     function getCalcPaymentState() {
-        const t = getCurrentInvoiceTotals();
+        const t = dueTotals();
         const r = (typeof rate !== 'undefined' && Number(rate) > 0) ? Number(rate) : 90000;
         const dueLBP = Number(t.totalLBP) || 0;
         const dueUSD = Number(t.totalUSD) || 0;
@@ -6136,6 +6160,9 @@
             const debtBtn = document.getElementById('calc-debt-btn');
             const dueL = document.getElementById('calc-due-lbp');
             const dueU = document.getElementById('calc-due-usd');
+            const prevDue = dueTotals(), dueLabel = document.getElementById('calc-due-label');
+            if (dueLabel) dueLabel.innerText = prevDue.prevLBP > 0
+                ? `المطلوب: السابقة ${prevDue.prevLBP.toLocaleString()} + الزيادة ${(prevDue.totalLBP - prevDue.prevLBP).toLocaleString()} ل.ل` : 'المطلوب من الزبون';
             if (dueL) dueL.innerText = `${s.dueLBP.toLocaleString()} ل.ل`;
             if (dueU) dueU.innerText = `$${s.dueUSD.toFixed(2)}`;
 
@@ -6180,7 +6207,8 @@
                 changeUSD: s.changeUSD,
                 changeLBP: s.changeLBP,
                 changeCashUSD: split.usd,
-                changeCashLBP: split.lbp
+                changeCashLBP: split.lbp,
+                withPrevUSD: prevDue.prevUSD, withPrevLBP: prevDue.prevLBP
             };
         } catch (err) {
             console.error("خطأ بحساب الحاسبة:", err);
@@ -6462,7 +6490,8 @@
             <div class="line"></div>
             <div style="font-size:12px;font-weight:bold;margin-bottom:3px;">الزيادة:</div>` : '';
         const nowTotals = addOn ? getCurrentInvoiceTotals() : null;
-        const addOnTotalHtml = addOn ? `<div class="info-row" style="font-weight:bold;margin-top:5px;"><span>المجموع الكلي مع السابق:</span><span>$${(addOn.prevUSD + nowTotals.totalUSD).toFixed(2)} (${(addOn.prevLBP + nowTotals.totalLBP).toLocaleString()} ل.ل)</span></div>` : '';
+        const bothDue = addOn && addOn.unpaid ? dueTotals() : null; // السابقة ما كانت مدفوعة: المطلوب الاتنين سوا
+        const addOnTotalHtml = addOn && !bothDue ? `<div class="info-row" style="font-weight:bold;margin-top:5px;"><span>المجموع الكلي مع السابق:</span><span>$${(addOn.prevUSD + nowTotals.totalUSD).toFixed(2)} (${(addOn.prevLBP + nowTotals.totalLBP).toLocaleString()} ل.ل)</span></div>` : '';
 
         let paymentDetailsHtml = '';
         if (lastPaymentMeta) {
@@ -6481,6 +6510,8 @@
                     <div class="info-row" style="font-weight:bold;"><span>🔄 الباقي للزبون:</span> <span>${changeText(lastPaymentMeta)}${lastPaymentMeta.changeCashUSD > 0 ? '' : ` ($${Number(lastPaymentMeta.changeUSD || 0).toFixed(2)})`}</span></div>`;
             }
         }
+
+        if (reprint && lastPaymentMeta && lastPaymentMeta.withPrevLBP > 0) paymentDetailsHtml += `<div class="info-row"><span>➕ الدفع عن الفاتورتين، السابقة:</span> <span>${Number(lastPaymentMeta.withPrevLBP).toLocaleString()} ل.ل</span></div>`;
 
         let loyaltyReceiptHtml = '';
         const phoneVal = document.getElementById('customer-phone')?.value.trim() || wholesaleCustomer?.phone || '';
@@ -6568,9 +6599,9 @@
                     ${paymentDetailsHtml}
                     ${loyaltyReceiptHtml}
                     <div class="total-section">
-                        <div style="font-size: 12px;">${addOn ? 'المطلوب هلق (الزيادة بس)' : 'المبلغ المطلوب بالليرة اللبنانية'}</div>
-                        <div class="big-price">${totalLBP}</div>
-                        <div style="border-top: 1px solid #000; padding-top: 4px; font-size: 12px;">صافي بالدولار: <b>${finalUSD}</b></div>
+                        <div style="font-size: 12px;">${bothDue ? 'المطلوب هلق (السابقة + الزيادة)' : addOn ? 'المطلوب هلق (الزيادة بس)' : 'المبلغ المطلوب بالليرة اللبنانية'}</div>
+                        <div class="big-price">${bothDue ? bothDue.totalLBP.toLocaleString() + ' L.L' : totalLBP}</div>
+                        <div style="border-top: 1px solid #000; padding-top: 4px; font-size: 12px;">صافي بالدولار: <b>${bothDue ? '$' + bothDue.totalUSD.toFixed(2) : finalUSD}</b></div>
                     </div>
                     ${addOnTotalHtml}
                     <div style="text-align: center; margin-top: 10px;">

@@ -122,6 +122,14 @@ async function xPickDebtCustomer(opts = {}) {
 async function payAsDebt() {
     if (!Array.isArray(cart) || !cart.length) { showToast('⚠️ السلة فارغة!', 'warning'); return; }
     const totals = getCurrentInvoiceTotals();
+    if (addOnSale && addOnSale.unpaid) {
+        // القديمة مسجّلة بالوردية كأنها مدفوعة، فما فينا نحط منها دين على فاتورة الزيادة: بيطلع الصندوق غلط
+        const s = getCalcPaymentState(), left = s.hasInput ? s.shortUSD : s.dueUSD;
+        if (left > totals.totalUSD + 0.009) {
+            alert(`الباقي ($${left.toFixed(2)}) أكبر من الزيادة ($${totals.totalUSD.toFixed(2)}).\n\nشيل علامة "ما دفع القديمة" وسجّل الزيادة لحالها دين، وبعدها زيد القديمة ($${addOnSale.prevUSD.toFixed(2)}) من دفتر الديون: ➕ زيد دين.`);
+            return;
+        }
+    }
     const who = await xPickDebtCustomer();
     if (!who) return;
     const { key, phone, existing } = who;
@@ -139,7 +147,7 @@ async function payAsDebt() {
         ? [st.usdIn > 0 ? `$${st.usdIn.toFixed(2)}` : '', st.lbpIn > 0 ? `${st.lbpIn.toLocaleString()} ل.ل` : ''].filter(Boolean).join(' + ')
         : '';
     const msg = `📒 دين على: ${name || phone}${phone && name ? ` (${phone})` : ''}${existing ? '' : '  🆕 حساب جديد'}\n\n` +
-        `الفاتورة: ${(st ? st.dueLBP : xLBP(totals.totalUSD)).toLocaleString()} ل.ل ($${totals.totalUSD.toFixed(2)})\n` +
+        `الفاتورة: ${(st ? st.dueLBP : xLBP(totals.totalUSD)).toLocaleString()} ل.ل ($${(st ? st.dueUSD : totals.totalUSD).toFixed(2)})\n` +
         (paidTxt ? `دفع هلق: ${paidTxt}\n` : 'ما دفع شي\n') +
         `الباقي دين: ${debtLBP.toLocaleString()} ل.ل ($${debtAmt.toFixed(2)})\n\n` +
         `حسابو القديم: $${oldBal.toFixed(2)} ← الجديد: $${newBal.toFixed(2)} (${xLBP(newBal).toLocaleString()} ل.ل)\n\n` +
@@ -1356,7 +1364,7 @@ function getLocalSalesJournal() {
 function compactPayment(m) {
     if (!m) return null;
     const o = { method: m.method || '' };
-    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'debtUSD', 'debtLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
+    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'debtUSD', 'debtLBP', 'withPrevUSD', 'withPrevLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
     return o;
 }
 

@@ -1296,6 +1296,7 @@
                 <span id="modalChangeUSD" style="font-weight: 800; font-size: 1rem; color: #334155;">$0.00</span>
             </div>
             <div id="calc-result-hint" style="font-size: 0.78rem; color: #64748b; margin-top: 2px;"></div>
+            <div id="calc-change-options" style="display: none; gap: 6px; margin-top: 6px;"></div>
         </div>
 
         <button type="button" id="calc-debt-btn" onclick="payAsDebt()" style="width: 100%; margin-bottom: 8px; background: #7c3aed; color: white; border: none; padding: 10px; font-size: 0.92rem; font-weight: bold; border-radius: 8px; cursor: pointer; font-family: 'Cairo';">
@@ -2073,7 +2074,7 @@
         const debt = m.debtUSD > 0 ? line('#7c3aed', `📒 دين: ${m.debtLBP > 0 ? Number(m.debtLBP).toLocaleString() + ' ل.ل' : '$' + Number(m.debtUSD).toFixed(2)}`) : '';
         if (!paid.length) return debt || '<div style="font-size:.74rem;color:#94a3b8;">ما انكتب شو دفع</div>';
         return line('#334155', '💵 دفع: ' + paid.join(' + ')) + (debt || (m.changeLBP > 0
-            ? line('#c2410c', `🔄 رجعلو: ${Number(m.changeLBP).toLocaleString()} ل.ل ($${Number(m.changeUSD || 0).toFixed(2)})`)
+            ? line('#c2410c', `🔄 رجعلو: ${changeText(m)}${m.changeCashUSD > 0 ? '' : ` ($${Number(m.changeUSD || 0).toFixed(2)})`}`)
             : line('#64748b', '🔄 ما رجعلو شي')));
     }
 
@@ -5761,6 +5762,27 @@
     }
 
     // --- 5. حاسبة المتبقي وأزرار المبالغ السريعة ---
+    // الباقي: إذا الزبون دفع دولار منرجّعلو أوراق دولار (مضاعفات 5) والكسور ليرة. الكاشير فيه يغيّرها إذا ما معو فئات
+    let changePick = null; // { key, usd } — بينتسى لحالو إذا تغيّر المبلغ
+    const changePickKey = s => [s.usdIn, s.lbpIn, s.dueLBP].join('|');
+    function splitChange(s) {
+        const max = s.usdIn > 0 ? Math.min(Math.floor(s.usdIn), Math.floor((s.changeLBP + 250) / s.rate)) : 0;
+        const fives = Math.floor(max / 5) * 5;
+        const options = [...new Set([0, fives, max])];
+        const usd = changePick && changePick.key === changePickKey(s) && options.includes(changePick.usd) ? changePick.usd : fives;
+        return { usd, lbp: Math.max(0, Math.round((s.changeLBP - usd * s.rate) / 500) * 500), options };
+    }
+    function pickChange(usd) {
+        changePick = { key: changePickKey(getCalcPaymentState()), usd };
+        calculateModalChange();
+        const el = document.getElementById('modalReceivedUSD');
+        if (el) el.focus();
+    }
+    // نص الباقي متل ما انعطى: "$10 + 185,500 ل.ل"
+    function changeText(m) {
+        const usd = Number(m.changeCashUSD) || 0, lbp = usd > 0 ? Number(m.changeCashLBP) || 0 : Number(m.changeLBP) || 0;
+        return [usd > 0 ? '$' + usd : '', lbp > 0 || !usd ? lbp.toLocaleString() + ' ل.ل' : ''].filter(Boolean).join(' + ');
+    }
     // حالة الدفع: المطلوب، شو دفع (دولار + ليرة)، والباقي للزبون أو الناقص — كلو بالليرة متل المعروض عالفاتورة
     function getCalcPaymentState() {
         const t = getCurrentInvoiceTotals();
@@ -5823,6 +5845,14 @@
             if (dueL) dueL.innerText = `${s.dueLBP.toLocaleString()} ل.ل`;
             if (dueU) dueU.innerText = `$${s.dueUSD.toFixed(2)}`;
 
+            const split = splitChange(s);
+            const optBox = document.getElementById('calc-change-options');
+            if (optBox) {
+                const showOpts = s.changeLBP > 0 && split.options.length > 1;
+                optBox.style.display = showOpts ? 'flex' : 'none';
+                optBox.innerHTML = showOpts ? split.options.map(u => `<button type="button" onclick="pickChange(${u})" style="flex:1;border:2px solid #059669;border-radius:8px;padding:4px 6px;cursor:pointer;font-family:Cairo;font-weight:bold;font-size:.8rem;${u === split.usd ? 'background:#059669;color:#fff;' : 'background:#fff;color:#059669;'}">${u ? `$${u} + ل.ل` : 'كلو ل.ل'}</button>`).join('') : '';
+            }
+
             const paint = (bg, border, color, t, lbp, usd, h) => {
                 if (box) { box.style.background = bg; box.style.borderColor = border; }
                 if (title) { title.innerText = t; title.style.color = color; }
@@ -5839,7 +5869,8 @@
                     `دفع ${s.paidLBP.toLocaleString()} ل.ل — اكبس "عالدفتر" ليصير الباقي دين`);
             } else if (s.changeLBP > 0) {
                 paint('#ecfdf5', '#6ee7b7', '#059669', '✅ رجّعلو باقي',
-                    `${s.changeLBP.toLocaleString()} ل.ل`, `$${s.changeUSD.toFixed(2)}`, '');
+                    changeText({ changeLBP: s.changeLBP, changeCashUSD: split.usd, changeCashLBP: split.lbp }), `$${s.changeUSD.toFixed(2)}`,
+                    split.usd > 0 ? `يعني بالمجموع ${s.changeLBP.toLocaleString()} ل.ل` : '');
             } else {
                 paint('#ecfdf5', '#6ee7b7', '#059669', '✅ المبلغ مظبوط', '0 ل.ل', '$0.00', '');
             }
@@ -5853,7 +5884,9 @@
                 receivedCashUSD: s.usdIn,
                 receivedLBP: s.lbpIn,
                 changeUSD: s.changeUSD,
-                changeLBP: s.changeLBP
+                changeLBP: s.changeLBP,
+                changeCashUSD: split.usd,
+                changeCashLBP: split.lbp
             };
         } catch (err) {
             console.error("خطأ بحساب الحاسبة:", err);
@@ -5875,6 +5908,7 @@
         const input = document.getElementById('modalReceivedUSD');
         const lbpInput = document.getElementById('modalReceivedLBP');
         window.pendingDebtSale = null;
+        changePick = null;
         if (modal) {
             if (input) input.value = '';
             if (lbpInput) lbpInput.value = '';
@@ -6150,7 +6184,7 @@
                 if (lastPaymentMeta.receivedLBP > 0) parts.push(`${Number(lastPaymentMeta.receivedLBP).toLocaleString()} ل.ل`);
                 paymentDetailsHtml = `
                     <div class="info-row"><span>💵 المستلم:</span> <span>${parts.length ? parts.join(' + ') : '$' + lastPaymentMeta.receivedUSD.toFixed(2)}</span></div>
-                    <div class="info-row" style="font-weight:bold;"><span>🔄 الباقي للزبون:</span> <span>${Number(lastPaymentMeta.changeLBP || 0).toLocaleString()} ل.ل ($${Number(lastPaymentMeta.changeUSD || 0).toFixed(2)})</span></div>`;
+                    <div class="info-row" style="font-weight:bold;"><span>🔄 الباقي للزبون:</span> <span>${changeText(lastPaymentMeta)}${lastPaymentMeta.changeCashUSD > 0 ? '' : ` ($${Number(lastPaymentMeta.changeUSD || 0).toFixed(2)})`}</span></div>`;
             }
         }
 

@@ -120,7 +120,7 @@
             document.getElementById('th-amt').textContent = lbp(d.totalLBP) + '  •  ' + usd(d.totalUSD);
             const chg = document.getElementById('th-chg');
             chg.style.display = d.changeLBP > 0 ? 'block' : 'none';
-            chg.textContent = 'الباقي إلك: ' + lbp(d.changeLBP);
+            chg.textContent = 'الباقي إلك: ' + (d.changeText || lbp(d.changeLBP));
             const debt = document.getElementById('th-debt');
             debt.style.display = d.debtUSD > 0 ? 'block' : 'none';
             debt.textContent = 'انسجّل عالحساب: ' + usd(d.debtUSD);

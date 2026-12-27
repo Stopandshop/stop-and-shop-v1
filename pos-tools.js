@@ -1152,7 +1152,7 @@ function pushCustomerDisplayThanks(totalLBP, totalUSD, meta) {
     clearTimeout(cdTimer);
     tWrite(T_LS.cdData, {
         type: 'thanks', at: Date.now(), totalLBP, totalUSD,
-        changeLBP: meta && meta.changeLBP || 0, debtUSD: meta && meta.debtUSD || 0
+        changeLBP: meta && meta.changeLBP || 0, changeText: meta && meta.changeLBP > 0 ? changeText(meta) : '', debtUSD: meta && meta.debtUSD || 0
     });
 }
 

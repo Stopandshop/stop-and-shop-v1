@@ -1259,6 +1259,14 @@ function getLocalSalesJournal() {
     try { return JSON.parse(localStorage.getItem(LOCAL_SALES_KEY) || '[]'); } catch (e) { return []; }
 }
 
+// شو دفع الزبون وشو رجعلو: بينحفظ مع الفاتورة حتى يبيّن بالمراجعة
+function compactPayment(m) {
+    if (!m) return null;
+    const o = { method: m.method || '' };
+    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'debtUSD', 'debtLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
+    return o;
+}
+
 function recordLocalSale(p) {
     if (!p || !p.invoiceNumber) return;
     const compact = {
@@ -1267,7 +1275,7 @@ function recordLocalSale(p) {
         discountUSD: Number(p.discountUSD) || 0, offerDiscountUSD: Number(p.offerDiscountUSD) || 0,
         pointsEarned: Number(p.pointsEarned) || 0, customerPhone: p.customerPhone || '',
         wholesaleName: (p.wholesaleCustomer && p.wholesaleCustomer.name) || p.wholesaleName || '',
-        paymentMeta: p.paymentMeta ? { method: p.paymentMeta.method || '' } : null,
+        paymentMeta: compactPayment(p.paymentMeta),
         debt: p.debt || null, isRefund: !!p.isRefund, refundOf: p.refundOf || '', addOnTo: p.addOnTo || '',
         date: p.date || new Date().toISOString(),
         items: (p.items || []).map(i => ({
@@ -1350,7 +1358,7 @@ const InvoiceStore = (() => {
             invoiceNumber: String(d.invoiceNumber || doc.id), saleType: d.saleType || 'retail', employee: d.employee || '',
             totalUSD: Number(d.totalUSD) || 0, totalLBP: Number(d.totalLBP) || 0, discountUSD: Number(d.discountUSD) || 0,
             customerPhone: d.customerPhone || '', wholesaleName: (d.wholesaleCustomer && d.wholesaleCustomer.name) || '',
-            paymentMeta: d.paymentMeta ? { method: d.paymentMeta.method || '' } : null,
+            paymentMeta: compactPayment(d.paymentMeta),
             isRefund: !!d.isRefund, refundOf: d.refundOf || '', addOnTo: d.addOnTo || '', date: dt.toISOString(), cloud: true,
             items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '' }))
         };

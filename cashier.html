@@ -3634,6 +3634,7 @@
             const nextBal = Math.round(((Number(dd.balanceUSD) || 0) + amt) * 100) / 100;
             const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
             entries.push({ type: 'sale', invoice: recordId, amountUSD: amt, totalUSD: Number(invoicePayload.totalUSD) || 0,
+                note: (invoicePayload.items || []).map(i => `${i.name || 'صنف'} × ${i.qty}`).join('، ').slice(0, 200), // شو أخد، حتى يبيّن عكل الأجهزة
                 at: invoicePayload.date || new Date().toISOString(), employee: invoicePayload.employee || '' });
             transaction.set(debtRef, {
                 phone: String(debtInfo.phone || ''),

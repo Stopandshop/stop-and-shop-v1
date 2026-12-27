@@ -2168,23 +2168,71 @@
                     <td style="padding:10px 12px;font-weight:bold;${s.voided ? 'text-decoration:line-through;opacity:.6;' : ''}color:${s.isRefund ? '#be123c' : '#0f766e'};">$${s.totalUSD.toFixed(2)}<div style="font-size:.76rem;color:#64748b;font-weight:normal;">${s.totalLBP.toLocaleString()} ل.ل</div></td>
                     <td style="padding:10px 12px;">${reviewPaymentHtml(s)}</td>
                     <td style="padding:10px 12px;text-align:left;white-space:nowrap;">
-                        <button type="button" onclick="toggleReviewItems(${i})" style="background:#0f766e;${btn}">👁️ الأصناف</button>
+                        <button type="button" onclick="showInvoiceItems(${i})" style="background:#0f766e;${btn}">👁️ الأصناف</button>
                         ${s.isRefund || s.voided ? '' : `<button type="button" onclick="startAddOn(${i})" style="background:#0891b2;${btn}">➕ زيد عليها</button> <button type="button" onclick="reprintArchivedInvoice(${i})" style="background:#2c3e50;${btn}"><i class="fas fa-print"></i> إعادة طباعة</button> <button type="button" onclick="cancelInvoice(${i})" style="background:#dc2626;${btn}">🗑️ إلغاء الفاتورة</button>`}
                     </td>
-                </tr>
-                <tr id="review-items-${i}" style="display:none;background:#f8fafc;"><td colspan="5" style="padding:8px 16px;font-size:.88rem;"></td></tr>`;
+                </tr>`;
         }).join('');
     }
 
-    function toggleReviewItems(i) {
-        const row = document.getElementById('review-items-' + i), s = window.archivedInvoicesCache?.[i];
-        if (!row || !s) return;
-        const show = row.style.display === 'none';
-        row.style.display = show ? '' : 'none';
-        if (show) row.firstElementChild.innerHTML = (s.items || []).map(it =>
-            `<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dotted #cbd5e1;"><span>${escapeQuickHtml(it.name || 'صنف')} × ${it.qty}</span><b>$${(it.price * it.qty).toFixed(2)}</b></div>`).join('')
-            + (s.discountUSD > 0 ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#be123c;"><span>🏷️ الخصم</span><b>-$${s.discountUSD.toFixed(2)}</b></div>` : '')
-            + (s.customerPhone ? `<div style="padding:3px 0;color:#64748b;">📱 ${escapeQuickHtml(s.customerPhone)}</div>` : '');
+    // 👁️ نافذة أصناف الفاتورة
+    function showInvoiceItems(i) {
+        const s = window.archivedInvoicesCache?.[i];
+        if (!s) return;
+        document.getElementById('invoice-items-box')?.remove();
+        const items = s.items || [], count = items.reduce((n, it) => n + (Number(it.qty) || 1), 0);
+        const perUSD = s.totalUSD && s.totalLBP ? s.totalLBP / s.totalUSD : rate; // سعر الصرف وقت الفاتورة
+        const lbp = v => (Math.round(v * perUSD / 500) * 500).toLocaleString() + ' ل.ل';
+        const known = new Map((Array.isArray(products) ? products : []).filter(p => p.barcode).map(p => [String(p.barcode), p]));
+        const kind = s.isRefund ? (String(s.invoiceNumber).startsWith('VOID-') ? '🗑️ إلغاء الفاتورة #' + s.refundOf : '↩️ مرتجع') : s.voided ? '🗑️ هالفاتورة ملغاة' : s.addOnTo ? '➕ زيادة على #' + s.addOnTo : '';
+        const color = s.isRefund || s.voided ? '#be123c' : '#0f766e';
+        const box = document.createElement('div');
+        box.id = 'invoice-items-box';
+        box.setAttribute('dir', 'rtl');
+        box.style.cssText = 'position:fixed;inset:0;z-index:2147481000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Cairo,sans-serif;';
+        const line = (a, b, st = '') => `<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;${st}"><span>${a}</span><b>${b}</b></div>`;
+        box.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:20px;width:100%;max-width:620px;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:right;">
+            <div style="background:${color};color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                <div style="min-width:0;">
+                    <div style="font-size:1.15rem;font-weight:900;">🧾 أصناف الفاتورة</div>
+                    <div style="font-size:.82rem;opacity:.95;overflow-wrap:anywhere;"><bdi>#${escapeQuickHtml(s.invoiceNumber)}</bdi></div>
+                    <div style="font-size:.86rem;font-weight:bold;">👤 ${escapeQuickHtml(s.employee || '-')} · 🕒 ${new Date(s.date).toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div>
+                    ${kind ? `<div style="margin-top:4px;font-weight:900;overflow-wrap:anywhere;">${escapeQuickHtml(kind)}</div>` : ''}
+                </div>
+                <button type="button" data-close aria-label="إغلاق" style="background:rgba(255,255,255,.2);color:#fff;border:none;border-radius:10px;width:38px;height:38px;font-size:1.1rem;cursor:pointer;flex:none;">✕</button>
+            </div>
+            <div style="overflow-y:auto;padding:6px 18px;flex:1;min-height:0;">${items.length ? items.map(it => {
+                const qty = Number(it.qty) || 1, price = Number(it.price) || 0, p = known.get(String(it.barcode || ''));
+                const img = p && p.image && !/via\.placeholder\.com|source\.unsplash\.com|dummyjson\.com|placehold|flaticon\.com\/512\/679\/679821/i.test(p.image) ? p.image : 'logo.jpg';
+                return `<div class="inv-item" style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e2e8f0;">
+                    <img src="${escapeQuickHtml(img)}" alt="" onerror="this.onerror=null;this.src='logo.jpg'" style="width:52px;height:52px;object-fit:contain;border:1px solid #e2e8f0;border-radius:10px;background:#fff;flex:none;">
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-weight:800;color:#1e293b;font-size:1rem;overflow-wrap:anywhere;">${escapeQuickHtml(it.name || 'صنف')}</div>
+                        <div style="font-size:.8rem;color:#64748b;">${it.barcode ? `<bdi>${escapeQuickHtml(it.barcode)}</bdi> · ` : ''}الواحدة <bdi>$${price.toFixed(2)}</bdi></div>
+                    </div>
+                    <div style="background:#f1f5f9;border-radius:10px;padding:5px 11px;font-weight:900;color:#1e293b;flex:none;"><bdi>× ${qty}</bdi></div>
+                    <div style="text-align:left;flex:none;min-width:84px;"><b style="color:${color};font-size:1.05rem;"><bdi>$${(price * qty).toFixed(2)}</bdi></b><div style="font-size:.76rem;color:#64748b;">${lbp(price * qty)}</div></div>
+                </div>`;
+            }).join('') : '<p style="text-align:center;color:#64748b;padding:20px;">ما في أصناف مسجّلة بهالفاتورة</p>'}</div>
+            <div style="background:#f8fafc;border-top:2px solid #e2e8f0;padding:12px 18px;">
+                ${line('عدد الأصناف / القطع', `${items.length} / ${count}`, 'color:#475569;font-size:.9rem;')}
+                ${s.discountUSD > 0 ? line('🏷️ الخصم', `<bdi>-$${Number(s.discountUSD).toFixed(2)}</bdi>`, 'color:#be123c;font-size:.9rem;') : ''}
+                ${s.customerPhone ? line('📱 الزبون', `<bdi>${escapeQuickHtml(s.customerPhone)}</bdi>`, 'color:#475569;font-size:.9rem;') : ''}
+                ${line('المجموع', `<bdi>${s.totalUSD < 0 ? '-' : ''}$${Math.abs(s.totalUSD).toFixed(2)}</bdi> <span style="font-size:.9rem;">(<bdi>${s.totalLBP.toLocaleString()}</bdi> ل.ل)</span>`, `color:${color};font-size:1.2rem;font-weight:900;`)}
+                ${reviewPaymentHtml(s)}
+                <button type="button" data-close style="width:100%;margin-top:10px;background:#1e293b;color:#fff;border:none;border-radius:12px;padding:11px;font-family:inherit;font-weight:800;font-size:1rem;cursor:pointer;">إغلاق</button>
+            </div></div>`;
+        const close = () => { window.removeEventListener('keydown', keys, true); box.remove(); };
+        const keys = e => { // Esc بيسكّر هالنافذة بس، وما بيفضّي السلة وراها
+            if (!box.isConnected) { window.removeEventListener('keydown', keys, true); return; }
+            e.stopImmediatePropagation();
+            if (e.key === 'Escape') { e.preventDefault(); close(); }
+            else if (/^F\d+$/.test(e.key) && e.key !== 'F5' && e.key !== 'F12') e.preventDefault();
+        };
+        box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) close(); });
+        window.addEventListener('keydown', keys, true);
+        document.body.appendChild(box);
+        box.querySelector('button[data-close]:last-of-type')?.focus();
     }
 
     // ---------- ➕ زيادة على فاتورة سابقة ----------

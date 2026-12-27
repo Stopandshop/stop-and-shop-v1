@@ -1226,6 +1226,7 @@
             <button type="button" onclick="clearReviewAmount()" style="background:#fee2e2;color:#b91c1c;border:none;padding:9px 14px;border-radius:var(--radius-md);cursor:pointer;font-family:'Cairo';font-weight:bold;">مسح</button>
         </div>
         <div id="review-count" style="font-weight:800;color:#0f766e;margin-bottom:10px;"></div>
+        <div id="review-repeats" style="display:none;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:10px;padding:8px 12px;margin-bottom:10px;font-weight:bold;font-size:.88rem;"></div>
         <div style="overflow-x: auto;">
             <table style="width: 100%; border-collapse: collapse; text-align: right; font-size: 1rem;">
                 <thead>
@@ -2079,12 +2080,54 @@
             : line('#64748b', '🔄 ما رجعلو شي')));
     }
 
+    // ---------- 🔁 فواتير ممكن تكون انحفظت مرتين ----------
+    // نفس الموظف + نفس الأصناف والكميات + نفس المبلغ، وبينهن 10 دقايق أو أقل
+    const REPEAT_MS = 10 * 60 * 1000;
+    let reviewRepeats = false;
+    function findRepeats(all) {
+        const gone = new Set(all.filter(s => s.isRefund).map(s => String(s.refundOf))); // ملغاة أو مرجّعة: انحلّت
+        const last = new Map(), out = new Map();
+        all.filter(s => !s.isRefund && !s.addOnTo && (s.items || []).length && !gone.has(String(s.invoiceNumber)))
+            .sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(s => {
+                const qty = new Map();
+                s.items.forEach(i => { const k = String(i.barcode || i.name || ''); qty.set(k, (qty.get(k) || 0) + (Number(i.qty) || 1)); });
+                const key = JSON.stringify([s.employee || '', Number(s.totalUSD).toFixed(2), [...qty].sort()]), prev = last.get(key);
+                const ms = prev ? new Date(s.date) - new Date(prev.date) : Infinity;
+                last.set(key, s);
+                if (ms > REPEAT_MS) return;
+                const first = out.get(prev.invoiceNumber);
+                out.set(s.invoiceNumber, { of: prev.invoiceNumber, ms, sure: qty.size > 1 || ms <= 45000, group: first ? first.group : prev.invoiceNumber });
+                if (!first) out.set(prev.invoiceNumber, { group: prev.invoiceNumber });
+            });
+        return out;
+    }
+    const gapText = ms => ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} ثانية` : `${Math.round(ms / 60000)} دقيقة`;
+    function repeatTag(r) {
+        if (!r || !r.of) return '';
+        return `<div style="font-size:.78rem;font-weight:800;color:${r.sure ? '#dc2626' : '#c2410c'};">🔁 ${r.sure ? 'غالباً مكررة' : 'ممكن مكررة'}: متل #${escapeQuickHtml(r.of)}، بعدها بـ ${gapText(r.ms)}</div>`;
+    }
+    function toggleReviewRepeats() { reviewRepeats = !reviewRepeats; return renderReviewInvoices(); }
+    function renderRepeatsBox(repeats) {
+        const box = document.getElementById('review-repeats'), list = [...repeats.values()].filter(r => r.of), sure = list.filter(r => r.sure).length;
+        box.style.display = list.length || reviewRepeats ? '' : 'none';
+        box.innerHTML = `🔁 ${list.length ? `${list.length} فاتورة ممكن تكون مكررة${sure ? ` (${sure} منهن غالباً)` : ''}` : 'ما بقى في فواتير مكررة'}
+            <button type="button" onclick="toggleReviewRepeats()" style="background:#c2410c;color:#fff;border:none;border-radius:8px;padding:5px 12px;margin-right:8px;cursor:pointer;font-family:Cairo;font-weight:bold;">${reviewRepeats ? 'رجّع كل الفواتير' : 'فرجيني ياهن بس'}</button>
+            ${reviewRepeats && list.length ? '<div style="font-weight:normal;margin-top:4px;">نفس الموظف والأصناف والمبلغ خلال 10 دقايق. ممكن يكونو زبونين اشتروا نفس الشي، فتأكد قبل ما تلغي.</div>' : ''}`;
+    }
+
     async function renderReviewInvoices() {
         const run = ++reviewRun, MAX_FOUND = 300;
         const tbody = document.getElementById('review-invoices-tbody');
         const amount = parseReviewAmount(document.getElementById('review-amount').value), allDays = reviewAllDays && !!amount;
         const all = allDays ? await InvoiceStore.list(null, null, 50000) : await InvoiceStore.list(...reviewRange(), 50000);
-        const found = amount ? all.filter(s => matchesAmount(s, amount)) : all;
+        const repeats = findRepeats(all);
+        let found = amount ? all.filter(s => matchesAmount(s, amount)) : all;
+        if (reviewRepeats) { // كل فاتورة حد أختها، والمجموعة الأحدث أول شي
+            const order = new Map();
+            found = found.filter(s => repeats.has(s.invoiceNumber));
+            found.forEach(s => { const g = repeats.get(s.invoiceNumber).group; if (!order.has(g)) order.set(g, order.size); });
+            found = found.map((s, i) => [order.get(repeats.get(s.invoiceNumber).group), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+        }
         const list = amount ? found.slice(0, MAX_FOUND) : found;
         // 🗑️ الملغاة: الإلغاء ممكن يكون بيوم غير يوم الفاتورة
         const later = allDays ? all : list.length ? await InvoiceStore.list(reviewRange()[0], null, 50000) : list;
@@ -2092,8 +2135,13 @@
         window.archivedInvoicesCache = {};
         const voided = new Set(later.filter(v => v.isRefund && String(v.invoiceNumber).startsWith('VOID-')).map(v => v.refundOf));
         const isToday = reviewDay === localDateKey(new Date()), sold = list.filter(s => !s.isRefund).length;
-        document.getElementById('review-count').textContent = list.length
+        renderRepeatsBox(repeats);
+        document.getElementById('review-count').textContent = reviewRepeats ? '' : list.length
             ? `🧾 ${isToday ? 'فواتير اليوم' : 'فواتير ' + reviewDay}: ${sold}${list.length > sold ? ` + ${list.length - sold} مرتجع/إلغاء` : ''} — كلها ظاهرة تحت` : '';
+        if (reviewRepeats && !list.length) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:18px;color:#64748b;">✓ ما في فواتير مكررة هون</td></tr>';
+            return;
+        }
         if (amount) {
             const where = allDays ? 'بكل الأيام' : isToday ? 'بفواتير اليوم' : 'بفواتير ' + reviewDay;
             document.getElementById('review-count').textContent = found.length ? `💰 ${found.length} فاتورة بهالمبلغ ${where}${found.length > list.length ? ` — ظاهر آخر ${list.length}` : ''}` : '';
@@ -2115,7 +2163,7 @@
             const btn = 'color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;font-size:.82rem;';
             return `
                 <tr style="border-bottom:1px solid #e2e8f0;">
-                    <td style="padding:10px 12px;"><b>#${escapeQuickHtml(s.invoiceNumber)}</b>${tags}<div style="font-size:0.78rem;color:#64748b;">${dt}</div></td>
+                    <td style="padding:10px 12px;"><b>#${escapeQuickHtml(s.invoiceNumber)}</b>${tags}<div style="font-size:0.78rem;color:#64748b;">${dt}</div>${repeatTag(repeats.get(s.invoiceNumber))}</td>
                     <td style="padding:10px 12px;">${escapeQuickHtml(s.employee || '-')}</td>
                     <td style="padding:10px 12px;font-weight:bold;${s.voided ? 'text-decoration:line-through;opacity:.6;' : ''}color:${s.isRefund ? '#be123c' : '#0f766e'};">$${s.totalUSD.toFixed(2)}<div style="font-size:.76rem;color:#64748b;font-weight:normal;">${s.totalLBP.toLocaleString()} ل.ل</div></td>
                     <td style="padding:10px 12px;">${reviewPaymentHtml(s)}</td>
@@ -2205,7 +2253,7 @@
         const d = new Date();
         d.setDate(d.getDate() - daysAgo);
         reviewDay = localDateKey(d);
-        reviewAllDays = false;
+        reviewAllDays = reviewRepeats = false;
         document.getElementById('search-invoice-date').value = reviewDay;
         await renderReviewInvoices();
     }
@@ -2217,7 +2265,7 @@
             return;
         }
         reviewDay = dateVal;
-        reviewAllDays = false;
+        reviewAllDays = reviewRepeats = false;
         await renderReviewInvoices();
     }
 

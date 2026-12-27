@@ -1056,14 +1056,14 @@ function offerDailyWhatsAppReport(s) {
     box.append(b, c);
     setTimeout(() => box.remove(), 120000);
 }
-function sendDailyWhatsAppReport(s) {
+async function sendDailyWhatsAppReport(s) {
     let num = localStorage.getItem(T_LS.ownerWa) || '';
     if (!num) {
         num = (prompt('رقم الواتساب اللي بيوصلو ملخص النهار (مثلاً 70123456):', '') || '').trim();
         if (!num) return;
         localStorage.setItem(T_LS.ownerWa, num);
     }
-    const st = s || (typeof computeShiftStats === 'function' ? computeShiftStats(xToday(), true) : null);
+    const st = s || (typeof shiftStatsAllDevices === 'function' ? await shiftStatsAllDevices(xToday()) : null);
     window.open(xWhatsAppUrl(num, buildDailyReportText(st)), '_blank');
 }
 

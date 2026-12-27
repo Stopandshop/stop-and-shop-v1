@@ -1451,7 +1451,7 @@ const InvoiceStore = (() => {
             invoiceNumber: String(d.invoiceNumber || doc.id), saleType: d.saleType || 'retail', employee: d.employee || '',
             totalUSD: Number(d.totalUSD) || 0, totalLBP: Number(d.totalLBP) || 0, discountUSD: Number(d.discountUSD) || 0,
             customerPhone: d.customerPhone || '', wholesaleName: (d.wholesaleCustomer && d.wholesaleCustomer.name) || '',
-            paymentMeta: compactPayment(d.paymentMeta),
+            paymentMeta: compactPayment(d.paymentMeta), debt: d.debt || null,
             isRefund: !!d.isRefund, refundOf: d.refundOf || '', addOnTo: d.addOnTo || '', date: dt.toISOString(), cloud: true,
             items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '' }))
         };

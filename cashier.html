@@ -1064,9 +1064,10 @@
     <div class="modal-content" style="max-width: 520px; max-height: 92vh; overflow-y: auto; font-family: 'Cairo'; text-align: right;">
         <h3 style="margin-top: 0; color: #0f766e;"><i class="fas fa-clipboard-check"></i> إغلاق اليوم / ملخص الوردية</h3>
         <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; align-items:center; font-size:.84rem; font-weight:bold;">
-            <label>التاريخ: <input type="date" id="shift-date" onchange="renderShiftSummary()" style="padding:5px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';"></label>
-            <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" id="shift-all-emps" onchange="renderShiftSummary()"> كل الموظفين على هذا الجهاز</label>
+            <label>التاريخ: <input type="date" id="shift-date" onchange="openShiftDay()" style="padding:5px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';"></label>
+            <label>لمين: <select id="shift-who" onchange="shiftWho = this.value; renderShiftSummary()" style="padding:5px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';font-weight:bold;"></select></label>
         </div>
+        <div id="shift-src" style="font-size:.8rem;font-weight:bold;color:#64748b;margin-bottom:8px;"></div>
         <div id="shift-summary-body" style="background: #f8fafc; padding: 14px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 12px; line-height: 1.9;"></div>
 
         <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:12px; margin-bottom:12px;">
@@ -2021,8 +2022,8 @@
     }
 
     let reviewDay = ''; // اليوم المعروض YYYY-MM-DD: كل فواتيره، بلا حد
-    function reviewRange() {
-        const [y, m, d] = reviewDay.split('-').map(Number);
+    function reviewRange(day = reviewDay) {
+        const [y, m, d] = day.split('-').map(Number);
         return [new Date(y, m - 1, d), new Date(y, m - 1, d + 1)];
     }
 
@@ -2223,25 +2224,29 @@
     // ☁️ بس لما ينكبس الزر: منجيب فواتير كل الأجهزة ومنحفظها هون، فالمرة الجاية بتبيّن بلا نت
     // كل اليوم على دفعات، والكبسة التانية بتجيب الجديد بس (حتى ما نصرف من حصة Firebase)
     const reviewCloudAt = {};
+    async function fetchDayInvoices(day) {
+        const [from, to] = reviewRange(day), PAGE = 500;
+        // time = وقت الرفع: فاتورة انباعت بلا نت ممكن ترتفع تاني يوم، فمندوّر يوم زيادة
+        const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1);
+        let got = 0, size;
+        do {
+            let q = db.collection("sales").where("time", "<", end).orderBy("time", "asc");
+            q = reviewCloudAt[day] ? q.startAfter(reviewCloudAt[day]) : q.startAt(from);
+            const snap = await cloudWithin(q.limit(PAGE).get({ source: 'server' }), 15000);
+            const list = snap.docs.map(InvoiceStore.fromCloud).filter(Boolean);
+            await InvoiceStore.put(list);
+            got += list.filter(s => localDateKey(s.date) === day).length;
+            size = snap.docs.length;
+            if (size) reviewCloudAt[day] = snap.docs[size - 1];
+        } while (size === PAGE);
+        return got;
+    }
     async function fetchReviewFromCloud() {
         if (!navigator.onLine) { showToast('📴 فواتير الأجهزة التانية بدها نت', 'warning'); return; }
         const btn = document.getElementById('review-cloud-btn');
         btn.disabled = true;
         try {
-            const day = reviewDay, [from, to] = reviewRange(), PAGE = 500;
-            // time = وقت الرفع: فاتورة انباعت بلا نت ممكن ترتفع تاني يوم، فمندوّر يوم زيادة
-            const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1);
-            let got = 0, size;
-            do {
-                let q = db.collection("sales").where("time", "<", end).orderBy("time", "asc");
-                q = reviewCloudAt[day] ? q.startAfter(reviewCloudAt[day]) : q.startAt(from);
-                const snap = await cloudWithin(q.limit(PAGE).get({ source: 'server' }), 15000);
-                const list = snap.docs.map(InvoiceStore.fromCloud).filter(Boolean);
-                await InvoiceStore.put(list);
-                got += list.filter(s => localDateKey(s.date) === day).length;
-                size = snap.docs.length;
-                if (size) reviewCloudAt[day] = snap.docs[size - 1];
-            } while (size === PAGE);
+            const got = await fetchDayInvoices(reviewDay);
             await renderReviewInvoices();
             showToast(got ? `☁️ وصلت ${got} فاتورة من السحابة وانحفظت على هالجهاز` : '☁️ ما في فواتير جديدة بالسحابة', 'success');
         } catch (e) {
@@ -2781,12 +2786,85 @@
 
     let lastShiftStats = null;
 
-    function computeShiftStats(dateKey, allEmployees) {
-        const entries = getShiftEntries().filter(e =>
-            (allEmployees || e.employee === currentEmployee) && localDateKey(e.date) === dateKey
+    // ---------- ☁️ وردية كل الأجهزة: سجل هالجهاز + السحابة، بلا ما تنحسب فاتورة مرتين ----------
+    const shiftCloud = {};                  // اليوم → { money, refundDebts, waiting, at }
+    async function loadShiftCloud(day) {
+        const [from, to] = reviewRange(day), a = from.toISOString(), b = to.toISOString();
+        const get = q => cloudWithin(q.get({ source: 'server' }), 15000).then(s => s.docs.map(d => ({ docId: d.id, ...d.data() })));
+        const [, expenses, debts, suppliers, moves, devices] = await Promise.all([
+            fetchDayInvoices(day),
+            get(db.collection('expenses').where('date', '>=', a).where('date', '<', b)),
+            get(db.collection('debts').where('updatedAt', '>=', from)),
+            get(db.collection('supplier_debts').where('updatedAt', '>=', from)),
+            get(db.collection('stock_moves').where('at', '>=', a).where('at', '<', b)),
+            get(db.collection('pos_status').where('lastSeenMs', '>=', from.getTime()))
+        ]);
+        const inDay = e => e && e.at >= a && e.at < b;
+        const money = expenses.map(e => ({ ...e, kind: 'expense', id: e.id || e.docId })), refundDebts = [];
+        debts.forEach(d => (d.entries || []).filter(inDay).forEach(e => {
+            if (e.type === 'payment') money.push({ kind: 'debt_payment', employee: e.employee, amountUSD: Math.abs(Number(e.amountUSD) || 0), date: e.at });
+            else if (e.type === 'refund') refundDebts.push({ invoice: String(e.invoice || ''), usd: Math.abs(Number(e.amountUSD) || 0) });
+        }));
+        suppliers.forEach(s => (s.entries || []).filter(e => inDay(e) && e.type === 'payment' && e.fromDrawer).forEach(e =>
+            money.push({ kind: 'supplier_payment', employee: e.employee, amountUSD: Math.abs(Number(e.amountUSD) || 0), date: e.at })));
+        moves.filter(m => m.type === 'receive' && m.fromDrawer && Number(m.paidUSD) > 0).forEach(m =>
+            money.push({ kind: 'supplier_payment', employee: m.employee, amountUSD: Number(m.paidUSD), ref: m.id || m.docId, date: m.at }));
+        const waiting = devices.filter(d => d.docId !== POS_DEVICE_ID && Number(d.pendingCount) > 0).map(d => ({ employee: d.employee || 'كاشير', n: Number(d.pendingCount) }));
+        shiftCloud[day] = { money, refundDebts, waiting, at: Date.now() };
+    }
+
+    async function shiftDayEntries(day) {
+        const left = getShiftEntries().filter(e => localDateKey(e.date) === day), out = [], cloud = shiftCloud[day];
+        const take = fn => { const i = left.findIndex(fn); return i < 0 ? null : left.splice(i, 1)[0]; };
+        const list = await InvoiceStore.list(...reviewRange(day), 50000);
+        const sales = new Map(list.filter(s => !s.isRefund).map(s => [String(s.invoiceNumber), s]));
+        const isVoid = s => String(s.invoiceNumber).startsWith('VOID-');
+        const voided = new Set(list.filter(s => s.isRefund && isVoid(s)).map(s => String(s.refundOf)));
+        const refundDebts = cloud ? cloud.refundDebts.slice() : [];
+        sales.forEach((s, id) => {
+            const own = take(e => !e.isRefund && !e.kind && String(e.invoiceNumber) === id);
+            const e = own ? { ...own } : {
+                invoiceNumber: id, employee: s.employee, saleType: s.saleType, method: (s.paymentMeta && s.paymentMeta.method) || 'Cash',
+                totalUSD: s.totalUSD, totalLBP: s.totalLBP, discountUSD: s.discountUSD, date: s.date,
+                debtUSD: Number((s.debt && s.debt.amountUSD) || (s.paymentMeta && s.paymentMeta.debtUSD)) || 0,
+                itemsCount: (s.items || []).reduce((n, i) => n + (Number(i.qty) || 1), 0)
+            };
+            if (voided.has(id)) e.voided = true;
+            out.push(e);
+        });
+        list.filter(s => s.isRefund).forEach(s => {
+            const id = String(s.invoiceNumber), of = String(s.refundOf || '');
+            const own = take(e => e.isRefund && String(e.invoiceNumber) === id)
+                || take(e => e.isRefund && of && e.invoiceNumber === 'RET-' + of && Math.abs(Number(e.totalUSD) - s.totalUSD) < 0.01);
+            const k = refundDebts.findIndex(r => r.invoice === of), debt = k < 0 ? 0 : refundDebts.splice(k, 1)[0].usd;
+            if (isVoid(s) && sales.has(of)) return; // انلغت بنفس اليوم: الفاتورة نفسها ما بتنحسب، فما منطرحها مرة تانية
+            const orig = sales.get(of);
+            out.push(own || {
+                invoiceNumber: id, employee: s.employee, isRefund: true, totalUSD: s.totalUSD, totalLBP: s.totalLBP, date: s.date, debtReducedUSD: debt,
+                method: (s.paymentMeta && s.paymentMeta.method) || (orig && orig.paymentMeta && orig.paymentMeta.method) || 'Cash'
+            });
+        });
+        (cloud ? cloud.money : []).forEach(m => {
+            const own = take(e => e.kind === m.kind && (m.kind === 'expense' ? e.id === m.id : m.ref || e.ref ? e.ref === m.ref
+                : e.employee === m.employee && Math.abs(Number(e.amountUSD) - m.amountUSD) < 0.01 && Math.abs(new Date(e.date) - new Date(m.date)) < 5 * 60 * 1000));
+            out.push(own || m);
+        });
+        return out.concat(left);
+    }
+
+    async function shiftStatsAllDevices(day) {
+        try { if (navigator.onLine) await cloudWithin(loadShiftCloud(day), 4000); } catch (e) { console.warn('shift cloud', e); }
+        return computeShiftStats(day, true, await shiftDayEntries(day));
+    }
+
+    // who: true = كل الموظفين، اسم = موظف معيّن، بلا شي = الموظف الحالي
+    function computeShiftStats(dateKey, who, dayEntries) {
+        const allEmployees = who === true, name = typeof who === 'string' && who ? who : currentEmployee;
+        const entries = (dayEntries || getShiftEntries()).filter(e =>
+            (allEmployees || e.employee === name) && localDateKey(e.date) === dateKey
         );
         const s = {
-            dateKey, employee: allEmployees ? 'كل الموظفين' : currentEmployee,
+            dateKey, employee: allEmployees ? 'كل الموظفين' : name,
             invoices: 0, refundsCount: 0, items: 0, voidedCount: 0, voidedUSD: 0,
             cashUSD: 0, wishUSD: 0, wholesaleUSD: 0, discountUSD: 0,
             refundsUSD: 0, cashRefundsUSD: 0, grossUSD: 0, grossLBP: 0, netUSD: 0,
@@ -2847,17 +2925,58 @@
         document.getElementById('drawer-open-lbp').value = opening.lbp ?? 0;
         document.getElementById('drawer-count-usd').value = '';
         document.getElementById('drawer-count-lbp').value = '';
-        renderShiftSummary();
         modal.style.display = 'flex';
+        await openShiftDay();
     }
 
-    function renderShiftSummary() {
+    const SHIFT_ALL = '*';
+    let shiftWho = SHIFT_ALL, shiftRun = 0, shiftLoading = '';
+    const shiftDay = () => document.getElementById('shift-date').value || localDateKey(new Date());
+
+    // إذا الموظف باع على هالجهاز منبلّش بورديتو. إذا لأ (فاتح من البيت أو بحساب تاني) منبيّن كل المحل
+    async function openShiftDay() {
+        const day = shiftDay();
+        shiftWho = getShiftEntries().some(e => e.employee === currentEmployee && localDateKey(e.date) === day) ? currentEmployee : SHIFT_ALL;
+        await refreshShiftCloud();
+    }
+
+    async function refreshShiftCloud() {
+        const day = shiftDay(), src = document.getElementById('shift-src');
+        const again = ' <button type="button" onclick="refreshShiftCloud()" style="background:#e2e8f0;border:none;border-radius:8px;padding:3px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;">🔄 حدّث</button>';
+        if (!navigator.onLine) {
+            shiftLoading = '';
+            src.innerHTML = '📴 بلا نت: هودي فواتير هالجهاز بس' + again;
+            await renderShiftSummary();
+            return;
+        }
+        shiftLoading = day;
+        src.textContent = '⏳ عم نجيب فواتير كل الأجهزة...';
+        let ok = true;
+        await renderShiftSummary();
+        try { await loadShiftCloud(day); } catch (e) { console.warn('shift cloud', e); ok = false; }
+        if (shiftDay() !== day) return; // تغيّر التاريخ بهالوقت
+        shiftLoading = '';
+        src.innerHTML = (ok ? '☁️ كل الأجهزة، لحد الساعة ' + new Date().toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })
+            : '<span style="color:#b45309;">⚠️ ما قدرنا نجيب فواتير باقي الأجهزة. المجموع ممكن يكون ناقص</span>') + again;
+        await renderShiftSummary();
+    }
+
+    async function renderShiftSummary() {
         const body = document.getElementById('shift-summary-body');
         if (!body) return;
-        const dateKey = document.getElementById('shift-date').value || localDateKey(new Date());
-        const all = document.getElementById('shift-all-emps').checked;
-        const s = computeShiftStats(dateKey, all);
+        const run = ++shiftRun, dateKey = shiftDay();
+        const entries = await shiftDayEntries(dateKey);
+        if (run !== shiftRun) return;
+        const names = [...new Set(entries.map(e => e.employee).filter(Boolean).concat(currentEmployee || []))];
+        if (shiftWho !== SHIFT_ALL && !names.includes(shiftWho)) names.push(shiftWho);
+        const sel = document.getElementById('shift-who');
+        sel.innerHTML = `<option value="${SHIFT_ALL}">كل الموظفين</option>` + names.map(n => `<option value="${escapeQuickHtml(n)}">${escapeQuickHtml(n)}</option>`).join('');
+        sel.value = shiftWho;
+        const s = computeShiftStats(dateKey, shiftWho === SHIFT_ALL ? true : shiftWho, entries);
         lastShiftStats = s;
+        const each = names.map(n => computeShiftStats(dateKey, n, entries)).filter(x => x.invoices || x.refundsCount);
+        const others = shiftWho === SHIFT_ALL ? [] : each.filter(x => x.employee !== shiftWho);
+        const waiting = (shiftCloud[dateKey] || {}).waiting || [];
         const avg = s.invoices ? s.grossUSD / s.invoices : 0;
         const timeFmt = d => d ? d.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' }) : '-';
         const queueCount = getOfflineQueue().length;
@@ -2886,7 +3005,10 @@
             <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
             <div style="color:#0f766e;font-size:1.1rem;"><b>صافي المبيعات:</b> $${s.netUSD.toFixed(2)}</div>
             <div style="color:#334155;"><b>الإجمالي بالليرة:</b> ${s.grossLBP.toLocaleString()} L.L</div>
+            ${shiftWho === SHIFT_ALL && each.length > 1 ? `<hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">${each.map(x => `<div>👤 <b>${escapeQuickHtml(x.employee)}:</b> ${x.invoices} فاتورة — $${x.netUSD.toFixed(2)}</div>`).join('')}` : ''}
+            ${others.length ? `<div style="margin-top:6px;color:#64748b;font-size:.85rem;">باقي الموظفين (مش محسوبين فوق): ${others.reduce((n, x) => n + x.invoices, 0)} فاتورة — $${others.reduce((n, x) => n + x.netUSD, 0).toFixed(2)}</div>` : ''}
             ${queueCount ? `<div style="margin-top:6px;color:#b45309;font-weight:bold;">⚠️ يوجد ${queueCount} فاتورة لم تُرفع للسحابة بعد</div>` : ''}
+            ${waiting.map(w => `<div style="margin-top:6px;color:#b45309;font-weight:bold;">⚠️ كاشير "${escapeQuickHtml(w.employee)}" على جهاز تاني عندو ${w.n} فاتورة ما انرفعت: المجموع ناقص</div>`).join('')}
         `;
         updateDrawerDiff();
     }
@@ -2920,6 +3042,7 @@
 
     async function closeDayAndSave() {
         if (!lastShiftStats) return;
+        if (shiftLoading) { showToast('⏳ استنّى لحظة، عم نجيب فواتير باقي الأجهزة', 'warning'); return; }
         updateDrawerDiff();
         const s = lastShiftStats;
         if (!s.drawer || s.drawer.counted === null) {

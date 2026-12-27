@@ -3853,6 +3853,9 @@
     }
     setInterval(() => publishPosStatus(false), 60 * 1000);
     window.addEventListener('online', () => setTimeout(() => publishPosStatus(true), 3000));
+    // المتصفح بينيّم الصفحة إذا كانت ورا غيرها: أول ما ترجع قدّام منبعت الإشارة دغري
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') publishPosStatus(false); });
+    window.addEventListener('focus', () => publishPosStatus(false));
     window.addEventListener('beforeunload', () => {
         // إغلاق الكاشير بشكل طبيعي: لا داعي لتحذير الجردة منه طالما لا فواتير معلّقة
         if (navigator.onLine && isStoreAuthed() && getOfflineQueue().length === 0) {

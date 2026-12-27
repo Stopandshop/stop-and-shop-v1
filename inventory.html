@@ -1224,7 +1224,9 @@ function getDeviceStates() {
     }
     posStatuses.forEach(s => {
         if (s.deviceId === LOCAL_DEVICE_ID) return; // نعتمد الطابور المحلي لهذا الجهاز
-        const age = now - (Number(s.lastSeenMs) || 0);
+        // وقت السيرفر أولاً: ساعة الجهاز التاني ممكن تكون غلط وتبيّنو مش متصل
+        const seen = s.lastSeen && s.lastSeen.toMillis ? s.lastSeen.toMillis() : Number(s.lastSeenMs) || 0;
+        const age = Math.max(0, now - seen);
         if (s.closed && !s.pendingCount) return;
         list.push({
             id: s.deviceId, label: `كاشير ${s.employee || ''}`.trim(),
@@ -1266,7 +1268,7 @@ function renderPosBanner() {
     el.className = 'pos-banner warn';
     el.innerHTML = `<i class="fas fa-triangle-exclamation"></i> انتبه قبل الجرد:` +
         pending.map(d => `<small>• ${esc(d.label)}${d.isLocal ? '' : ' (مش الكاشير المفتوح بهالمتصفح: جهاز تاني أو كاشير الموقع)'}: عنده <b>${d.pendingCount}</b> فاتورة مش مرفوعة${d.isLocal ? '' : ` — آخر اتصال ${agoText(d.ageMin)}`}${pendingNames(d)}<br>${d.isLocal ? 'افتح الكاشير هون واكبس مزامنة.' : `افتح الكاشير على هداك الجهاز${d.stale ? ' (هلق مسكّر أو بلا نت)' : ''} واكبس مزامنة.`} بس أصناف هالفواتير بتوقفك قبل الحفظ، الباقي جردو عادي.</small>`).join('') +
-        stale.map(d => `<small>• ${esc(d.label)}: مش متصل من ${d.ageMin} دقيقة — ممكن يكون عم يبيع بلا نت، شيّك عليه</small>`).join('');
+        stale.map(d => `<small>• ${esc(d.label)}: آخر إشارة منو ${agoText(d.ageMin)}، وما كان عندو فواتير معلّقة.<br>إذا هالكاشير مسكّر، اجرد عادي. إذا عم يبيع هلق، اعملو Ctrl+F5 حتى ترجع الإشارة.</small>`).join('');
 }
 
 function renderCardPending() {

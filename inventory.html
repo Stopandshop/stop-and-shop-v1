@@ -1247,6 +1247,11 @@ function getPendingQty(product) {
     return qty;
 }
 
+const agoText = m => m < 2 ? 'هلق' : m < 60 ? `من ${m} دقيقة` : `من ${Math.floor(m / 60)} ساعة${m % 60 ? ` و${m % 60} دقيقة` : ''}`;
+function pendingNames(d) {
+    const n = Object.values(d.pendingItems || {}).map(v => v.name).filter(Boolean);
+    return n.length ? `<br>فيها: ${esc(n.slice(0, 5).join('، '))}${n.length > 5 ? ` و${n.length - 5} غيرهم` : ''}` : '';
+}
 function renderPosBanner() {
     const el = document.getElementById('pos-banner');
     if (!el) return;
@@ -1260,7 +1265,7 @@ function renderPosBanner() {
     }
     el.className = 'pos-banner warn';
     el.innerHTML = `<i class="fas fa-triangle-exclamation"></i> انتبه قبل الجرد:` +
-        pending.map(d => `<small>• ${esc(d.label)}: عنده <b>${d.pendingCount}</b> فاتورة مش مرفوعة — المنتجات اللي فيها رح توقفك قبل الحفظ</small>`).join('') +
+        pending.map(d => `<small>• ${esc(d.label)}${d.isLocal ? '' : ' (مش الكاشير المفتوح بهالمتصفح: جهاز تاني أو كاشير الموقع)'}: عنده <b>${d.pendingCount}</b> فاتورة مش مرفوعة${d.isLocal ? '' : ` — آخر اتصال ${agoText(d.ageMin)}`}${pendingNames(d)}<br>${d.isLocal ? 'افتح الكاشير هون واكبس مزامنة.' : `افتح الكاشير على هداك الجهاز${d.stale ? ' (هلق مسكّر أو بلا نت)' : ''} واكبس مزامنة.`} بس أصناف هالفواتير بتوقفك قبل الحفظ، الباقي جردو عادي.</small>`).join('') +
         stale.map(d => `<small>• ${esc(d.label)}: مش متصل من ${d.ageMin} دقيقة — ممكن يكون عم يبيع بلا نت، شيّك عليه</small>`).join('');
 }
 

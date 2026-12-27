@@ -1437,7 +1437,8 @@ async function saveProductEdits() {
         const item = session.items[p.id];
         if (item && upd.name) { item.name = upd.name; saveSession(p.id); refreshAll(); }
         if (current === p) { fillImageEdit(p); renderCardStats(); }
-        toast('✅ انحفظ: ' + [upd.name && 'الاسم', upd.image && 'الصورة', 'price' in upd && 'السعر', 'cost' in upd && 'الكلفة', 'category' in upd && 'القسم', 'minStock' in upd && 'حد التنبيه'].filter(Boolean).join('، '), 'success');
+        toast('✅ انحفظ: ' + [upd.name && 'الاسم', upd.image && 'الصورة', 'price' in upd && 'السعر', 'cost' in upd && 'الكلفة', 'category' in upd && 'القسم', 'minStock' in upd && 'حد التنبيه'].filter(Boolean).join('، ')
+            + (upd.name || upd.image || 'price' in upd ? ' — بيبيّن للزباين خلال شي ربع ساعة، خلّي الصفحة مفتوحة' : ''), 'success', 5000);
     } catch (e) {
         toast(/429|quota|exhausted/i.test(e.message || '') ? '⛔ حصة Firebase خلصت اليوم، ما انحفظ التعديل. جرّب بكرا بعد الـ 10' : 'تعذر الحفظ: ' + e.message, 'error');
     } finally { savingEdits = false; }
@@ -1829,6 +1830,8 @@ async function boot() {
     loadProducts();
     startPosStatusWatch();
     startSharedSession();
+    // نسخة الزباين: إذا الجردة لحالها مفتوحة، هي بتحدّثها (كان بس الكاشير والإدارة)
+    ProductSync.autoWebCatalog({ canRun: () => AuthGate.isSignedIn() });
     updateNet();
     refreshAll();
     focusScan();

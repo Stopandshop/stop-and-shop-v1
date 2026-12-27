@@ -288,6 +288,36 @@
         return out;
     }
 
+    // صورة ملزوقة (data:) كبيرة: منصغّرها للزوار بدل ما تنشال. المستند الأصلي ما بيتغيّر.
+    const WEB_IMG_INLINE = 4000;            // أصغر من هيك بتنبعت متل ما هي
+    const WEB_CATALOG_VERSION = 2;          // 2 = فيه الصور الملزوقة مصغّرة
+    const thumbs = new Map();               // id → { src, side, out }
+    const isBigInline = p => typeof p.image === 'string' && /^data:image\//i.test(p.image) && p.image.length > WEB_IMG_INLINE;
+    async function webThumb(p, side) {
+        const had = thumbs.get(p.id);
+        if (had && had.src === p.image && had.side === side) return had.out;
+        let out = '';
+        try {
+            const img = new Image();
+            await withTimeout(new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('bad image')); img.src = p.image; }), 8000, 'thumb');
+            const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * k));
+            c.height = Math.max(1, Math.round(img.naturalHeight * k));
+            const g = c.getContext('2d');
+            g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+            g.drawImage(img, 0, 0, c.width, c.height);
+            for (const q of [0.75, 0.55, 0.35]) {
+                out = c.toDataURL('image/webp', q);
+                if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/jpeg', q);
+                if (out.length <= 24000) break;
+            }
+            if (out.length > 60000) out = '';
+        } catch (e) { console.warn('[ProductSync] صورة ما انقرت', p.id, e); }
+        thumbs.set(p.id, { src: p.image, side, out });
+        return out;
+    }
+
     let webBuilding = false;
     async function buildWebCatalog() {
         const db = state.db;
@@ -300,8 +330,12 @@
             const enc = new TextEncoder();
             const chunks = [];
             let cur = [], curBytes = 2, totalBytes = 0;
-            for (const p of state.map.values()) {
-                const s = JSON.stringify(compactForWeb(p));
+            const all = Array.from(state.map.values());
+            const side = all.filter(isBigInline).length > 150 ? 220 : 360; // صور كتيرة = أصغر، حتى يضل الموقع سريع
+            for (const p of all) {
+                const slim = compactForWeb(p);
+                if (isBigInline(p)) { const t = await webThumb(p, side); if (t) slim.image = t; }
+                const s = JSON.stringify(slim);
                 const b = enc.encode(s).length + 1;
                 if (cur.length && curBytes + b > WEB_CHUNK_BYTES) {
                     chunks.push('[' + cur.join(',') + ']');
@@ -327,8 +361,9 @@
             // الوصف آخر شي: الزوار ما بيشوفوا البناء الجديد إلا بعد ما تكمل كل أجزاؤه
             await withTimeout(metaRef.set({
                 buildId,
+                v: WEB_CATALOG_VERSION,
                 chunks: chunks.length,
-                count: state.map.size,
+                count: all.length,
                 bytes: totalBytes,
                 builtAtMs,
                 builtAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -367,7 +402,7 @@
                 if (webMeta) {
                     if (Date.now() - toMillis(webMeta.builtAt) < minAgeMs) return;
                     const newest = (webMeta.builtAtMs || 0) + SAFETY_MARGIN_MS;
-                    let changed = (webMeta.count || 0) !== state.map.size;
+                    let changed = (webMeta.count || 0) !== state.map.size || (webMeta.v || 1) < WEB_CATALOG_VERSION;
                     if (!changed) for (const p of state.map.values()) { if (toMillis(p.syncAt) > newest) { changed = true; break; } }
                     if (!changed) return;
                 }

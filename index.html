@@ -34,7 +34,7 @@
     <script src="./auth-gate.js"></script>
     <style>
         /* لوغو المحل مكان صورة الصنف إذا ما في صورة */
-        .product-card img.img-fallback { object-fit: contain !important; padding: 18px; box-sizing: border-box; opacity: .55; background: #f8f9fb; }
+        .product-card > img:not(.img-fallback) { cursor: zoom-in; } .product-card img.img-fallback { object-fit: contain !important; padding: 18px; box-sizing: border-box; opacity: .55; background: #f8f9fb; }
     </style>
     <script src="./product-sync.js"></script>
     <script src="./web-catalog.js"></script>

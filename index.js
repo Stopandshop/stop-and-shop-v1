@@ -7939,6 +7939,30 @@ function displayProducts(productsList) {
         container.appendChild(card);
     });
 }
+// 🔍 الزبون بيكبس عالصورة ليشوفها كبيرة (زر الرجوع بالتلفون بيسكّرها)
+function openProductPhoto(src, name, price) {
+    closeProductPhoto();
+    const box = document.createElement('div');
+    box.id = 'photo-view';
+    box.dir = 'rtl';
+    box.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,15,20,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;cursor:zoom-out;';
+    box.innerHTML = '<button type="button" aria-label="إغلاق" style="position:absolute;top:14px;left:14px;width:46px;height:46px;border:0;border-radius:50%;background:#fff;color:#111;font-size:1.4rem;cursor:pointer;">✕</button><img alt="" style="width:min(92vw,620px);height:min(72vh,620px);object-fit:contain;background:#fff;border-radius:16px;"><div style="color:#fff;font-weight:800;text-align:center;line-height:1.7;"></div>';
+    box.querySelector('img').src = src;
+    box.querySelector('div').textContent = [name, price].filter(Boolean).join(' — ');
+    box.addEventListener('click', () => history.back());
+    document.body.appendChild(box);
+    history.pushState({ photo: 1 }, '');
+}
+function closeProductPhoto() { document.getElementById('photo-view')?.remove(); }
+window.addEventListener('popstate', closeProductPhoto);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('photo-view')) history.back(); });
+document.addEventListener('click', e => {
+    const img = e.target.closest?.('#products-container .product-card > img');
+    if (!img || img.classList.contains('img-fallback')) return;
+    const card = img.parentElement;
+    openProductPhoto(img.src, card.querySelector('h3')?.textContent, card.querySelector('.price-usd')?.textContent);
+});
+
 function updateQty(productId, change) {
     const qtyInput = document.getElementById(`qty-${productId}`);
     const product = products.find(p => p.id === productId);

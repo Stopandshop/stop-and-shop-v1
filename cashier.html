@@ -705,6 +705,9 @@
         .side-card .ic { flex-shrink: 0; width: 46px; height: 46px; border-radius: 12px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; }
         .side-card b { color: #1e293b; font-size: 1rem; }
         .side-card small { color: #64748b; display: block; font-size: .8rem; }
+        .brand-section { position: relative; }
+        .brand-section .made-by { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); height: 50px; width: auto; border: 0; border-radius: 0; box-shadow: none; background: none; object-fit: contain; }
+        .brand-section:has(.made-by) { justify-content: flex-start; }
         .btn-confirm-pay {
             background-color: #2ecc71; color: white; border: none;
             padding: 10px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; font-family: 'Cairo';
@@ -896,6 +899,7 @@
     <div class="brand-section">
         <img src="logo.jpg" alt="Stop & Shop">
         <h2>STOP & SHOP</h2>
+        <img class="made-by" src="webcraft.png" alt="WebCraft by Muhammad" title="تصميم وتطوير: WebCraft by Muhammad">
     </div>
 
     <div style="padding: 12px 15px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; gap: 8px;">
@@ -6245,6 +6249,10 @@
                         <div id="qrcode" style="display: flex; justify-content: center; margin: 6px 0;"></div>
                         <p style="margin: 4px 0; font-weight: bold; font-size: 12px;">شكراً لزيارتكم ❤️</p>
                         <img id="receipt-bottom-logo" class="bottom-logo" src="logo.jpg" alt="STOP & SHOP Mini Market" onerror="this.style.display='none'">
+                        <div style="border-top:1px dashed #000;margin-top:8px;padding-top:6px;display:flex;align-items:center;justify-content:center;gap:8px;">
+                            <img src="webcraft-print.png" alt="" style="width:36px;height:auto;" onerror="this.style.display='none'">
+                            <div style="text-align:right;line-height:1.35;"><div style="font-size:10px;">تصميم وتطوير النظام</div><div dir="ltr" style="font-size:12px;font-weight:bold;">WebCraft by Muhammad</div></div>
+                        </div>
                     </div>
                 </div>
                 <script>

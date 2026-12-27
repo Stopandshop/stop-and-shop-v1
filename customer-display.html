@@ -13,7 +13,7 @@
 
     /* شاشة الترحيب */
     #idle { flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle at center, #1e3a8a 0%, #0f172a 70%); }
-    #idle img { width: 220px; height: 220px; object-fit: cover; border-radius: 50%; border: 6px solid #fbbf24; box-shadow: 0 0 60px rgba(251,191,36,.35); }
+    #idle img.shop { width: 220px; height: 220px; object-fit: cover; border-radius: 50%; border: 6px solid #fbbf24; box-shadow: 0 0 60px rgba(251,191,36,.35); }
     #idle h1 { margin: 0; font-size: 3.2rem; font-weight: 900; }
     #idle p { margin: 0; font-size: 1.5rem; color: #cbd5e1; }
     #clock { font-size: 1.3rem; color: #94a3b8; }
@@ -48,16 +48,25 @@
     #thanks .chg { font-size: 2rem; background: #fbbf24; color: #0f172a; padding: 10px 30px; border-radius: 16px; font-weight: 900; }
     #thanks .debt { font-size: 1.6rem; color: #fecaca; }
 
+    /* لوغو مطوّر النظام */
+    .made { display: flex; align-items: center; justify-content: center; gap: 16px; color: #d9a95a; font-weight: 700; font-size: 1.05rem; }
+    .made img { height: 96px; width: auto; }
+    #idle .made, #thanks .made { position: absolute; bottom: 18px; left: 0; right: 0; }
+    #totals .made { margin-top: 6px; font-size: .95rem; }
+    #totals .made img { height: 74px; }
+    @media (max-height: 640px) { .made img { height: 64px; } #totals .made img { height: 54px; } #idle img.shop { width: 160px; height: 160px; } #idle { padding-bottom: 80px; } }
+
     #fs { position: fixed; bottom: 10px; left: 10px; background: rgba(255,255,255,.08); color: #94a3b8; border: 0; border-radius: 8px; padding: 6px 12px; font-family: inherit; cursor: pointer; }
 </style>
 </head>
 <body>
 
 <div id="idle" class="screen on">
-    <img src="logo.jpg" alt="" onerror="this.style.display='none'">
+    <img class="shop" src="logo.jpg" alt="" onerror="this.style.display='none'">
     <h1>أهلاً وسهلاً 👋</h1>
     <p>Stop & Shop — نوّرتونا</p>
     <div id="clock"></div>
+    <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
 </div>
 
 <div id="cart" class="screen">
@@ -75,6 +84,7 @@
             <div class="usd" id="tot-usd"></div>
         </div>
         <div id="count"></div>
+        <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
     </div>
 </div>
 
@@ -84,6 +94,7 @@
     <div class="chg" id="th-chg"></div>
     <div class="debt" id="th-debt"></div>
     <p style="font-size:1.4rem;color:#cbd5e1;margin:0;">نراكم قريباً 🌟</p>
+    <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
 </div>
 
 <button id="fs" onclick="document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()">⛶ ملء الشاشة</button>

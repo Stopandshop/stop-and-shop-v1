@@ -213,6 +213,7 @@
         </div>
         <div id="camera-box"><div id="camera-reader"></div></div>
         <div class="suggestions" id="suggestions"></div>
+        <div id="edits-wait" onclick="sendEdits(true)" style="display:none;cursor:pointer;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:10px;padding:8px 12px;margin:8px 0;font-weight:700;font-size:.86rem;"></div>
 
         <div class="product-card" id="product-card">
             <div class="pc-head">
@@ -499,9 +500,13 @@ function saveSettings() {
 function setMode(m) { mode = m; saveSettings(); focusScan(); }
 
 // ================== المنتجات ==================
+let byId = new Map(), lastCats = null;
+const productById = id => byId.get(id) || products.find(p => p.id === id);
 function rebuildIndex() {
     barcodeIndex = new Map();
+    byId = new Map();
     products.forEach(p => {
+        byId.set(p.id, p);
         const c = compact(p.barcode);
         if (c) {
             barcodeIndex.set(c, p);
@@ -512,6 +517,9 @@ function rebuildIndex() {
     document.getElementById('products-count').textContent = products.length;
     // الأقسام
     const cats = [...new Set(products.map(p => String(p.category || '').trim()).filter(Boolean))].sort();
+    const key = JSON.stringify(cats);
+    if (key === lastCats) return; // الأقسام ما تغيّرت: ما في داعي نعيد رسم اللوائح
+    lastCats = key;
     document.getElementById('categories-list').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
     ['alert-category', 'unc-category'].forEach(id => {
         const sel = document.getElementById(id);
@@ -546,13 +554,15 @@ function loadProducts() {
         onProducts: (list) => {
             products = list;
             rebuildIndex();
+            applyWaitingEdits();
             if (current) {
-                const fresh = barcodeIndex.size ? products.find(p => p.id === current.id) : null;
+                const fresh = barcodeIndex.size ? productById(current.id) : null;
                 if (fresh) { current = fresh; renderCardStats(); }
             }
             scheduleRefreshAll();
         },
-        onStatus: (s) => {
+        onStatus: (s, info) => {
+            if (s === 'live' && !(info && info.fromCache)) { editsReady = true; setTimeout(sendEdits, 500); }
             if (s === 'full-sync') toast('أول تشغيل على هذا الجهاز: جاري تنزيل كل المنتجات مرة واحدة...', 'info', 6000);
             if (s === 'error') toast('تعذر تحديث المنتجات من السحابة، نعمل على النسخة المحفوظة', 'warning');
         }
@@ -1339,6 +1349,8 @@ function realImage(p) {
 }
 function shownImage(p) { return realImage(p) || NO_IMG; }
 function setImg(el, src) {
+    if (el.dataset.want === src) return; // نفس الصورة: بلا إعادة تحميل
+    el.dataset.want = src;
     el.onerror = () => { el.onerror = null; el.src = NO_IMG; };
     el.src = src;
 }
@@ -1350,6 +1362,9 @@ function fillImageEdit(p) {
     document.getElementById('edit-name').value = p.name || '';
     document.getElementById('edit-image').value = '';
     showNewImage('');
+    fillImagePictures(p);
+}
+function fillImagePictures(p) {
     setImg(document.getElementById('edit-img-old'), shownImage(p));
     document.getElementById('edit-img-old-note').textContent = realImage(p) ? '' : 'ما في صورة (بيطلع اللوغو)';
     document.getElementById('edit-img-undo').style.display = previousImages.get(p.id) ? '' : 'none';
@@ -1407,10 +1422,114 @@ function undoProductImage() {
     showNewImage(old);
 }
 
-let savingEdits = false;
-async function saveProductEdits() {
-    if (!current || savingEdits) return;
-    if (!navigator.onLine) { toast('يلزم إنترنت لحفظ التعديلات', 'warning'); return; }
+// ================== تعديلات الأصناف: بتنحفظ عالجهاز فوراً وبتنرفع بالخلفية ==================
+// قبل: الحفظ كان ينطر جواب السحابة (وإذا الحصة خالصة أو النت ضعيف بيضل ناطر بلا ما يبيّن شي).
+// { id: { uid, at, name, fields: الجديد, old: اللي كان قبل } }
+const EDITS_KEY = 'stopshop_inv_edits_v1', pageStart = Date.now();
+let editsMem = null, editsReady = false, editsWaitUntil = 0, editsWhy = '';
+const editsFlying = new Map();              // id → uid اللي عم ينرفع هلق
+function readEdits() {
+    if (editsMem) return editsMem;
+    try { return JSON.parse(localStorage.getItem(EDITS_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function writeEdits(all) {
+    try { localStorage.setItem(EDITS_KEY, JSON.stringify(all)); editsMem = null; } catch (e) { editsMem = all; } // الذاكرة مليانة: منكمّل من الصفحة
+    renderEditsWait();
+}
+const sameValue = (a, b) => (a ?? '') === (b ?? '');
+function saveEdit(id, fields) {
+    const p = productById(id);
+    if (!p) return;
+    const all = readEdits(), had = all[id] || { at: Date.now(), fields: {}, old: {} };
+    Object.keys(fields).forEach(k => { if (!(k in had.old)) had.old[k] = p[k] ?? null; });
+    if (fields.image && realImage(p)) previousImages.set(id, p.image);
+    all[id] = { ...had, uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: fields.name || p.name || '', fields: { ...had.fields, ...fields } };
+    writeEdits(all);
+    showEditLocally(p, { ...fields, syncAt: Date.now() });
+    sendEdits();
+    setTimeout(renderEditsWait, 6000);
+}
+function showEditLocally(p, fields) {
+    Object.assign(p, fields);
+    ProductSync.putLocal(p);
+    const item = session.items[p.id];
+    if (item && fields.name) { item.name = fields.name; saveSession(p.id); }
+    if (current && current.id === p.id) { if (current !== p) Object.assign(current, fields); renderCardStats(); }
+    scheduleRefreshAll();
+}
+// وصلت نسخة من السحابة قبل ما ينرفع تعديلنا: تعديلنا بيضل ظاهر، إلا إذا حدا غيّر نفس الخانة من جهاز تاني (الأجدد بيربح)
+function applyWaitingEdits() {
+    const all = readEdits();
+    let dropped = false;
+    Object.keys(all).forEach(id => {
+        const e = all[id], p = byId.get(id);
+        if (!p) return;
+        Object.keys(e.fields).forEach(k => {
+            if (sameValue(p[k], e.fields[k])) return;
+            if (!editsFlying.has(id) && !sameValue(p[k], e.old[k])) { delete e.fields[k]; delete e.old[k]; dropped = true; return; }
+            p[k] = e.fields[k];
+        });
+        if (!Object.keys(e.fields).length) delete all[id];
+    });
+    if (dropped) writeEdits(all);
+}
+function sendEdits(manual) {
+    if (manual === true) editsWaitUntil = 0;
+    if (!navigator.onLine || Date.now() < editsWaitUntil) { renderEditsWait(); return; }
+    const all = readEdits();
+    Object.keys(all).forEach(id => {
+        const e = all[id];
+        if (editsFlying.get(id) === e.uid) return;
+        if (e.at < pageStart && !editsReady) return; // تعديل من فتحة سابقة: منستنّى نشوف شو في عالسحابة أول
+        editsFlying.set(id, e.uid);
+        db.collection('products').doc(id).update({ ...e.fields, ...ProductSync.stamp() }).then(() => {
+            countWrites(1);
+            editsWhy = '';
+            finishEdit(id, e.uid, e.fields);
+        }, err => {
+            if (editsFlying.get(id) !== e.uid) return; // في تعديل أجدد لنفس الصنف عم ينرفع
+            editsFlying.delete(id);
+            if (/not-found|invalid-argument/.test(err.code || '') || /No document to update/i.test(err.message || '')) {
+                finishEdit(id, e.uid);
+                const p = productById(id), back = {};
+                if (p) { Object.keys(e.fields).forEach(k => { if (sameValue(p[k], e.fields[k])) back[k] = e.old[k]; }); showEditLocally(p, back); }
+                toast(`❌ ما انحفظ تعديل "${e.name}": ${err.message}`, 'error', 8000);
+                return;
+            }
+            editsWaitUntil = Date.now() + QUOTA_WAIT_MS;
+            editsWhy = isQuotaError(err) ? 'حصة Firebase خلصت (بترجع الساعة 10 الصبح)' : (err.message || '');
+            renderEditsWait();
+        });
+    });
+}
+function finishEdit(id, uid, sent) {
+    if (editsFlying.get(id) === uid) editsFlying.delete(id);
+    const all = readEdits();
+    if (!all[id]) return;
+    if (all[id].uid === uid) delete all[id];
+    else if (sent) Object.assign(all[id].old, sent); // في تعديل أجدد ناطر: اللي انرفع هلق صار هو "اللي قبل"
+    writeEdits(all);
+}
+function renderEditsWait() {
+    const list = Object.values(readEdits()), box = document.getElementById('edits-wait');
+    const show = list.length && (editsWhy || !navigator.onLine || list.some(e => Date.now() - e.at > 5000));
+    box.style.display = show ? '' : 'none';
+    if (show) box.textContent = `💾 ${list.length} تعديل محفوظ عالجهاز وناطر السحابة: ${list.slice(0, 4).map(e => e.name).join('، ')}${list.length > 4 ? '...' : ''} — ${!navigator.onLine ? 'ما في إنترنت' : editsWhy || 'عم ينرفع، النت بطيء'}. بينرفع لحالو (اكبس لتجرّب هلق)`;
+}
+window.addEventListener('online', () => setTimeout(sendEdits, 2000));
+window.addEventListener('offline', renderEditsWait);
+setInterval(() => { sendEdits(); renderEditsWait(); }, 60 * 1000);
+
+// الصورة لسا عم تتحمّل: ما منوقّف الشغل، بتنحفظ لحالها أول ما نتأكد إنها شغّالة
+function saveImageWhenLoaded(id, name, url) {
+    const probe = new Image();
+    probe.onload = () => { saveEdit(id, { image: url, imageSource: 'link' }); if (current && current.id === id && !document.getElementById('edit-image').value) fillImagePictures(current); toast(`✅ انحفظت صورة "${name}"`, 'success'); };
+    probe.onerror = () => toast(`❌ صورة "${name}" ما اشتغلت، جرّب لينك تاني`, 'error', 7000);
+    probe.src = url;
+}
+
+function saveProductEdits() {
+    if (!current) return;
     const p = current;
     const name = document.getElementById('edit-name').value.trim().replace(/\s+/g, ' ');
     const price = parseFloat(document.getElementById('edit-price').value);
@@ -1421,7 +1540,6 @@ async function saveProductEdits() {
     if (!name) { toast('اكتب اسم الصنف', 'warning'); document.getElementById('edit-name').focus(); return; }
     const wrong = ProductSync.entryProblem(name === String(p.name || '').trim() ? '' : name, price);
     if (wrong) { toast('❌ ' + wrong, 'error'); return; }
-    if (newImage.state === 'loading') { toast('⏳ استنّى لتتحمّل الصورة الجديدة', 'warning'); return; }
     if (newImage.state === 'bad') { toast('❌ لينك الصورة مش شغّال. غيّرو أو امسحو', 'error'); return; }
 
     // منكتب بس اللي تغيّر: تغيير الاسم أو الصورة ما بيلمس السعر
@@ -1432,23 +1550,14 @@ async function saveProductEdits() {
     if (Number.isFinite(cost) && cost >= 0 && Math.abs(cost - (Number(p.cost) || 0)) >= 0.005) upd.cost = cost;
     if (category !== String(p.category || '')) upd.category = category;
     if (min !== (p.minStock ?? null) && !(min === null && p.minStock === '')) upd.minStock = min;
-    if (!Object.keys(upd).length) { toast('ما في شي تغيّر', 'info'); return; }
+    const loadingUrl = newImage.state === 'loading' && newImage.url !== p.image ? newImage.url : '';
+    if (!Object.keys(upd).length && !loadingUrl) { toast('ما في شي تغيّر', 'info'); return; }
 
-    savingEdits = true;
-    try {
-        await db.collection('products').doc(p.id).update({ ...upd, ...ProductSync.stamp() });
-        countWrites(1);
-        if (upd.image && realImage(p)) previousImages.set(p.id, p.image);
-        Object.assign(p, upd, { syncAt: Date.now() });
-        ProductSync.putLocal(p);
-        const item = session.items[p.id];
-        if (item && upd.name) { item.name = upd.name; saveSession(p.id); refreshAll(); }
-        if (current === p) { fillImageEdit(p); renderCardStats(); }
-        toast('✅ انحفظ: ' + [upd.name && 'الاسم', upd.image && 'الصورة', 'price' in upd && 'السعر', 'cost' in upd && 'الكلفة', 'category' in upd && 'القسم', 'minStock' in upd && 'حد التنبيه'].filter(Boolean).join('، ')
-            + (upd.name || upd.image || 'price' in upd ? ' — بيبيّن للزباين خلال شي ربع ساعة، خلّي الصفحة مفتوحة' : ''), 'success', 5000);
-    } catch (e) {
-        toast(/429|quota|exhausted/i.test(e.message || '') ? '⛔ حصة Firebase خلصت اليوم، ما انحفظ التعديل. جرّب بكرا بعد الـ 10' : 'تعذر الحفظ: ' + e.message, 'error');
-    } finally { savingEdits = false; }
+    if (Object.keys(upd).length) saveEdit(p.id, upd);
+    fillImageEdit(current);
+    if (loadingUrl) { saveImageWhenLoaded(p.id, name, loadingUrl); toast('⏳ الصورة عم تتحمّل، بتنحفظ لحالها. فيك تكمّل شغلك', 'info', 4000); }
+    if (Object.keys(upd).length) toast('✅ انحفظ: ' + [upd.name && 'الاسم', upd.image && 'الصورة', 'price' in upd && 'السعر', 'cost' in upd && 'الكلفة', 'category' in upd && 'القسم', 'minStock' in upd && 'حد التنبيه'].filter(Boolean).join('، ')
+            + (upd.name || upd.image || 'price' in upd ? ' — بيبيّن للزباين خلال شي ربع ساعة، خلّي الصفحة مفتوحة' : ''), 'success', 4000);
 }
 
 // ================== منتج جديد ==================
@@ -1534,9 +1643,21 @@ function refreshAll() {
     mergeCounts();
     renderRecent();
     renderProgress();
-    renderSession();
-    renderAlerts();
-    renderUncounted();
+    renderAlertsBadge();
+    renderOpenTab();
+}
+// الجداول المخبّاية ما منرسمها إلا لما تنفتح: هيك الحفظ ما بيعلّق الصفحة
+const TAB_RENDER = { session: () => renderSession(), alerts: () => renderAlerts(), uncounted: () => renderUncounted() };
+function renderOpenTab() {
+    const open = document.querySelector('.panel.active');
+    const fn = open && TAB_RENDER[open.id.replace('panel-', '')];
+    if (fn) fn();
+}
+function renderAlertsBadge() {
+    const badge = document.getElementById('alerts-count');
+    const totalAlerts = products.filter(p => p.active !== false && !isUncountedAfterReset(p) && (Number(p.stock) || 0) <= getMin(p)).length;
+    badge.textContent = totalAlerts;
+    badge.style.display = totalAlerts ? 'inline' : 'none';
 }
 
 function statusCell(i) {
@@ -1585,7 +1706,7 @@ function pendingCashierDelta(productId) {
     return d;
 }
 function liveStockCell(i) {
-    const p = products.find(x => x.id === i.productId);
+    const p = productById(i.productId);
     if (!p) return '-';
     const now = Math.max(0, (Number(p.stock) || 0) + pendingCashierDelta(String(p.id)));
     const min = getMin(p);
@@ -1666,10 +1787,7 @@ function renderAlerts() {
     const out = rows.filter(p => (Number(p.stock) || 0) <= 0).length;
     document.getElementById('a-out').textContent = out;
     document.getElementById('a-low').textContent = rows.length - out;
-    const badge = document.getElementById('alerts-count');
-    const totalAlerts = products.filter(p => p.active !== false && !isUncountedAfterReset(p) && (Number(p.stock) || 0) <= getMin(p)).length;
-    badge.textContent = totalAlerts;
-    badge.style.display = totalAlerts ? 'inline' : 'none';
+    renderAlertsBadge();
     document.getElementById('alerts-body').innerHTML = rows.length ? rows.slice(0, 500).map(p => {
         const s = Number(p.stock) || 0;
         return `<tr>
@@ -1701,6 +1819,7 @@ function renderUncounted() {
 function switchTab(name) {
     document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+    if (session) renderOpenTab();
     if (name === 'count') focusScan();
 }
 

@@ -2224,7 +2224,7 @@
     // ☁️ بس لما ينكبس الزر: منجيب فواتير كل الأجهزة ومنحفظها هون، فالمرة الجاية بتبيّن بلا نت
     // كل اليوم على دفعات، والكبسة التانية بتجيب الجديد بس (حتى ما نصرف من حصة Firebase)
     const reviewCloudAt = {};
-    async function fetchDayInvoices(day) {
+    async function fetchDayInvoices(day, ms = 15000) {
         const [from, to] = reviewRange(day), PAGE = 500;
         // time = وقت الرفع: فاتورة انباعت بلا نت ممكن ترتفع تاني يوم، فمندوّر يوم زيادة
         const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1);
@@ -2232,7 +2232,7 @@
         do {
             let q = db.collection("sales").where("time", "<", end).orderBy("time", "asc");
             q = reviewCloudAt[day] ? q.startAfter(reviewCloudAt[day]) : q.startAt(from);
-            const snap = await cloudWithin(q.limit(PAGE).get({ source: 'server' }), 15000);
+            const snap = await cloudWithin(q.limit(PAGE).get({ source: 'server' }), ms);
             const list = snap.docs.map(InvoiceStore.fromCloud).filter(Boolean);
             await InvoiceStore.put(list);
             got += list.filter(s => localDateKey(s.date) === day).length;
@@ -2790,13 +2790,17 @@
     const shiftCloud = {};                  // اليوم → { money, refundDebts, waiting, at }
     async function loadShiftCloud(day) {
         const [from, to] = reviewRange(day), a = from.toISOString(), b = to.toISOString();
-        const get = q => cloudWithin(q.get({ source: 'server' }), 15000).then(s => s.docs.map(d => ({ docId: d.id, ...d.data() })));
+        // كل طلب لحالو: إذا وقف واحد (متل دفتر الديون) الفواتير بتضل تبيّن. والنت البطيء منعطيه وقت، ومنجرّب مرتين
+        const missing = [], twice = async fn => { try { return await fn(); } catch (e) { if (/permission|exhausted|quota/i.test(e.code + ' ' + e.message)) throw e; return fn(); } };
+        const get = (q, label) => twice(() => cloudWithin(q.get({ source: 'server' }), 30000)).then(s => s.docs.map(d => ({ docId: d.id, ...d.data() })),
+            e => { console.warn('shift cloud', label, e); if (label) missing.push(label); return []; });
+        let salesError = null;
         const [, expenses, debts, suppliers, moves, devices] = await Promise.all([
-            fetchDayInvoices(day),
-            get(db.collection('expenses').where('date', '>=', a).where('date', '<', b)),
-            get(db.collection('debts').where('updatedAt', '>=', from)),
-            get(db.collection('supplier_debts').where('updatedAt', '>=', from)),
-            get(db.collection('stock_moves').where('at', '>=', a).where('at', '<', b)),
+            twice(() => fetchDayInvoices(day, 45000)).catch(e => { salesError = e; }),
+            get(db.collection('expenses').where('date', '>=', a).where('date', '<', b), 'المصاريف'),
+            get(db.collection('debts').where('updatedAt', '>=', from), 'تسديد الديون'),
+            get(db.collection('supplier_debts').where('updatedAt', '>=', from), 'دفعات الموردين'),
+            get(db.collection('stock_moves').where('at', '>=', a).where('at', '<', b), 'استلام البضاعة'),
             get(db.collection('pos_status').where('lastSeenMs', '>=', from.getTime()))
         ]);
         const inDay = e => e && e.at >= a && e.at < b;
@@ -2811,6 +2815,14 @@
             money.push({ kind: 'supplier_payment', employee: m.employee, amountUSD: Number(m.paidUSD), ref: m.id || m.docId, date: m.at }));
         const waiting = devices.filter(d => d.docId !== POS_DEVICE_ID && Number(d.pendingCount) > 0).map(d => ({ employee: d.employee || 'كاشير', n: Number(d.pendingCount) }));
         shiftCloud[day] = { money, refundDebts, waiting, at: Date.now() };
+        if (salesError) throw salesError;
+        return missing;
+    }
+    function cloudWhy(e) {
+        const t = ((e && e.code) || '') + ' ' + ((e && e.message) || e);
+        return /exhausted|quota|429/i.test(t) ? 'حصة Firebase خلصت لليوم، بترجع الساعة 10 الصبح'
+            : /permission|unauthenticated/i.test(t) ? 'السحابة رفضت الدخول. سكّر الصفحة وافتحها وسجّل دخول المتجر من جديد'
+            : /timeout|unavailable|offline|network/i.test(t) ? 'النت بطيء أو مقطوع' : t.trim().slice(0, 160);
     }
 
     async function shiftDayEntries(day) {
@@ -2951,13 +2963,14 @@
         }
         shiftLoading = day;
         src.textContent = '⏳ عم نجيب فواتير كل الأجهزة...';
-        let ok = true;
+        let why = '', missing = [];
         await renderShiftSummary();
-        try { await loadShiftCloud(day); } catch (e) { console.warn('shift cloud', e); ok = false; }
+        try { missing = await loadShiftCloud(day); } catch (e) { console.warn('shift cloud', e); why = cloudWhy(e); }
         if (shiftDay() !== day) return; // تغيّر التاريخ بهالوقت
         shiftLoading = '';
-        src.innerHTML = (ok ? '☁️ كل الأجهزة، لحد الساعة ' + new Date().toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })
-            : '<span style="color:#b45309;">⚠️ ما قدرنا نجيب فواتير باقي الأجهزة. المجموع ممكن يكون ناقص</span>') + again;
+        src.innerHTML = (!why ? '☁️ كل الأجهزة، لحد الساعة ' + new Date().toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })
+            + (missing.length ? ` <span style="color:#b45309;">⚠️ الفواتير وصلت، بس ناقص: ${missing.join('، ')}</span>` : '')
+            : `<span style="color:#b45309;">⚠️ ما قدرنا نجيب كل فواتير باقي الأجهزة، المجموع ممكن يكون ناقص.<br>السبب: ${escapeQuickHtml(why)}</span>`) + again;
         await renderShiftSummary();
     }
 

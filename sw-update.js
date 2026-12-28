@@ -5,7 +5,8 @@
     let hadController = !!navigator.serviceWorker.controller;
     let shown = false;
 
-    navigator.serviceWorker.register('./sw.js').then(reg => {
+    // بالموقع: حفظ الملفات بالخلفية بينطر لتخلص البضاعة، حتى ما يزاحمها عالنت الضعيف
+    (window.siteReady || Promise.resolve()).then(() => navigator.serviceWorker.register('./sw.js')).then(reg => {
         // منفحص إذا في تحديث كل 15 دقيقة، وكل ما ترجع عالصفحة
         setInterval(() => reg.update().catch(() => {}), 15 * 60000);
         document.addEventListener('visibilitychange', () => {

@@ -330,7 +330,9 @@
             const enc = new TextEncoder();
             const chunks = [];
             let cur = [], curBytes = 2, totalBytes = 0;
-            const all = Array.from(state.map.values());
+            // الأجدد أول: أول دفعة بتوصل للزبون هي نفسها اللي بتبيّن بأول الصفحة
+            const born = p => toMillis(p.createdAt) || 0;
+            const all = Array.from(state.map.values()).sort((a, b) => born(b) - born(a));
             const side = all.filter(isBigInline).length > 150 ? 220 : 360; // صور كتيرة = أصغر، حتى يضل الموقع سريع
             for (const p of all) {
                 const slim = compactForWeb(p);

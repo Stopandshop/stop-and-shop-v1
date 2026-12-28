@@ -63,9 +63,9 @@
     // ---------- المحرك ----------
     const state = { db: null, map: new Map(), onProducts: null, onStatus: null, unsubP: null, unsubD: null, stopped: false };
 
-    function emit() {
+    function emit(partial) {
         if (state.stopped || !state.onProducts) return;
-        try { state.onProducts(Array.from(state.map.values())); } catch (e) { console.error(e); }
+        try { state.onProducts(Array.from(state.map.values()), !!partial); } catch (e) { console.error(e); }
     }
     function status(s, info) { if (state.onStatus) try { state.onStatus(s, info); } catch (e) {} }
 
@@ -76,17 +76,22 @@
         return snap.exists ? snap.data() : null;
     }
 
+    const mapOf = items => new Map(items.map(p => [String(p.id), clean(p)]));
+
     async function loadChunks(meta) {
-        const settings = state.db.collection('settings');
-        const snaps = await withTimeout(Promise.all(
-            Array.from({ length: meta.chunks || 0 }, (_, i) => settings.doc(CHUNK_PREFIX + meta.buildId + '_' + i).get())
-        ), 60000, 'catalog chunks');
-        let items = [];
-        snaps.forEach(s => {
+        const settings = state.db.collection('settings'), n = meta.chunks || 0;
+        const part = async i => {
+            const s = await settings.doc(CHUNK_PREFIX + meta.buildId + '_' + i).get();
             if (!s.exists) throw new Error('catalog chunk missing');
-            items = items.concat(JSON.parse(s.data().data || '[]'));
-        });
-        return items;
+            return JSON.parse(s.data().data || '[]');
+        };
+        return withTimeout((async () => {
+            // أول زيارة: أول دفعة لحالها وبتبيّن فوراً، والباقي بيكمّل وراها
+            const first = n ? await part(0) : [];
+            if (n > 1 && !state.map.size) { state.map = mapOf(first); emit(true); }
+            const rest = await Promise.all(Array.from({ length: Math.max(0, n - 1) }, (_, i) => part(i + 1)));
+            return first.concat(...rest);
+        })(), 90000, 'catalog chunks');
     }
 
     // 🔐 الزوار ما بقى عندن قراءة مباشرة لـ products (فيها سعر الكلفة) — الكتالوج هو المصدر الوحيد.
@@ -97,7 +102,7 @@
     async function applyBuild(meta) {
         const items = await loadChunks(meta);
         if (state.stopped) return;
-        state.map = new Map(items.map(p => [String(p.id), clean(p)]));
+        state.map = mapOf(items);
         currentBuildId = meta.buildId;
         emit();
         idbSet('catalog', { buildId: meta.buildId, builtAtMs: meta.builtAtMs, items }).catch(() => {});

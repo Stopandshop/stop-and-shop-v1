@@ -1,35 +1,67 @@
-const cacheName = 'stop-shop-v134';
+const cacheName = 'stop-shop-v135';
+// ملفات الزبون: هيدول بس بينحفظوا على كل تلفون
 const staticAssets = [
   './',
+  './index.html',
+  './index.js',
+  './index.css?v=2.0',
+  './auth-gate.js',
+  './product-sync.js',
+  './web-catalog.js',
+  './barcode-reader.js',
+  './order-status.js',
+  './push-config.js',
+  './push-client.js',
+  './sw-update.js',
+  './track.html',
+  './logo.jpg',
+  './manifest.json',
+  './icon-192.png',
+  './badge-96.png'
+];
+// ملفات المحل (الكاشير والإدارة): بينحفظوا بس على الأجهزة اللي بتستعملهم، حتى يضل الكاشير يفتح بلا نت
+const staffAssets = [
   './cashier.html',
   './pos-extras.js',
   './pos-tools.js',
   './customer-display.html',
-  './index.html',
-  './index.js',
+  './index-admin.js',
   './admin-panel.js',
-  './barcode-reader.js',
-  './logo.jpg',
   './webcraft.png',
   './webcraft-print.png',
-  './manifest.json',
-  './icon-192.png',
   './icon-512.png',
-  './badge-96.png',
-  './push-config.js',
-  './push-client.js',
-  './track.html',
-  './order-status.js',
-  './wshish.jpg',
-  './sw-update.js'
+  './wshish.jpg'
 ];
+const staffMark = 'stop-shop-staff-device'; // بيضل بعد التحديثات
+const isStaffPage = (url) => /\/(cashier|warehouse|inventory|finance|price_checker|customer-display)\.html$|\/index-admin\.js$/.test(url.pathname);
+const fresh = (list) => list.map((u) => new Request(u, { cache: 'reload' }));
+
+// جهاز محل؟ يا إما معلّم من قبل، يا إما عندو نسخة قديمة (v134 ونازل كانت تحفظ الكاشير عند الكل)
+async function isStaffDevice() {
+  const keys = await caches.keys();
+  return keys.includes(staffMark) || keys.some((k) => { const m = /^stop-shop-v(\d+)$/.exec(k); return m && Number(m[1]) <= 134; });
+}
+let staffReady = false;
+async function keepStaffFiles() {
+  if (staffReady) return;
+  staffReady = true;
+  try {
+    await caches.open(staffMark);
+    const cache = await caches.open(cacheName);
+    const missing = [];
+    for (const u of staffAssets) if (!(await cache.match(u))) missing.push(u);
+    if (missing.length) await cache.addAll(fresh(missing));
+  } catch (err) { staffReady = false; } // النت وقع: منجرّب مع الفتحة الجاية
+}
 
 // 1. التثبيت وتخزين الملفات الأساسية
 self.addEventListener('install', (e) => {
-  e.waitUntil(
+  e.waitUntil((async () => {
+    const staff = await isStaffDevice();
     // cache:'reload' = جيب من السيرفر، مش من كاش المتصفح القديم
-    caches.open(cacheName).then((cache) => cache.addAll(staticAssets.map((u) => new Request(u, { cache: 'reload' }))))
-  );
+    const cache = await caches.open(cacheName);
+    await cache.addAll(fresh(staff ? staticAssets.concat(staffAssets) : staticAssets));
+  })());
   self.skipWaiting();
 });
 
@@ -39,7 +71,7 @@ self.addEventListener('activate', (e) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== cacheName)
+          .filter((key) => key !== cacheName && key !== staffMark)
           .map((key) => caches.delete(key))
       )
     )
@@ -60,6 +92,8 @@ self.addEventListener('fetch', (e) => {
   ) {
     return;
   }
+
+  if (url.origin === self.location.origin && isStaffPage(url)) e.waitUntil(keepStaffFiles());
 
   const isHtmlOrScript =
     req.mode === 'navigate' ||

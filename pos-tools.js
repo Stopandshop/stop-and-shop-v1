@@ -533,17 +533,10 @@ async function undoLocalVoid(move) {
     showToast(`⚠️ الفاتورة #${move.invoice} كانت مرجّعة أو ملغاة من جهاز تاني، فرجّعنا الوردية هون متل ما كانت`, 'warning');
 }
 
-// بترجع true إذا خلصت، و'conflict' إذا الفاتورة كانت مرجّعة من قبل
-async function commitVoidMove(move) {
-    const sales = db.collection('sales');
-    let saleRef = sales.doc(move.invoice), first = await saleRef.get({ source: 'server' });
-    if (!first.exists) {
-        const q = await sales.where('invoiceNumber', '==', move.invoice).limit(1).get({ source: 'server' });
-        if (q.empty) return true; // الفاتورة ما وصلت عالسحابة أبداً: ما في شي ينطرح هونيك
-        first = q.docs[0]; saleRef = first.ref;
-    }
+// مستند كل صنف والكمية اللي بترجعلو (قبل المعاملة، لأن البحث بالباركود ما بيصير جوّاها)
+async function stockRefsOf(items) {
     const byDoc = new Map();
-    for (const it of (first.data().items || [])) {
+    for (const it of (items || [])) {
         if (it.isManual) continue;
         const target = String(it.productId || it.id || it.barcode || '').trim(), bc = String(it.barcode || '').trim();
         if (!target) continue;
@@ -556,7 +549,19 @@ async function commitVoidMove(move) {
         const prev = byDoc.get(ref.path);
         byDoc.set(ref.path, { ref, qty: (prev ? prev.qty : 0) + (Number(it.qty) || 1) });
     }
-    const list = [...byDoc.values()], voidRef = sales.doc(move.id), now = () => firebase.firestore.FieldValue.serverTimestamp();
+    return [...byDoc.values()];
+}
+
+// بترجع true إذا خلصت، و'conflict' إذا الفاتورة كانت مرجّعة من قبل
+async function commitVoidMove(move) {
+    const sales = db.collection('sales');
+    let saleRef = sales.doc(move.invoice), first = await saleRef.get({ source: 'server' });
+    if (!first.exists) {
+        const q = await sales.where('invoiceNumber', '==', move.invoice).limit(1).get({ source: 'server' });
+        if (q.empty) return true; // الفاتورة ما وصلت عالسحابة أبداً: ما في شي ينطرح هونيك
+        first = q.docs[0]; saleRef = first.ref;
+    }
+    const list = await stockRefsOf(first.data().items), voidRef = sales.doc(move.id), now = () => firebase.firestore.FieldValue.serverTimestamp();
     let written = [], savedDebt = null;
     const result = await db.runTransaction(async tx => {
         written = []; savedDebt = null;
@@ -605,6 +610,325 @@ async function commitVoidMove(move) {
             refunded: true, refundedAt: now(), voided: true, voidedBy: move.employee || '', voidedAt: move.at });
         tx.set(voidRef, { invoiceNumber: move.id, voidUid: move.uid, refundOf: move.invoice, isRefund: true, isVoid: true, items: fd.items || [], employee: move.employee || '',
             totalUSD: -(Number(fd.totalUSD) || 0), totalLBP: -(Number(fd.totalLBP) || 0), date: move.at, time: now() });
+        return true;
+    });
+    if (written.length) { try { ProductSync.putLocal(written); } catch (e) {} }
+    if (savedDebt) noteDebtSaved(savedDebt.key, savedDebt.data);
+    return result;
+}
+
+// ============================================================
+// ↩️ إرجاع من فاتورة (صنف أو أكتر أو كلها): كل فواتير اليوم من الجهاز، حتى بلا نت.
+// بتنزل من الوردية والكميات بترجع فوراً، والسحابة بتتحدّث لحالها بعدين متل الإلغاء
+// ============================================================
+let refundBusy = false, rfToday = null, rfAll = null, rfSale = null, rfPick = {}, rfRun = 0, rfTimer = null, rfFetchedAt = 0;
+const rfQty = it => Number(it.qty) || 1;
+const rfRound = n => Math.round(n * 1000) / 1000;
+const rfSame = (a, b) => !!a && !!b && String(a.barcode || '') === String(b.barcode || '') && String(a.name || '') === String(b.name || '');
+
+// فواتير + شو انرجع من كل وحدة
+function rfIndex(list) {
+    const back = new Map();
+    list.forEach(s => { if (s.isRefund && s.refundOf) back.set(String(s.refundOf), [...(back.get(String(s.refundOf)) || []), s]); });
+    return { back, sales: list.filter(s => !s.isRefund && Number(s.totalUSD) >= 0) };
+}
+// كم باقي من كل سطر، وكم انرجع مصاري من قبل
+function rfState(s, back) {
+    const items = s.items || [], records = back.get(String(s.invoiceNumber)) || [], cloud = s.returnedQty || {};
+    const voided = records.some(r => String(r.invoiceNumber).startsWith('VOID-')) || isVoidPending(String(s.invoiceNumber));
+    const gone = items.map(() => 0);
+    records.forEach(r => (r.items || []).forEach(it => {
+        let q = rfQty(it);
+        if (it.line >= 0 && rfSame(items[it.line], it)) { gone[it.line] += q; return; }
+        // مرتجع قديم بلا رقم السطر: السطر اللي السحابة بتقول إنو انرجع أولاً
+        const lines = items.map((_, i) => i).filter(i => rfSame(items[i], it)).sort((a, b) => ((Number(cloud[b]) || 0) - gone[b]) - ((Number(cloud[a]) || 0) - gone[a]));
+        for (const i of lines) { const t = Math.min(q, Math.max(0, rfQty(items[i]) - gone[i])); gone[i] += t; q -= t; if (q <= 0) break; }
+    }));
+    const left = items.map((it, i) => voided || s.refunded ? 0 : Math.max(0, rfRound(rfQty(it) - Math.max(gone[i], Number(cloud[i]) || 0))));
+    const recUSD = xRound2(records.reduce((n, r) => n + Math.abs(Number(r.totalUSD) || 0), 0)), recLBP = records.reduce((n, r) => n + Math.abs(Number(r.totalLBP) || 0), 0);
+    const backUSD = Math.max(recUSD, Number(s.refundedUSD) || 0);
+    return { left, voided, backUSD, backLBP: backUSD > recUSD + 0.01 ? -1 : recLBP, some: !voided && items.some((it, i) => left[i] < rfQty(it)), done: !left.some(q => q > 0) };
+}
+// قيمة المرتجع: سعر الصنف × الكمية بنفس نسبة خصم الفاتورة. وإذا رجع كل الباقي، بيرجع الباقي من المبلغ بالظبط
+function rfMoney(s, st, pick) {
+    const items = s.items || [], usdAll = Number(s.totalUSD) || 0, lbpAll = Number(s.totalLBP) || 0;
+    const gross = items.reduce((n, it) => n + (Number(it.price) || 0) * rfQty(it), 0), ratio = gross > 0 ? Math.min(1, usdAll / gross) : 1;
+    const picked = Object.entries(pick).reduce((n, [i, q]) => n + (Number(items[i]?.price) || 0) * q, 0);
+    const full = st.left.every((q, i) => (pick[i] || 0) >= q), room = Math.max(0, xRound2(usdAll - st.backUSD));
+    const usd = full ? room : Math.min(room, xRound2(picked * ratio));
+    const lbp = full && st.backLBP >= 0 ? Math.max(0, lbpAll - st.backLBP) : usdAll > 0 ? Math.round(lbpAll * (usd / usdAll) / 500) * 500 : 0;
+    // 📒 فاتورة دين: بينقص من الدين أولاً (قد ما باقي عليه)، والباقي كاش
+    const debt = s.debt && Number(s.debt.amountUSD) > 0 ? s.debt : null, key = debt ? String(debt.key || debt.phone || '') : '';
+    let debtCut = 0;
+    if (key) {
+        const known = xFindDebt(key), owes = known ? Math.max(0, Number(known.balanceUSD) || 0) : Infinity;
+        debtCut = xRound2(Math.min(usd, Math.max(0, Number(debt.amountUSD) - st.backUSD), owes));
+    }
+    return { usd, lbp, debtCut, debtKey: key, cash: xRound2(usd - debtCut) };
+}
+
+function openRefundModal() {
+    const modal = document.getElementById('refundModal');
+    if (!modal) return;
+    const input = document.getElementById('refund-search-input');
+    input.value = '';
+    rfSale = null; rfPick = {}; rfAll = null; rfToday = null;
+    modal.style.display = 'flex';
+    renderRefundSale();
+    searchInvoicesForRefund();
+    refreshRefundCloud();
+    input.focus();
+}
+function closeRefundModal() {
+    const modal = document.getElementById('refundModal');
+    if (modal) modal.style.display = 'none';
+    focusBarcodeInput();
+}
+const refundOpen = () => document.getElementById('refundModal')?.style.display === 'flex';
+
+// فواتير الأجهزة التانية بالخلفية: أول مرة كل اليوم، وبعدها الجديد بس
+async function refreshRefundCloud() {
+    if (!navigator.onLine || Date.now() - rfFetchedAt < 60000) return;
+    rfFetchedAt = Date.now();
+    try {
+        await fetchDayInvoices(localDateKey(new Date()), 20000);
+        await reloadRefunds();
+    } catch (e) { rfFetchedAt = 0; console.warn('refund cloud', e); }
+}
+async function reloadRefunds() {
+    rfAll = rfToday = null;
+    if (!refundOpen()) return;
+    await searchInvoicesForRefund();
+    if (rfSale) await pickRefundInvoice(rfSale.invoiceNumber, true);
+}
+
+function onRefundSearch() { clearTimeout(rfTimer); rfTimer = setTimeout(searchInvoicesForRefund, 200); }
+async function onRefundSearchKey(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    clearTimeout(rfTimer);
+    const found = await searchInvoicesForRefund();
+    const q = document.getElementById('refund-search-input').value.trim();
+    if (!found || !q) return;
+    if (found.length === 1) pickRefundInvoice(found[0].invoiceNumber);
+    else if (!found.length && navigator.onLine) { // فاتورة قديمة من جهاز تاني: بالرقم الكامل من السحابة
+        try {
+            const snap = await cloudWithin(db.collection('sales').where('invoiceNumber', '==', q.replace(/^#/, '').toUpperCase()).limit(2).get(), 8000);
+            const list = snap.docs.map(InvoiceStore.fromCloud).filter(s => s && !s.isRefund);
+            if (!list.length) { showToast('ما لقينا فاتورة بهالرقم', 'warning'); return; }
+            await InvoiceStore.put(list);
+            rfAll = null;
+            await searchInvoicesForRefund();
+            pickRefundInvoice(list[0].invoiceNumber);
+        } catch (err) { console.warn('refund find', err); showToast('⚠️ ما قدرنا نفتّش بالسحابة هلق', 'warning'); }
+    }
+}
+
+function rfMatches(s, q, amount) {
+    const digits = /^\d+$/.test(q), id = String(s.invoiceNumber).toLowerCase();
+    if (amount && matchesAmount(s, amount)) return true;
+    if ((!digits || q.length > 3) && id.includes(q)) return true;
+    if (digits && q.length > 5 && String(s.customerPhone || '').includes(q)) return true;
+    if (!digits && [s.wholesaleName, s.debt && s.debt.name].some(n => n && xNormName(n).includes(q))) return true;
+    return (s.items || []).some(it => digits ? String(it.barcode || '') === q : xNormName(it.name).includes(q));
+}
+
+async function searchInvoicesForRefund() {
+    const run = ++rfRun, box = document.getElementById('refund-results-list'), count = document.getElementById('refund-count');
+    if (!box) return null;
+    const raw = document.getElementById('refund-search-input').value, q = xNormName(raw.replace(/^\s*#/, ''));
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    let data = q ? rfAll : rfToday;
+    if (!data) {
+        data = rfIndex(await InvoiceStore.list(q ? null : start, null, 50000));
+        if (run !== rfRun) return null; // انكتب شي تاني بهالوقت
+        if (q) rfAll = data; else rfToday = data;
+    }
+    const amount = q && /^[\d.,٠-٩٫٬\s$]+$/.test(q) ? parseReviewAmount(q) : null;
+    const found = q ? data.sales.filter(s => rfMatches(s, q, amount)) : data.sales, MAX = 150, shown = q ? found.slice(0, MAX) : found;
+    count.textContent = q ? (found.length ? `🔎 ${found.length} فاتورة من كل الأيام${found.length > MAX ? ` — ظاهر آخر ${MAX}` : ''}` : '')
+        : `🧾 فواتير اليوم: ${found.length}${navigator.onLine ? '' : ' — 📴 بلا نت: فواتير هالجهاز'}`;
+    const today = localDateKey(new Date());
+    box.innerHTML = shown.length ? shown.map(s => {
+        const st = rfState(s, data.back), at = new Date(s.date), id = xEsc(s.invoiceNumber);
+        const when = at.toLocaleString('ar-LB', localDateKey(at) === today ? { hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+        const names = (s.items || []).slice(0, 4).map(it => it.name || 'صنف').join('، ') + ((s.items || []).length > 4 ? ` +${s.items.length - 4}` : '');
+        const tag = st.voided ? '🗑️ ملغاة' : st.done ? '↩️ انرجعت كلها' : st.some ? '↩️ انرجع جزء' : '';
+        return `<button type="button" class="rf-row${rfSale && rfSale.invoiceNumber === s.invoiceNumber ? ' on' : ''}${st.done ? ' done' : ''}" data-inv="${id}" onclick="pickRefundInvoice(this.dataset.inv)">
+            <span class="rf-top"><b>${xEsc(when)}</b> <span class="rf-sum">${(Number(s.totalLBP) || 0).toLocaleString()} ل.ل <small>$${(Number(s.totalUSD) || 0).toFixed(2)}</small></span></span>
+            <span class="rf-names">${xEsc(names)}</span>
+            <span class="rf-id">#${id} — ${xEsc(s.employee || '')}${tag ? ` <b>${tag}</b>` : ''}</span></button>`;
+    }).join('') : `<p style="text-align:center;color:#64748b;padding:20px 8px;">${q ? 'ما لقينا فاتورة. إذا معك رقمها الكامل اكتبو واكبس Enter.' : 'ما في فواتير اليوم بعد.'}</p>`;
+    return found;
+}
+
+// اختيار فاتورة: keep = تحديث نفس الفاتورة بلا ما تضيع الكميات المختارة
+async function pickRefundInvoice(inv, keep) {
+    const find = d => d && d.sales.find(s => String(s.invoiceNumber) === String(inv));
+    let data = find(rfToday) ? rfToday : find(rfAll) ? rfAll : null;
+    if (!data) { data = rfAll = rfIndex(await InvoiceStore.list(null, null, 50000)); }
+    const s = find(data);
+    if (!s) return;
+    if (!keep) rfPick = {};
+    rfSale = { ...s, state: rfState(s, data.back) };
+    rfSale.state.left.forEach((q, i) => { if (rfPick[i] > q) rfPick[i] = q; if (!(rfPick[i] > 0)) delete rfPick[i]; });
+    document.querySelectorAll('#refund-results-list .rf-row').forEach(b => b.classList.toggle('on', b.dataset.inv === String(inv)));
+    renderRefundSale();
+    if (keep) return;
+    // إذا في نت منتأكد (بالخلفية) إنو ما انرجع منها شي من جهاز تاني
+    if (navigator.onLine && !isInvoiceQueued(String(inv))) {
+        try {
+            const d = await cloudWithin(db.collection('sales').doc(String(inv)).get({ source: 'server' }), 8000), c = d.exists ? InvoiceStore.fromCloud(d) : null;
+            if (!c || !(c.refunded || Object.keys(c.returnedQty || {}).length)) return;
+            await InvoiceStore.put([c]);
+            if (rfSale && rfSale.invoiceNumber === s.invoiceNumber && !refundBusy) await reloadRefunds();
+        } catch (e) {}
+    }
+}
+
+function renderRefundSale() {
+    const box = document.getElementById('refund-sale');
+    if (!box) return;
+    const s = rfSale;
+    if (!s) { box.innerHTML = '<p class="rf-empty">👉 اختر الفاتورة من اللائحة، وبتطلع أصنافها هون</p>'; return; }
+    const st = s.state, items = s.items || [];
+    box.innerHTML = `<div class="rf-head"><b>#${xEsc(s.invoiceNumber)}</b>
+            <span>${xEsc(new Date(s.date).toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }))}${s.debt && s.debt.name ? ' — 📒 ' + xEsc(s.debt.name) : s.wholesaleName ? ' — ' + xEsc(s.wholesaleName) : ''}</span></div>
+        <div class="rf-lines">${items.map((it, i) => {
+            const left = st.left[i], sold = rfQty(it);
+            return `<div class="rf-line${left > 0 ? '' : ' done'}"><span class="rf-name"><b>${xEsc(it.name || 'صنف')}</b>
+                <small>$${(Number(it.price) || 0).toFixed(2)} × ${sold}${left < sold ? ` — باقي ${left}` : ''}</small></span>
+                ${left > 0 ? `<button type="button" onclick="stepRefundQty(${i},-1)" aria-label="نقّص">−</button>
+                <input type="number" id="rq-${i}" value="${rfPick[i] || 0}" min="0" max="${left}" step="any" onfocus="this.select()" oninput="setRefundQty(${i}, this.value)" onblur="this.value = rfPick[${i}] || 0">
+                <button type="button" onclick="stepRefundQty(${i},1)" aria-label="زيد">+</button>` : `<em>${st.voided ? 'ملغاة' : 'انرجع'}</em>`}</div>`;
+        }).join('')}</div>
+        ${st.done ? `<p class="rf-empty">${st.voided ? '🗑️ هالفاتورة ملغاة' : '✓ كل أصناف هالفاتورة انرجعت'}</p>` : `<div class="rf-foot">
+            <div id="rf-money"></div>
+            <div style="display:flex;gap:8px;"><button type="button" onclick="pickAllRefund()" class="rf-all">${st.some ? 'اختار كل الباقي' : 'اختار كل الفاتورة'}</button>
+            <button type="button" id="rf-go" onclick="submitRefund()">↩️ رجّع المختار</button></div></div>`}`;
+    renderRefundMoney();
+}
+function renderRefundMoney() {
+    const el = document.getElementById('rf-money'), go = document.getElementById('rf-go');
+    if (!el || !rfSale) return;
+    const any = Object.keys(rfPick).length > 0;
+    go.disabled = !any;
+    if (!any) { el.innerHTML = '<span style="color:#64748b;">كبّس + حد الصنف اللي رجّعو الزبون</span>'; return; }
+    const m = rfMoney(rfSale, rfSale.state, rfPick);
+    el.innerHTML = `بيرجع: <b>${m.lbp.toLocaleString()} ل.ل</b> ($${m.usd.toFixed(2)})` + (m.debtCut > 0 ? `<br><small>📒 $${m.debtCut.toFixed(2)} بينقصو من دينه${m.cash > 0 ? ` — وكاش $${m.cash.toFixed(2)}` : '، بلا كاش'}</small>` : '');
+}
+function setRefundQty(i, v) {
+    const q = Math.max(0, Math.min(rfSale.state.left[i], rfRound(parseFloat(v) || 0)));
+    if (q > 0) rfPick[i] = q; else delete rfPick[i];
+    renderRefundMoney();
+}
+function stepRefundQty(i, d) {
+    setRefundQty(i, (rfPick[i] || 0) + d);
+    const el = document.getElementById('rq-' + i);
+    if (el) el.value = rfPick[i] || 0;
+}
+function pickAllRefund() {
+    rfPick = {};
+    rfSale.state.left.forEach((q, i) => { if (q > 0) rfPick[i] = q; });
+    renderRefundSale();
+}
+
+async function submitRefund() {
+    if (refundBusy || !rfSale) return;
+    refundBusy = true;
+    try {
+        const inv = String(rfSale.invoiceNumber), want = { ...rfPick };
+        // من جديد من الجهاز: يمكن انرجع منها بشاشة تانية
+        const data = rfIndex(await InvoiceStore.list(new Date(rfSale.date), null, 50000)), s = data.sales.find(x => String(x.invoiceNumber) === inv);
+        if (!s) return;
+        const st = rfState(s, data.back), picks = Object.entries(want).filter(([, q]) => q > 0);
+        if (!picks.length) { showToast('اختار كمية لصنف واحد على الأقل', 'warning'); return; }
+        if (picks.some(([i, q]) => q > st.left[i])) { showToast('⚠️ انرجع من هالفاتورة من قبل — شوف الباقي', 'warning'); await reloadRefunds(); return; }
+        const m = rfMoney(s, st, want), items = s.items || [];
+        const method = String((s.paymentMeta && s.paymentMeta.method) || getShiftEntries().find(e => !e.isRefund && !e.kind && String(e.invoiceNumber) === inv)?.method || 'Cash');
+        const names = picks.slice(0, 10).map(([i, q]) => `• ${items[i].name || 'صنف'} × ${q}`).join('\n') + (picks.length > 10 ? `\n... و${picks.length - 10} أصناف كمان` : '');
+        if (!confirm(`↩️ إرجاع من الفاتورة #${inv}:\n${names}\n\nقيمة المرتجع: $${m.usd.toFixed(2)} (${m.lbp.toLocaleString()} ل.ل)\n` +
+            (m.debtCut > 0 ? `بينقص من دينه: $${m.debtCut.toFixed(2)}\n` : '') + (m.cash > 0 ? `رجّع للزبون: $${m.cash.toFixed(2)}${/wish/i.test(method) ? ' (Wish)' : ''}\n` : '') +
+            '\nبينطرح من وردية اليوم، والكميات بترجع للمخزون.')) return;
+
+        const at = new Date().toISOString(), id = `RET-${inv}-R${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase().padEnd(3, '0')}`, deltas = {};
+        const lines = picks.map(([i, q]) => { const it = items[i]; return { line: Number(i), productId: it.productId || '', name: it.name || '', barcode: it.barcode || '', qty: q, price: Number(it.price) || 0, cost: Number(it.cost) || 0, isManual: !!it.isManual }; });
+        lines.forEach(it => { const p = it.isManual ? null : voidLocalProduct(it); if (p) deltas[p.id] = (deltas[p.id] || 0) + it.qty; });
+        const move = { id, uid: id, type: 'refund', invoice: inv, employee: currentEmployee, at, lines, valueUSD: m.usd, valueLBP: m.lbp, debtCut: m.debtCut, debtKey: m.debtKey,
+            debtName: (s.debt && s.debt.name) || '', debtPhone: (s.debt && s.debt.phone) || '', localDeltas: deltas };
+        if (!setStockMoves([...getStockMoves(), move])) return;
+        recordShiftSale({ invoiceNumber: id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -m.usd, totalLBP: -m.lbp, debtReducedUSD: m.debtCut, date: at });
+        recordLocalSale({ invoiceNumber: id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method }, items: lines, totalUSD: -m.usd, totalLBP: -m.lbp, date: at });
+        if (m.debtCut > 0) debtsChanged();
+        showToast(`↩️ تم الإرجاع` + (m.cash > 0 ? ` — رجّع للزبون ${m.debtCut > 0 ? '$' + m.cash.toFixed(2) : m.lbp.toLocaleString() + ' ل.ل'}` : '') + (m.debtCut > 0 ? ` — نقص دينه $${m.debtCut.toFixed(2)}` : ''), 'success');
+        rfPick = {};
+        await reloadRefunds();
+        processStockMoves();
+    } finally { refundBusy = false; }
+}
+
+// بترجع true إذا خلصت، و'conflict' إذا نفس الكمية انرجعت من جهاز تاني قبلنا
+async function commitRefundMove(move) {
+    const sales = db.collection('sales');
+    let saleRef = sales.doc(move.invoice), first = await saleRef.get({ source: 'server' });
+    if (!first.exists) {
+        const q = await sales.where('invoiceNumber', '==', move.invoice).limit(1).get({ source: 'server' });
+        if (q.empty) return true; // الفاتورة ما وصلت عالسحابة أبداً: ما في شي ينطرح هونيك
+        first = q.docs[0]; saleRef = first.ref;
+    }
+    const list = await stockRefsOf(move.lines), backRef = sales.doc(move.id), now = () => firebase.firestore.FieldValue.serverTimestamp();
+    let written = [], savedDebt = null;
+    const result = await db.runTransaction(async tx => {
+        written = []; savedDebt = null;
+        if ((await tx.get(backRef)).exists) return true; // وصلت من قبل: ما بتنحسب مرتين
+        const fresh = await tx.get(saleRef);
+        if (!fresh.exists) return true;
+        const fd = fresh.data() || {}, items = fd.items || [], before = fd.returnedQty || {}, returnedQty = { ...before }, lines = [];
+        if (fd.refunded) return 'conflict';
+        for (const l of move.lines) {
+            const i = rfSame(items[l.line], l) ? l.line : items.findIndex(it => rfSame(it, l));
+            if (i < 0 || l.qty > rfQty(items[i]) - (Number(returnedQty[i]) || 0) + 0.0005) return 'conflict';
+            returnedQty[i] = rfRound((Number(returnedQty[i]) || 0) + l.qty);
+            lines.push({ ...items[i], qty: l.qty, line: i });
+        }
+        const snaps = await Promise.all(list.map(e => tx.get(e.ref)));
+
+        // النقاط اللي ربحها عالمرتجع بتنشال
+        const saleUSD = Number(fd.totalUSD) || 0, prevUSD = Number(fd.refundedUSD) || 0, phone = String(fd.customerPhone || '').trim();
+        const earned = parseInt(fd.pointsEarned, 10) || 0, already = parseInt(fd.pointsReturned, 10) || 0;
+        const pts = earned > 0 && saleUSD > 0 ? Math.max(0, Math.round(earned * Math.min(1, (prevUSD + move.valueUSD) / saleUSD)) - already) : 0;
+        const uRef = pts > 0 && phone && !phone.includes('/') ? db.collection('users').doc(phone) : null, uSnap = uRef ? await tx.get(uRef) : null;
+        const dRef = move.debtCut > 0 && move.debtKey ? db.collection('debts').doc(String(move.debtKey)) : null, dSnap = dRef ? await tx.get(dRef) : null;
+
+        // ---- الكتابات ----
+        snaps.forEach((sn, k) => {
+            if (!sn.exists) return;
+            const d = sn.data() || {}, stock = rfRound(Math.max(0, Number(d.stock) || 0) + list[k].qty);
+            tx.update(list[k].ref, { stock, isOutOfStock: false, soldCount: Math.max(0, rfRound((Number(d.soldCount) || 0) - list[k].qty)), ...ProductSync.stamp() });
+            written.push({ id: String(list[k].ref.id), stock, isOutOfStock: false });
+        });
+        let debtCut = 0;
+        if (dSnap && dSnap.exists) {
+            const dd = dSnap.data() || {}, entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [], owes = Math.max(0, Number(dd.balanceUSD) || 0);
+            debtCut = xRound2(Math.min(move.debtCut, owes));
+            entries.push({ type: 'refund', op: move.id, invoice: move.invoice, amountUSD: -debtCut, at: move.at, employee: move.employee || '' });
+            const next = { balanceUSD: xRound2(owes - debtCut), entries, lastAt: move.at };
+            savedDebt = { key: String(move.debtKey), data: { ...dd, ...next } };
+            tx.update(dRef, { ...next, updatedAt: now() });
+        }
+        let ptsBack = 0;
+        if (uSnap && uSnap.exists) {
+            const ud = uSnap.data() || {}, points = Math.max(0, (Number(ud.totalPoints !== undefined ? ud.totalPoints : ud.points) || 0) - pts);
+            ptsBack = pts;
+            tx.update(uRef, { points, totalPoints: points });
+            tx.set(db.collection('loyalty_public').doc(phone), { points, updatedAt: now() });
+        }
+        const full = items.every((it, i) => (Number(returnedQty[i]) || 0) >= rfQty(it) - 0.0005);
+        tx.update(saleRef, { returnedQty, refundedUSD: xRound2(prevUSD + move.valueUSD), pointsReturned: already + ptsBack,
+            debtRefundedUSD: xRound2((Number(fd.debtRefundedUSD) || 0) + debtCut), refunded: full, refundedAt: now() });
+        tx.set(backRef, { invoiceNumber: move.id, refundOf: move.invoice, isRefund: true, isPartial: !full || Object.keys(before).length > 0, items: lines,
+            employee: move.employee || '', saleType: fd.saleType || 'retail', paymentMeta: { method: (fd.paymentMeta && fd.paymentMeta.method) || 'Cash' },
+            totalUSD: -move.valueUSD, totalLBP: -move.valueLBP, date: move.at, time: now() });
         return true;
     });
     if (written.length) { try { ProductSync.putLocal(written); } catch (e) {} }
@@ -677,12 +1001,12 @@ async function processStockMoves() {
     const doneIds = new Set();
     try {
         for (const m of queue) {
-            // الإلغاء بينطر لحد ما تنرفع الفاتورة نفسها (يمكن تكون وصلت عالسحابة ونحنا مش عارفين)
-            if (m.type === 'void' && isInvoiceQueued(m.invoice)) continue;
+            // الإلغاء والإرجاع بينطرو لحد ما تنرفع الفاتورة نفسها (يمكن تكون وصلت عالسحابة ونحنا مش عارفين)
+            if ((m.type === 'void' || m.type === 'refund') && isInvoiceQueued(m.invoice)) continue;
             try {
-                const r = await Promise.race([m.type === 'void' ? commitVoidMove(m) : commitStockMove(m), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
+                const r = await Promise.race([m.type === 'void' ? commitVoidMove(m) : m.type === 'refund' ? commitRefundMove(m) : commitStockMove(m), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))]);
                 doneIds.add(m.id);
-                if (r === 'conflict') await undoLocalVoid(m);
+                if (r === 'conflict') { await undoLocalVoid(m); setStockMoves(getStockMoves().filter(x => x.id !== m.id)); if (m.debtCut > 0) debtsChanged(); reloadRefunds(); }
             } catch (e) {
                 console.warn('stock move', m.id, e);
                 if (/429|quota|exhausted/i.test(String(e && (e.code || e.message)))) { movesBackoffUntil = Date.now() + 15 * 60 * 1000; break; }

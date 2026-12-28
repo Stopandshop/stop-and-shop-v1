@@ -132,6 +132,10 @@ function refreshDebtCache() {
             break;
         }
     });
+    if (typeof getStockMoves === 'function') getStockMoves().filter(m => m.type === 'refund' && m.debtCut > 0 && m.debtKey).forEach(m => {
+        if ((map.get(m.debtKey)?.entries || []).some(e => e.op === m.id)) return;
+        add(m.debtKey, { name: m.debtName, phone: m.debtPhone }, { type: 'refund', op: m.id, invoice: m.invoice, amountUSD: -m.debtCut, at: m.at, employee: m.employee });
+    });
     return debtCache = [...map.values()];
 }
 function xFindDebt(key) { return refreshDebtCache().find(d => xDebtKey(d) === key) || null; }
@@ -1598,7 +1602,7 @@ function recordLocalSale(p) {
         items: (p.items || []).map(i => ({
             name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0,
             cost: Number(i.cost) || 0, productId: i.productId || i.id || '', barcode: i.barcode || '',
-            isManual: !!i.isManual
+            isManual: !!i.isManual, ...(i.line >= 0 ? { line: i.line } : {})
         }))
     };
     InvoiceStore.put([compact]);
@@ -1616,6 +1620,8 @@ function recordLocalSale(p) {
 // ============================================================
 // 🗂️ أرشيف الفواتير على الجهاز (IndexedDB، آخر 400 يوم): المراجعة بتشتغل بلا نت وبلا قراءات Firebase
 // ============================================================
+// مرتجع من النسخ القديمة: رقمه عالجهاز غير رقمه بالسحابة. الجديد إلو نفس الرقم بالمحلّين
+const isOldRefund = s => !!s.isRefund && /^RET-/.test(s.invoiceNumber || '') && !/-R[0-9A-Z]{10,}$/.test(s.invoiceNumber);
 const InvoiceStore = (() => {
     const KEEP_DAYS = 400;
     let dbp = null;
@@ -1663,8 +1669,8 @@ const InvoiceStore = (() => {
         });
         // المرتجع إلو رقم مختلف محلياً عن السحابة: منخلّي نسخة وحدة
         const key = s => `${s.refundOf}|${Number(s.totalUSD).toFixed(2)}`;
-        const cloudRef = new Set([...map.values()].filter(s => s.isRefund && s.cloud).map(key));
-        return [...map.values()].filter(s => !(s.isRefund && !s.cloud && cloudRef.has(key(s))))
+        const cloudRef = new Set([...map.values()].filter(s => s.cloud && isOldRefund(s)).map(key));
+        return [...map.values()].filter(s => !(!s.cloud && isOldRefund(s) && cloudRef.has(key(s))))
             .sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, max);
     }
     // فاتورة من مجموعة sales بالسحابة → نفس شكل المحلي
@@ -1677,7 +1683,9 @@ const InvoiceStore = (() => {
             customerPhone: d.customerPhone || '', wholesaleName: (d.wholesaleCustomer && d.wholesaleCustomer.name) || '',
             paymentMeta: compactPayment(d.paymentMeta), debt: d.debt || null,
             isRefund: !!d.isRefund, refundOf: d.refundOf || '', addOnTo: d.addOnTo || '', date: dt.toISOString(), cloud: true,
-            items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '' }))
+            ...(d.refunded || d.returnedQty ? { refunded: !!d.refunded, returnedQty: d.returnedQty || {}, refundedUSD: Number(d.refundedUSD) || 0 } : {}),
+            items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '',
+                productId: i.productId || i.id || '', cost: Number(i.cost) || 0, isManual: !!i.isManual, ...(i.line >= 0 ? { line: i.line } : {}) }))
         };
     }
     async function start() {

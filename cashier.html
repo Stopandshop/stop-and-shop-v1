@@ -695,6 +695,29 @@
             width: 90%; max-width: 400px; text-align: center;
             box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         }
+        .rf-box { width: 96vw; max-width: 1040px; height: 90vh; box-sizing: border-box; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; text-align: right; font-family: 'Cairo', sans-serif; }
+        #refund-search-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid #cbd5e1; border-radius: 10px; font: 700 .95rem 'Cairo', sans-serif; }
+        #refund-search-input:focus { outline: none; border-color: #be123c; }
+        #refund-count { font-size: .84rem; font-weight: 800; color: #475569; min-height: 1.3em; }
+        .rf-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 5fr 6fr; gap: 12px; }
+        #refund-results-list { overflow-y: auto; min-height: 0; }
+        #refund-sale { min-height: 0; display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; background: #f8fafc; }
+        .rf-row { display: block; width: 100%; box-sizing: border-box; text-align: right; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 10px; margin-bottom: 6px; cursor: pointer; font-family: inherit; color: #0f172a; content-visibility: auto; contain-intrinsic-size: auto 76px; }
+        .rf-row:hover { border-color: #fda4af; } .rf-row.on { border-color: #be123c; background: #fff1f2; box-shadow: inset 0 0 0 1px #be123c; } .rf-row.done { opacity: .55; }
+        .rf-top { display: flex; justify-content: space-between; gap: 8px; } .rf-sum { font-weight: 800; color: #0f766e; } .rf-sum small { color: #64748b; }
+        .rf-names { display: block; font-size: .82rem; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rf-id { display: block; font-size: .74rem; color: #64748b; } .rf-id b { color: #be123c; }
+        .rf-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: .84rem; color: #475569; padding-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
+        .rf-lines { flex: 1; min-height: 0; overflow-y: auto; }
+        .rf-line { display: flex; align-items: center; gap: 6px; padding: 7px 0; border-bottom: 1px dashed #e2e8f0; } .rf-line.done { opacity: .5; }
+        .rf-name { flex: 1; min-width: 0; font-size: .9rem; } .rf-name small { display: block; color: #64748b; } .rf-line em { font-size: .8rem; color: #be123c; }
+        .rf-line button { width: 38px; height: 38px; border: none; border-radius: 10px; background: #e2e8f0; font-size: 1.15rem; font-weight: 900; cursor: pointer; }
+        .rf-line input { width: 60px; height: 38px; box-sizing: border-box; text-align: center; border: 1px solid #cbd5e1; border-radius: 10px; font: 800 1rem 'Cairo', sans-serif; }
+        .rf-foot { padding-top: 8px; border-top: 2px solid #e2e8f0; } #rf-money { min-height: 2.6em; font-size: 1rem; } #rf-money b { font-size: 1.25rem; color: #be123c; }
+        .rf-foot button { border-radius: 10px; padding: 11px 14px; font: 800 .95rem 'Cairo', sans-serif; cursor: pointer; }
+        #rf-go { flex: 1; border: none; background: #be123c; color: #fff; } #rf-go:disabled { opacity: .4; cursor: default; } .rf-all { background: #fff; color: #be123c; border: 2px solid #be123c; }
+        .rf-empty { margin: auto; text-align: center; color: #64748b; font-weight: 700; }
+        @media (max-width: 760px) { .rf-cols { grid-template-columns: 1fr; grid-template-rows: 1fr 1.3fr; } }
         .side-open { flex-shrink: 0; width: 100%; box-sizing: border-box; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: pointer; padding: 10px 12px; font: 800 .9rem Cairo, sans-serif; color: #334155; display: flex; align-items: center; gap: 8px; }
         .side-open:hover { background: #ecfeff; border-color: #0891b2; }
         .side-arrow { margin-inline-start: auto; font-size: .8rem; color: #94a3b8; }
@@ -1214,14 +1237,17 @@
 
 <!-- ↩️ نافذة إرجاع فاتورة -->
 <div id="refundModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content" style="max-width: 520px; font-family: 'Cairo'; text-align: right;">
-        <h3 style="margin-top: 0; color: #be123c;"><i class="fas fa-undo-alt"></i> إرجاع / إلغاء فاتورة سابقة</h3>
-        <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-            <input type="text" id="refund-search-input" placeholder="أدخل رقم الفاتورة مثل INV-123456 أو اتركه فارغاً لآخر الفواتير" style="flex: 1; padding: 9px; border: 2px solid #e4e7eb; border-radius: 8px; font-family: 'Cairo';">
-            <button type="button" onclick="searchInvoicesForRefund()" class="btn-confirm-pay" style="background: #be123c;">بحث</button>
+    <div class="modal-content rf-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <h3 style="margin:0;color:#be123c;">↩️ إرجاع من فاتورة</h3>
+            <button type="button" onclick="closeRefundModal()" style="background:#f1f5f9;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;">✕ إغلاق (Esc)</button>
         </div>
-        <div id="refund-results-list" style="max-height: 300px; overflow-y: auto; margin-bottom: 12px;"></div>
-        <button type="button" onclick="closeRefundModal()" class="btn-cancel-pay" style="width: 100%;">إغلاق</button>
+        <input type="text" id="refund-search-input" autocomplete="off" placeholder="🔍 امسح الصنف المرتجع، أو اكتب المبلغ أو اسم الصنف أو رقم الفاتورة" oninput="onRefundSearch()" onkeydown="onRefundSearchKey(event)">
+        <div id="refund-count"></div>
+        <div class="rf-cols">
+            <div id="refund-results-list"></div>
+            <div id="refund-sale"></div>
+        </div>
     </div>
 </div>
 
@@ -2913,9 +2939,9 @@
             }
             // فواتير هالجهاز اللي مش بالنسخة السحابية (لسا بالطابور، أو انعملت بعد آخر تحميل) بتنضاف كمان
             const known = new Set(cloud.map(s => s.invoiceNumber || s.id));
-            const cloudRefunds = new Set(cloud.filter(s => s.isRefund).map(s => `${s.refundOf}|${Number(s.totalUSD).toFixed(2)}`));
+            const cloudRefunds = new Set(cloud.filter(isOldRefund).map(s => `${s.refundOf}|${Number(s.totalUSD).toFixed(2)}`));
             const extra = localSales().filter(p => p.invoiceNumber && !known.has(p.invoiceNumber) &&
-                !(p.isRefund && cloudRefunds.has(`${p.refundOf}|${Number(p.totalUSD).toFixed(2)}`)));
+                !(isOldRefund(p) && cloudRefunds.has(`${p.refundOf}|${Number(p.totalUSD).toFixed(2)}`)));
             reportSalesCache = [...extra, ...cloud];
         } catch (err) {
             console.warn('تعذر جلب تقارير السحابة، منستعمل السجل المحلي:', err);
@@ -3647,319 +3673,6 @@
     }
 
     // --- إرجاع فاتورة سابقة ---
-    function openRefundModal() {
-        const modal = document.getElementById('refundModal');
-        if (!modal) return;
-        document.getElementById('refund-search-input').value = '';
-        modal.style.display = 'flex';
-        searchInvoicesForRefund();
-    }
-
-    function closeRefundModal() {
-        const modal = document.getElementById('refundModal');
-        if (modal) modal.style.display = 'none';
-        focusBarcodeInput();
-    }
-
-    async function searchInvoicesForRefund() {
-        const listEl = document.getElementById('refund-results-list');
-        const queryVal = (document.getElementById('refund-search-input')?.value || '').trim().toLowerCase();
-        if (!listEl) return;
-
-        listEl.innerHTML = `<p style="text-align:center;color:#64748b;">جاري البحث عن الفواتير...</p>`;
-        window.cachedRefundSales = {};
-
-        try {
-            let snap;
-            if (queryVal) {
-                snap = await db.collection("sales").where("invoiceNumber", "==", queryVal.toUpperCase()).limit(10).get();
-                if (snap.empty) {
-                    snap = await db.collection("sales").orderBy("time", "desc").limit(25).get();
-                }
-            } else {
-                snap = await db.collection("sales").orderBy("time", "desc").limit(15).get();
-            }
-
-            const docs = [];
-            snap.forEach(doc => {
-                const d = doc.data();
-                if (d.isRefund || d.refunded) return;
-                const matchText = `${d.invoiceNumber || ''} ${d.employee || ''} ${d.totalUSD || ''}`.toLowerCase();
-                if (!queryVal || matchText.includes(queryVal)) {
-                    docs.push({ id: doc.id, data: d });
-                }
-            });
-
-            if (docs.length === 0) {
-                listEl.innerHTML = `<p style="text-align:center;color:#64748b;">لا توجد فواتير مطابقة للإرجاع.</p>`;
-                return;
-            }
-
-            listEl.innerHTML = docs.map(({ id, data }) => {
-                window.cachedRefundSales[id] = data;
-                const serial = escapeQuickHtml(data.invoiceNumber || id.slice(-6).toUpperCase());
-                const dateStr = data.time ? data.time.toDate().toLocaleString('ar-LB', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
-                const returned = data.returnedQty || {};
-                const anyReturned = Object.values(returned).some(v => Number(v) > 0);
-                const safeId = escapeQuickHtml(JSON.stringify(id));
-                return `
-                    <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#fff;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                            <div>
-                                <div style="font-weight:800;">#${serial} <span style="font-size:0.78rem;color:#64748b;">(${dateStr})</span></div>
-                                <div style="font-size:0.84rem;color:#be123c;font-weight:700;">$${Number(data.totalUSD || 0).toFixed(2)} — ${(data.items || []).length} أصناف${anyReturned ? ' <span style="color:#d97706;">(انرجع جزء منها)</span>' : ''}</div>
-                            </div>
-                            <div style="display:flex;gap:6px;">
-                                <button type="button" onclick="togglePartialRefund(${safeId})" style="background:#fff;color:#be123c;border:2px solid #be123c;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">↩️ إرجاع جزئي</button>
-                                <button type="button" onclick="executeInvoiceRefund(${safeId})" style="background:#be123c;color:#fff;border:none;border-radius:8px;padding:7px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">${anyReturned ? 'إرجاع الباقي' : 'إرجاع الفاتورة'}</button>
-                            </div>
-                        </div>
-                        <div id="partial-refund-${escapeQuickHtml(id)}" style="display:none;margin-top:8px;border-top:1px dashed #e2e8f0;padding-top:8px;"></div>
-                    </div>
-                `;
-            }).join('');
-        } catch (err) {
-            listEl.innerHTML = `<p style="text-align:center;color:#e74c3c;">تعذر جلب الفواتير حالياً.</p>`;
-        }
-    }
-
-    // ↩️ لوحة الإرجاع الجزئي: كل صنف بالفاتورة مع خانة "كم بدك ترجّع"
-    function togglePartialRefund(docId) {
-        const box = document.getElementById('partial-refund-' + docId);
-        const sale = window.cachedRefundSales?.[docId];
-        if (!box || !sale) return;
-        if (box.style.display === 'block') { box.style.display = 'none'; return; }
-        const returned = sale.returnedQty || {};
-        const safeId = escapeQuickHtml(JSON.stringify(docId));
-        const rows = (sale.items || []).map((it, i) => {
-            const sold = Number(it.qty) || 1;
-            const left = Math.max(0, sold - (Number(returned[i]) || 0));
-            return `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;${left ? '' : 'opacity:.45;'}">
-                <div style="flex:1;font-size:.86rem;"><b>${escapeQuickHtml(it.name || 'صنف')}</b>
-                    <span style="color:#64748b;">— $${(Number(it.price) || 0).toFixed(2)} × ${sold}${left < sold ? ` (انرجع ${sold - left})` : ''}</span></div>
-                <button type="button" onclick="stepRefundQty(${safeId},${i},-1)" style="width:28px;height:28px;border:none;border-radius:8px;background:#f1f5f9;cursor:pointer;font-weight:900;" ${left ? '' : 'disabled'}>−</button>
-                <input type="number" id="rq-${escapeQuickHtml(docId)}-${i}" value="0" min="0" max="${left}" ${left ? '' : 'disabled'}
-                    style="width:52px;text-align:center;padding:4px;border:1px solid #cbd5e1;border-radius:8px;font-weight:bold;">
-                <button type="button" onclick="stepRefundQty(${safeId},${i},1)" style="width:28px;height:28px;border:none;border-radius:8px;background:#f1f5f9;cursor:pointer;font-weight:900;" ${left ? '' : 'disabled'}>+</button>
-                <small style="color:#94a3b8;width:48px;">من ${left}</small>
-            </div>`;
-        }).join('');
-        box.innerHTML = rows + `
-            <button type="button" onclick="confirmPartialRefund(${safeId})" style="width:100%;margin-top:8px;background:#be123c;color:#fff;border:none;border-radius:8px;padding:8px;cursor:pointer;font-family:'Cairo';font-weight:bold;">✅ رجّع الكميات المختارة</button>`;
-        box.style.display = 'block';
-    }
-
-    function stepRefundQty(docId, i, d) {
-        const el = document.getElementById(`rq-${docId}-${i}`);
-        if (!el || el.disabled) return;
-        const max = Number(el.max) || 0;
-        el.value = Math.max(0, Math.min(max, (parseInt(el.value, 10) || 0) + d));
-    }
-
-    function confirmPartialRefund(docId) {
-        const sale = window.cachedRefundSales?.[docId];
-        if (!sale) return;
-        const pick = {};
-        (sale.items || []).forEach((_, i) => {
-            const el = document.getElementById(`rq-${docId}-${i}`);
-            const v = el ? Math.max(0, Math.min(Number(el.max) || 0, parseInt(el.value, 10) || 0)) : 0;
-            if (v > 0) pick[i] = v;
-        });
-        if (!Object.keys(pick).length) { showToast('اختار كمية لصنف واحد على الأقل', 'warning'); return; }
-        processInvoiceRefund(docId, pick);
-    }
-
-    // إرجاع كامل = كل الكميات اللي بعد ما انرجعت
-    async function executeInvoiceRefund(docId) {
-        const sale = window.cachedRefundSales?.[docId];
-        if (!sale) return;
-        const returned = sale.returnedQty || {};
-        const pick = {};
-        (sale.items || []).forEach((it, i) => {
-            const left = Math.max(0, (Number(it.qty) || 1) - (Number(returned[i]) || 0));
-            if (left > 0) pick[i] = left;
-        });
-        if (!Object.keys(pick).length) { showToast('كل أصناف هالفاتورة انرجعت من قبل', 'warning'); return; }
-        processInvoiceRefund(docId, pick);
-    }
-
-    // المحرّك الموحّد للإرجاع (كامل أو جزئي) — معاملة وحدة: يا كلّو يا ولا شي، وما في إرجاع مرتين
-    let refundBusy = false;
-    async function processInvoiceRefund(docId, pick) {
-        if (refundBusy) return;
-        const sale = window.cachedRefundSales?.[docId];
-        if (!sale) return;
-        const serial = sale.invoiceNumber || docId.slice(-6).toUpperCase();
-        if (typeof isVoidPending === 'function' && isVoidPending(serial)) { alert('هالفاتورة ملغاة من قبل.'); return; }
-        const items = sale.items || [];
-
-        // قيمة المرتجع: سعر الصنف × الكمية، مع نفس نسبة الخصم اللي كانت عالفاتورة
-        const itemsGross = items.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
-        const saleUSD = Number(sale.totalUSD) || 0;
-        const ratio = itemsGross > 0 ? Math.min(1, saleUSD / itemsGross) : 1;
-        let refundGross = 0;
-        Object.entries(pick).forEach(([i, q]) => { refundGross += (Number(items[i]?.price) || 0) * q; });
-        const refundUSD = Math.round(refundGross * ratio * 100) / 100;
-        const refundLBP = saleUSD > 0 ? Math.round(((Number(sale.totalLBP) || 0) * (refundUSD / saleUSD)) / 500) * 500 : 0;
-
-        const lines = Object.entries(pick).map(([i, q]) => `• ${items[i]?.name || 'صنف'} × ${q}`).join('\n');
-        if (!confirm(`إرجاع من الفاتورة #${serial}:\n${lines}\n\nالمبلغ اللي بيرجع للزبون: $${refundUSD.toFixed(2)} (${refundLBP.toLocaleString()} L.L)\nوالكميات بترجع للمخزون. متأكد؟`)) return;
-
-        refundBusy = true;
-        try {
-            // تحديد مستند كل صنف (قبل المعاملة، لأن البحث بالباركود ما بيصير جوّا المعاملة)
-            const prodRefByIndex = {};
-            for (const i of Object.keys(pick)) {
-                const item = items[i];
-                if (!item || item.isManual) continue;
-                const targetId = item.productId || item.id || item.barcode;
-                if (!targetId) continue;
-                let ref = db.collection("products").doc(String(targetId));
-                const s = await ref.get();
-                if (!s.exists && item.barcode) {
-                    const matches = await db.collection("products").where("barcode", "==", String(item.barcode)).limit(2).get();
-                    if (matches.size === 1) ref = matches.docs[0].ref;
-                    else continue;
-                } else if (!s.exists) continue;
-                prodRefByIndex[i] = ref;
-            }
-
-            const originalRef = db.collection("sales").doc(docId);
-            const result = await db.runTransaction(async tx => {
-                const fresh = await tx.get(originalRef);
-                if (!fresh.exists) throw new Error('الفاتورة مش موجودة');
-                const fd = fresh.data() || {};
-                if (fd.refunded) throw new Error('الفاتورة انرجعت كاملة من قبل');
-                const returnedQty = Object.assign({}, fd.returnedQty || {});
-                const freshItems = fd.items || items;
-                for (const [i, q] of Object.entries(pick)) {
-                    const left = (Number(freshItems[i]?.qty) || 1) - (Number(returnedQty[i]) || 0);
-                    if (q > left) throw new Error(`"${freshItems[i]?.name}" انرجع منو من قبل — حدّث القائمة`);
-                }
-
-                // تجميع حسب المستند (إذا نفس الصنف بأكتر من سطر)
-                const addByRef = new Map();
-                Object.entries(prodRefByIndex).forEach(([i, ref]) => {
-                    const prev = addByRef.get(ref.path);
-                    addByRef.set(ref.path, { ref, qty: (prev ? prev.qty : 0) + pick[i] });
-                });
-                const entries = [...addByRef.values()];
-                const snaps = await Promise.all(entries.map(e => tx.get(e.ref)));
-
-                // نقاط الزبون (قراءة قبل الكتابة)
-                const phone = String(fd.customerPhone || sale.customerPhone || '').trim();
-                const earned = parseInt(fd.pointsEarned, 10) || 0;
-                const alreadyBack = parseInt(fd.pointsReturned, 10) || 0;
-                let ptsBack = 0;
-                if (earned > 0 && saleUSD > 0) {
-                    const prevRefunded = Number(fd.refundedUSD) || 0;
-                    const targetTotal = Math.round(earned * Math.min(1, (prevRefunded + refundUSD) / saleUSD));
-                    ptsBack = Math.max(0, Math.min(earned - alreadyBack, targetTotal - alreadyBack));
-                }
-                const uRef = (phone && ptsBack > 0 && !phone.includes('/')) ? db.collection('users').doc(phone) : null;
-                const uSnap = uRef ? await tx.get(uRef) : null;
-
-                // 📒 إذا الفاتورة كانت دين: الإرجاع بينقّص الدين أولاً، والباقي بيرجع كاش
-                const saleDebt = fd.debt && Number(fd.debt.amountUSD) > 0 && (fd.debt.key || fd.debt.phone) ? fd.debt : null;
-                const debtLeftOnSale = saleDebt ? Math.max(0, Number(saleDebt.amountUSD) - (Number(fd.debtRefundedUSD) || 0)) : 0;
-                const debtCut = Math.round(Math.min(refundUSD, debtLeftOnSale) * 100) / 100;
-                const dRef = debtCut > 0 ? db.collection('debts').doc(String(saleDebt.key || saleDebt.phone)) : null;
-                const dSnap = dRef ? await tx.get(dRef) : null;
-
-                // ---- الكتابات ----
-                if (dRef && dSnap && dSnap.exists) {
-                    const dd = dSnap.data() || {};
-                    const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
-                    entries.push({ type: 'refund', invoice: serial, amountUSD: -debtCut, at: new Date().toISOString(), employee: currentEmployee });
-                    tx.update(dRef, {
-                        balanceUSD: Math.max(0, Math.round(((Number(dd.balanceUSD) || 0) - debtCut) * 100) / 100),
-                        entries, lastAt: new Date().toISOString(),
-                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    });
-                }
-                snaps.forEach((s, k) => {
-                    if (!s.exists) return;
-                    const d = s.data() || {};
-                    const next = Math.max(0, Number(d.stock) || 0) + entries[k].qty;
-                    tx.update(entries[k].ref, {
-                        stock: next,
-                        isOutOfStock: false,
-                        soldCount: Math.max(0, (Number(d.soldCount) || 0) - entries[k].qty),
-                        ...ProductSync.stamp()
-                    });
-                });
-
-                Object.entries(pick).forEach(([i, q]) => { returnedQty[i] = (Number(returnedQty[i]) || 0) + q; });
-                const fullyReturned = freshItems.every((it, i) => (Number(returnedQty[i]) || 0) >= (Number(it.qty) || 1));
-                tx.update(originalRef, {
-                    returnedQty,
-                    refundedUSD: Math.round(((Number(fd.refundedUSD) || 0) + refundUSD) * 100) / 100,
-                    pointsReturned: alreadyBack + (uSnap && uSnap.exists ? ptsBack : 0),
-                    debtRefundedUSD: Math.round(((Number(fd.debtRefundedUSD) || 0) + (dSnap && dSnap.exists ? debtCut : 0)) * 100) / 100,
-                    refunded: fullyReturned,
-                    refundedAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
-
-                tx.set(db.collection("sales").doc(), {
-                    invoiceNumber: 'RET-' + serial + (fullyReturned && !Object.keys(fd.returnedQty || {}).length ? '' : '-' + Date.now().toString(36).toUpperCase().slice(-4)),
-                    refundOf: serial,
-                    isRefund: true,
-                    isPartial: !fullyReturned || Object.keys(fd.returnedQty || {}).length > 0,
-                    items: Object.entries(pick).map(([i, q]) => ({ ...freshItems[i], qty: q })),
-                    employee: currentEmployee,
-                    totalUSD: -refundUSD,
-                    totalLBP: -refundLBP,
-                    time: firebase.firestore.FieldValue.serverTimestamp()
-                });
-
-                let pointsLeft = null;
-                if (uSnap && uSnap.exists) {
-                    const ud = uSnap.data() || {};
-                    const prev = Math.max(0, Number(ud.totalPoints !== undefined ? ud.totalPoints : ud.points) || 0);
-                    pointsLeft = Math.max(0, prev - ptsBack);
-                    tx.update(uRef, { points: pointsLeft, totalPoints: pointsLeft });
-                    tx.set(db.collection('loyalty_public').doc(phone), {
-                        points: pointsLeft, updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                    });
-                }
-                return { fullyReturned, ptsBack: pointsLeft !== null ? ptsBack : 0, debtCut: dSnap && dSnap.exists ? debtCut : 0 };
-            });
-
-            recordShiftSale({
-                invoiceNumber: 'RET-' + serial,
-                employee: currentEmployee,
-                isRefund: true,
-                method: (sale.paymentMeta && sale.paymentMeta.method) || 'Cash',
-                saleType: sale.saleType || 'retail',
-                totalUSD: -refundUSD,
-                totalLBP: -refundLBP,
-                debtReducedUSD: result.debtCut || 0,
-                date: new Date().toISOString()
-            });
-            if (typeof recordLocalSale === 'function') {
-                try {
-                    recordLocalSale({
-                        invoiceNumber: 'RET-' + serial + '-' + Date.now().toString(36).toUpperCase().slice(-4),
-                        refundOf: serial, isRefund: true, employee: currentEmployee,
-                        items: Object.entries(pick).map(([i, q]) => ({ ...items[i], qty: q })),
-                        totalUSD: -refundUSD, totalLBP: -refundLBP, date: new Date().toISOString()
-                    });
-                } catch (e) {}
-            }
-            if (result.debtCut > 0) syncDebts();
-            const ptsMsg = result.ptsBack > 0 ? ` — انخصم ${result.ptsBack} نقطة` : '';
-            const cashBack = Math.max(0, refundUSD - (result.debtCut || 0));
-            const debtMsg = result.debtCut > 0 ? ` — انخصم $${result.debtCut.toFixed(2)} من دينه، ورجعلو كاش $${cashBack.toFixed(2)}` : '';
-            showToast(`↩️ قيمة المرتجع $${refundUSD.toFixed(2)} (${refundLBP.toLocaleString()} L.L)${result.fullyReturned ? ' — الفاتورة انرجعت كاملة' : ''}${debtMsg}${ptsMsg}`, 'success');
-            searchInvoicesForRefund();
-        } catch (err) {
-            console.error('refund', err);
-            showToast('⚠️ ما تم الإرجاع: ' + (err && err.message ? err.message : 'تأكد من الاتصال'), 'error');
-        } finally {
-            refundBusy = false;
-        }
-    }
-
     // --- إدارة حالة الاتصال والطابور المحلي والأصناف ---
     function getOfflineQueue() {
         try {

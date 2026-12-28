@@ -878,89 +878,11 @@ async function deleteLoyaltyCustomerDocs(phone) {
 async function confirmWebOrder(orderDocId) {
     if (!isAdmin) return alert('للإدارة فقط');
     if (!confirm('تأكيد هذا الطلب؟\nرح ينخصم المخزون وتنضاف نقاط الزبون.')) return;
-    const orderRef = db.collection('orders').doc(orderDocId);
     try {
-        const result = await db.runTransaction(async tx => {
-            const snap = await tx.get(orderRef);
-            if (!snap.exists) throw new Error('الطلب مش موجود');
-            const o = snap.data() || {};
-            if (o.status === 'confirmed') throw new Error('هالطلب متأكد من قبل');
-
-            // تجميع الكميات حسب المنتج
-            const qtyById = new Map();
-            (Array.isArray(o.items) ? o.items : []).forEach(it => {
-                if (!it) return;
-                const id = String(it.id || it.barcode || '').trim();
-                const q = Math.min(999, Math.max(0, parseInt(it.quantity != null ? it.quantity : it.qty, 10) || 0));
-                if (!id || !q || id.includes('/')) return;
-                qtyById.set(id, (qtyById.get(id) || 0) + q);
-            });
-            const ids = [...qtyById.keys()];
-            const refs = ids.map(id => db.collection('products').doc(id));
-            const snaps = await Promise.all(refs.map(r => tx.get(r)));
-
-            const phone = cleanPhone(o.customerPhone);
-            const phoneOk = phone && isValidPhone(phone);
-            const userRef = phoneOk ? db.collection('users').doc(phone) : null;
-            const userSnap = userRef ? await tx.get(userRef) : null;
-
-            // كل القراءات قبل الكتابات
-            let realTotal = 0;
-            const missing = [], shortages = [];
-            snaps.forEach((ps, i) => {
-                const q = qtyById.get(ids[i]);
-                if (!ps.exists) { missing.push(ids[i]); return; }
-                const p = ps.data() || {};
-                realTotal += (parseFloat(p.price) || 0) * q;
-                const cur = Math.max(0, Number(p.stock) || 0);
-                const uncounted = !!(window.ProductSync && ProductSync.isUncountedSinceReset &&
-                    ProductSync.isUncountedSinceReset({ lastCountedAt: p.lastCountedAt }));
-                if (q > cur && !uncounted) shortages.push({ id: ids[i], name: String(p.name || ''), qty: q, available: cur });
-                const next = Math.max(0, cur - q);
-                tx.update(refs[i], {
-                    stock: next,
-                    isOutOfStock: next <= 0 && !uncounted,
-                    soldCount: (Number(p.soldCount) || 0) + q,
-                    ...productStamp()
-                });
-            });
-            realTotal = Math.round(realTotal * 100) / 100;
-            const points = Math.floor(realTotal / 5);
-
-            let newBalance = null;
-            if (userRef && points > 0) {
-                newBalance = userPointsOf(userSnap && userSnap.exists ? userSnap.data() : null) + points;
-                tx.set(userRef, {
-                    phone: phone,
-                    points: newBalance,
-                    totalPoints: newBalance,
-                    lastOrder: firebase.firestore.FieldValue.serverTimestamp()
-                }, { merge: true });
-                tx.set(db.collection(LOYALTY_PUBLIC).doc(phone), {
-                    points: newBalance,
-                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
-            }
-
-            tx.update(orderRef, {
-                status: 'confirmed',
-                confirmedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                verifiedTotal: realTotal,
-                pointsCredited: userRef ? points : 0,
-                missingProducts: missing,
-                stockShortages: shortages
-            });
-            return { claimed: Number(o.total) || 0, realTotal, points: userRef ? points : 0, newBalance, missing, shortages, phoneOk };
-        });
-
-        let msg = `✅ تم تأكيد الطلب.\nالمجموع الحقيقي (من أسعار المحل): $${result.realTotal.toFixed(2)}`;
-        if (Math.abs(result.claimed - result.realTotal) > 0.01) {
-            msg += `\n⚠️ انتبه: المجموع اللي وصل من الزبون كان $${result.claimed.toFixed(2)} — اعتمد المجموع الحقيقي.`;
-        }
-        msg += result.phoneOk ? `\n🏆 نقاط مضافة: ${result.points}` : `\n⚠️ رقم الهاتف غير صالح، ما انضافت نقاط.`;
-        if (result.missing.length) msg += `\n❓ منتجات مش موجودة بالمحل: ${result.missing.length}`;
-        if (result.shortages.length) msg += `\n📦 نقص بالمخزون: ` + result.shortages.map(s => `${s.name} (طلب ${s.qty}، موجود ${s.available})`).join('، ');
-        alert(msg);
+        const result = await OrderStatus.settle(orderDocId);
+        if (result.already) return alert('هالطلب متأكد من قبل، والمخزون مخصوم.');
+        alert([`✅ تم تأكيد الطلب.\nالمجموع الحقيقي (من أسعار المحل): $${result.realTotal.toFixed(2)}`]
+            .concat(OrderStatus.settleNotes(result), result.phoneOk ? `🏆 نقاط مضافة: ${result.points}` : []).join('\n'));
     } catch (e) {
         console.error('confirmWebOrder', e);
         alert('❌ ما زبط التأكيد: ' + (e && e.message ? e.message : e));

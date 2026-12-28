@@ -1509,6 +1509,22 @@ function openWebOrdersModal() {
     renderWebOrders();
 }
 
+// قبول من الكاشير، أو خصم لطلب انقبل قبل ما يصير الخصم لحالو
+async function takeWebOrder(btn, docId, received) {
+    if (!navigator.onLine) return showToast('⚠️ بدها نت: الطلب عالسيرفر', 'error');
+    btn.disabled = true;
+    try {
+        if (!received) await OrderStatus.set(docId, 'accepted');
+        else {
+            const r = await OrderStatus.settle(docId);
+            const notes = r.already ? [] : OrderStatus.settleNotes(r);
+            showToast('✅ انخصم المخزون', 'success');
+            if (notes.length) alert(notes.join('\n'));
+        }
+    } catch (e) { alert('⚠️ ما انخصم المخزون: ' + (e.message || e)); }
+    btn.disabled = false;
+}
+
 function renderWebOrders() {
     const box = document.getElementById('web-orders-list');
     if (!box) return;
@@ -1525,7 +1541,7 @@ function renderWebOrders() {
         const t = o.timestamp && o.timestamp.toDate ? o.timestamp.toDate() : (o.date && o.date.toDate ? o.date.toDate() : null);
         const got = webOrderReceived(o), deducted = !isPendingWebOrder(o);
         const step = o.delivery && o.delivery.status, info = step && step !== 'accepted' && window.OrderStatus && OrderStatus.STEPS[step];
-        const banner = !got ? '' : `<div class="web-order-got" style="background:#dcfce7;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:800;">✅ تم استلام الطلب${info ? ` · ${info.icon} ${info.label}` : ''}${deducted ? '' : '<br><small style="color:#92400e;">⚠️ لسا ما انخصم من المخزون: اكبس «تأكيد وخصم» بلوحة الإدارة</small>'}</div>`;
+        const banner = !got ? '' : `<div class="web-order-got" style="background:#dcfce7;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:800;">✅ تم استلام الطلب${info ? ` · ${info.icon} ${info.label}` : ''}${deducted ? '' : '<br><small style="color:#92400e;">⚠️ لسا ما انخصم من المخزون: اكبس «خصم المخزون»</small>'}</div>`;
         return `<div style="border:1px solid ${got ? '#86efac' : '#bfdbfe'};background:${got ? '#f7fef9' : '#f8fbff'};border-radius:10px;padding:10px;margin-bottom:10px;">
             ${banner}
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
@@ -1545,10 +1561,10 @@ function renderWebOrders() {
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.customerPhone ? `<a href="${xEsc(xWhatsAppUrl(o.customerPhone, `مرحبا 👋 وصلنا طلبك ${o.orderId ? '#' + o.orderId : ''} من Stop & Shop 🛒 وعم نجهّزو.`))}" target="_blank" rel="noopener" style="${X_BTN}background:#25D366;text-decoration:none;">📲 واتساب الزبون</a>` : ''}
                 ${locOk ? `<a href="${xEsc(loc)}" target="_blank" rel="noopener noreferrer" style="${X_BTN}background:#0ea5e9;text-decoration:none;">🗺️ الموقع</a>` : ''}
-                ${deducted ? '' : `<a href="index.html" target="_blank" style="${X_BTN}background:#1e293b;text-decoration:none;">${got ? '📦 خصم المخزون من لوحة الإدارة' : '✅ أكّد الطلب من لوحة الإدارة'}</a>`}
+                ${deducted ? '' : `<button type="button" onclick="takeWebOrder(this, ${xEsc(JSON.stringify(o.docId))}, ${got})" style="${X_BTN}background:${got ? '#1e293b' : '#16a34a'};">${got ? '📦 خصم المخزون' : '✅ قبول الطلب'}</button>`}
             </div>
         </div>`;
-    }).join('') + '<p style="font-size:.8rem;color:#64748b;">💡 التأكيد من لوحة الإدارة بيخصم المخزون وبيحسب النقاط. ما تبيعو كمان مرة عالكاشير حتى ما ينخصم مرتين.</p>';
+    }).join('') + '<p style="font-size:.8rem;color:#64748b;">💡 قبول الطلب بيخصم المخزون وبيحسب النقاط لحالو. ما تبيعو كمان مرة عالكاشير حتى ما ينخصم مرتين.</p>';
 }
 
 // ============================================================

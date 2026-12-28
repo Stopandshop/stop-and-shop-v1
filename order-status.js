@@ -27,6 +27,129 @@
         return ['Stop & Shop', ''];
     }
 
+    // ============================================================
+    // 📦 قبول الطلب = خصم المخزون + النقاط (مرة وحدة بس، من أي جهاز). والإلغاء بيرجّعهن
+    // المجموع الحقيقي بينحسب من أسعار المحل، مش من اللي بعتو متصفح الزبون
+    // ============================================================
+    const pointsOf = d => d ? Math.max(0, Number(d.totalPoints !== undefined ? d.totalPoints : d.points) || 0) : 0;
+    function orderQty(o) {
+        const qty = new Map();
+        (Array.isArray(o.items) ? o.items : []).forEach(it => {
+            if (!it) return;
+            const id = String(it.id || it.barcode || '').trim();
+            const q = Math.min(999, Math.max(0, parseInt(it.quantity != null ? it.quantity : it.qty, 10) || 0));
+            if (id && q && !id.includes('/')) qty.set(id, (qty.get(id) || 0) + q);
+        });
+        return qty;
+    }
+    const writePoints = (tx, userRef, pubRef, phone, balance, extra) => {
+        const at = firebase.firestore.FieldValue.serverTimestamp();
+        tx.set(userRef, Object.assign({ phone, points: balance, totalPoints: balance }, extra), { merge: true });
+        tx.set(pubRef, { points: balance, updatedAt: at });
+    };
+
+    async function settleOrder(docId) {
+        const db = firebase.firestore(), now = () => firebase.firestore.FieldValue.serverTimestamp();
+        const orderRef = db.collection('orders').doc(docId);
+        return db.runTransaction(async tx => {
+            const snap = await tx.get(orderRef);
+            if (!snap.exists) throw new Error('الطلب مش موجود');
+            const o = snap.data() || {};
+            if (o.status === 'confirmed') return { already: true };
+            if (o.status === 'cancelled' || (o.delivery && o.delivery.status === 'cancelled')) throw new Error('هالطلب ملغى');
+
+            const qty = orderQty(o), ids = [...qty.keys()];
+            const refs = ids.map(id => db.collection('products').doc(id));
+            const snaps = await Promise.all(refs.map(r => tx.get(r)));
+            const phone = String(o.customerPhone == null ? '' : o.customerPhone).replace(/[\s\-().]/g, '');
+            const phoneOk = /^\+?[0-9]{6,15}$/.test(phone);
+            const userRef = phoneOk ? db.collection('users').doc(phone) : null;
+            const userSnap = userRef ? await tx.get(userRef) : null;
+
+            // كل القراءات قبل الكتابات
+            let realTotal = 0;
+            const missing = [], shortages = [], stockTaken = [];
+            snaps.forEach((ps, i) => {
+                const q = qty.get(ids[i]);
+                if (!ps.exists) { missing.push(ids[i]); return; }
+                const p = ps.data() || {};
+                realTotal += (parseFloat(p.price) || 0) * q;
+                const cur = Math.max(0, Number(p.stock) || 0);
+                const uncounted = !!(window.ProductSync && ProductSync.isUncountedSinceReset &&
+                    ProductSync.isUncountedSinceReset({ lastCountedAt: p.lastCountedAt }));
+                if (q > cur && !uncounted) shortages.push({ id: ids[i], name: String(p.name || ''), qty: q, available: cur });
+                const next = Math.max(0, cur - q);
+                stockTaken.push({ id: ids[i], qty: cur - next, sold: q });
+                tx.update(refs[i], {
+                    stock: next,
+                    isOutOfStock: next <= 0 && !uncounted,
+                    soldCount: (Number(p.soldCount) || 0) + q,
+                    ...ProductSync.stamp()
+                });
+            });
+            realTotal = Math.round(realTotal * 100) / 100;
+            const points = userRef ? Math.floor(realTotal / 5) : 0;
+            if (points > 0) writePoints(tx, userRef, db.collection('loyalty_public').doc(phone), phone,
+                pointsOf(userSnap.exists ? userSnap.data() : null) + points, { lastOrder: now() });
+
+            tx.update(orderRef, {
+                status: 'confirmed',
+                confirmedAt: now(),
+                verifiedTotal: realTotal,
+                pointsCredited: points,
+                missingProducts: missing,
+                stockShortages: shortages,
+                stockTaken
+            });
+            return { claimed: Number(o.total) || 0, realTotal, points, missing, shortages, phoneOk };
+        });
+    }
+
+    // إلغاء طلب انخصم: البضاعة بترجع عالرف بالمخزون، والنقاط بتنشال
+    async function unsettleOrder(docId) {
+        const db = firebase.firestore();
+        const orderRef = db.collection('orders').doc(docId);
+        return db.runTransaction(async tx => {
+            const snap = await tx.get(orderRef);
+            const o = snap.exists ? snap.data() || {} : {};
+            if (o.status !== 'confirmed') return false;
+            let taken = Array.isArray(o.stockTaken) ? o.stockTaken : null;
+            if (!taken) { // طلب تأكد قبل هالتعديل
+                const short = new Map((o.stockShortages || []).map(s => [s.id, Number(s.available) || 0]));
+                taken = [...orderQty(o)].map(([id, q]) => ({ id, qty: short.has(id) ? Math.min(q, short.get(id)) : q, sold: q }));
+            }
+            const refs = taken.map(t => db.collection('products').doc(t.id));
+            const snaps = await Promise.all(refs.map(r => tx.get(r)));
+            const phone = String(o.customerPhone == null ? '' : o.customerPhone).replace(/[\s\-().]/g, '');
+            const points = Number(o.pointsCredited) || 0;
+            const userRef = points > 0 && phone ? db.collection('users').doc(phone) : null;
+            const userSnap = userRef ? await tx.get(userRef) : null;
+
+            snaps.forEach((ps, i) => {
+                if (!ps.exists) return;
+                const p = ps.data() || {}, cur = Math.max(0, Number(p.stock) || 0), next = cur + (Number(taken[i].qty) || 0);
+                tx.update(refs[i], Object.assign({
+                    stock: next,
+                    soldCount: Math.max(0, (Number(p.soldCount) || 0) - (Number(taken[i].sold) || 0)),
+                    ...ProductSync.stamp()
+                }, cur <= 0 && next > 0 ? { isOutOfStock: false } : {}));
+            });
+            if (userRef && userSnap.exists) writePoints(tx, userRef, db.collection('loyalty_public').doc(phone), phone,
+                Math.max(0, pointsOf(userSnap.data()) - points), {});
+            tx.update(orderRef, { status: 'cancelled', stockReturned: true, pointsCredited: 0 });
+            return true;
+        });
+    }
+
+    function settleNotes(r) {
+        const n = [];
+        if (Math.abs(r.claimed - r.realTotal) > 0.01) n.push(`⚠️ المجموع اللي وصل من الزبون $${r.claimed.toFixed(2)}، بس بأسعار المحل $${r.realTotal.toFixed(2)}. اعتمد سعر المحل.`);
+        if (!r.phoneOk) n.push('⚠️ رقم الهاتف غير صالح، ما انضافت نقاط.');
+        if (r.missing.length) n.push(`❓ منتجات مش موجودة بالمحل: ${r.missing.length}`);
+        if (r.shortages.length) n.push('📦 نقص بالمخزون: ' + r.shortages.map(s => `${s.name} (طلب ${s.qty}، موجود ${s.available})`).join('، '));
+        return n;
+    }
+
     // تغيير الحالة: كتابتين بس (الطلب + نسخة التتبّع)
     async function setDeliveryStatus(docId, order, status) {
         if (!STEPS[status]) return false;
@@ -51,6 +174,13 @@
             etaAt = null;
         } else if (status === 'delivered') {
             etaAt = null;
+        }
+        // المخزون أول شي: إذا ما زبط، الحالة ما بتتغيّر والموظف بيعرف
+        if (status === 'cancelled') await unsettleOrder(docId);
+        else if (order.status !== 'confirmed') {
+            const done = await settleOrder(docId);
+            const notes = done.already ? [] : settleNotes(done);
+            if (notes.length) alert('✅ انخصم المخزون.\n' + notes.join('\n'));
         }
         const now = Date.now();
         const items = Array.isArray(order.items) ? order.items : [];
@@ -273,6 +403,7 @@
         STEPS, ORDER,
         renderActiveList, countActive, isActive,
         set: setFromButton,
+        settle: settleOrder, settleNotes,
         setDeliveryStatus,
         controlsHtml: (docId, order) => { cache.set(docId, order); return deliveryControlsHtml(docId, order); },
         shareLocation: startDriverShare,

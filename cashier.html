@@ -5583,7 +5583,7 @@
                 <div style="max-height:32vh;overflow:auto;text-align:right;background:#fef2f2;border-radius:12px;padding:6px 12px;">${list.map(i => `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-weight:bold;">
                     <span>${escapeQuickHtml(cart[i].name || 'صنف')}</span><span style="white-space:nowrap;"><s style="color:#64748b;"><bdi>$${(Number(liveOf(cart[i]).price) || 0).toFixed(2)}</bdi></s> ← <bdi style="color:#dc2626;">$${(lines[i].net / cart[i].qty).toFixed(2)}</bdi></span></div>`).join('')}</div>
                 <button type="button" data-a="price" style="${btn}background:#16a34a;">🏷️ اتركو بسعر البيع (بلا خصم)</button>
-                <button type="button" data-a="cost" style="${btn}background:#0284c7;">⚖️ بيعو بسعر الكلفة</button>
+                <button type="button" data-a="cost" style="${btn}background:#0284c7;">⚖️ بيعو بسعر الكلفة 🔒</button>
                 <button type="button" data-a="loss" style="${btn}background:#dc2626;">🔻 نزّلو تحت الكلفة</button>
                 <button type="button" data-a="" style="${btn}background:#e2e8f0;color:#334155;padding:8px;">↩️ رجوع</button>
                 </div>`;
@@ -5599,7 +5599,7 @@
             const keys = e => {
                 e.stopImmediatePropagation();
                 const at = btns.indexOf(document.activeElement);
-                if (e.key === 'Escape') { e.preventDefault(); done(''); }
+                if (e.key === 'Escape') { e.preventDefault(); if (!checking) done(''); }
                 else if (e.key === 'Tab' || /^Arrow/.test(e.key)) {
                     e.preventDefault();
                     const back = e.key === 'ArrowUp' || e.key === 'ArrowRight' || (e.key === 'Tab' && e.shiftKey);
@@ -5608,7 +5608,19 @@
                 else if (e.key === 'Enter' || e.key === ' ') { if (e.repeat || at < 0 || Date.now() - lastType < 150) e.preventDefault(); }
                 else { lastType = Date.now(); e.preventDefault(); }
             };
-            btns.forEach(b => b.onclick = () => done(b.dataset.a));
+            let checking = false;
+            btns.forEach(b => b.onclick = async () => {
+                if (checking) return;
+                if (b.dataset.a === 'cost') { // بيبيّن الكلفة، فبدو الرمز السري. رمز غلط = النافذة بتضل
+                    checking = true;
+                    let ok = false;
+                    try { ok = await verifyReportsArchivePin('🔒 البيع بسعر الكلفة بدو الرمز السري:'); } catch (e) { console.warn('loss pin', e); showToast('⚠️ ما قدرنا نتأكد من الرمز السري', 'warning'); }
+                    checking = false;
+                    if (!ok) { if (box.isConnected) btns[0].focus(); return; }
+                    if (!box.isConnected) return;
+                }
+                done(b.dataset.a);
+            });
             window.addEventListener('keydown', keys, true);
             document.body.appendChild(box);
             btns[0].focus();
@@ -7053,8 +7065,8 @@
 
     }
 // 🔑 رمز التقارير محفوظ مشفّر بـ Firebase (secure/pins) — مش مكتوب بالكود
-async function verifyReportsArchivePin() {
-    const entered = prompt("أدخل الرمز السري للوصول إلى التقارير والأرشيف والوردية:");
+async function verifyReportsArchivePin(message = "أدخل الرمز السري للوصول إلى التقارير والأرشيف والوردية:") {
+    const entered = prompt(message);
     if (entered === null) {
         focusBarcodeInput();
         return false;

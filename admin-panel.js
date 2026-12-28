@@ -101,7 +101,6 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
         const loyalty = $('searchCustomer').closest('.admin-section');
         const reportDates = B.report.previousElementSibling;
         const rate = $('admin-rate-control').parentElement;
-        const autoImg = $('auto-image-status').parentElement;
         const actionStatus = $('admin-action-status');
 
         document.head.appendChild(Object.assign(document.createElement('style'), { textContent: CSS }));
@@ -154,11 +153,9 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
         ]), title('طرق تانية'));
         const imgFiles = el('<div class="ap-files"></div>');
         imgFiles.append(B.img);
-        // زرّين قدام ما كانوا يشتغلوا أبداً (دوالهم مش موجودة): واحد صار بحث Google، والتاني انشال
-        autoImg.remove();
+        // زر صورة الصنف: بيفتح بحث Google
         const finderBtn = form.querySelector('#find-product-image-btn'); // الفورم بهاللحظة برّا الصفحة، فـ $ ما بتلاقيه
         if (finderBtn) {
-            finderBtn.removeAttribute('onclick');
             finderBtn.textContent = '🔎 فتّش عن صورة بـ Google';
             const note = finderBtn.nextElementSibling;
             if (note && note.tagName === 'SMALL') note.textContent = 'بتفتح صفحة صور Google: انسخ رابط الصورة وحطّو بخانة رابط الصورة، وبعدين احفظ.';

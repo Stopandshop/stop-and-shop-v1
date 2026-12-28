@@ -48,6 +48,15 @@
     #thanks .chg { font-size: 2rem; background: #fbbf24; color: #0f172a; padding: 10px 30px; border-radius: 16px; font-weight: 900; }
     #thanks .debt { font-size: 1.6rem; color: #fecaca; }
 
+    /* شاشة الدفع بـ Wish: الـ QR والمبلغ المطلوب */
+    #wish { align-items: center; justify-content: center; gap: 6vw; background: linear-gradient(135deg, #4c1d95, #0f172a); padding: 24px; }
+    #wish img { width: min(62vh, 40vw); height: auto; background: #fff; border-radius: 24px; }
+    #wish .side { text-align: center; }
+    #wish h1 { margin: 0 0 10px; font-size: 2.4rem; }
+    #wish .usd { background: #fbbf24; color: #0f172a; border-radius: 20px; padding: 6px 34px; font-size: 5rem; font-weight: 900; direction: ltr; line-height: 1.35; }
+    #wish .lbp { margin-top: 10px; font-size: 1.6rem; color: #cbd5e1; }
+    #wish p { font-size: 1.6rem; font-weight: 700; margin: 14px 0 0; }
+
     /* لوغو مطوّر النظام */
     .made { display: flex; align-items: center; justify-content: center; gap: 16px; color: #d9a95a; font-weight: 700; font-size: 1.05rem; }
     .made img { height: 96px; width: auto; }
@@ -85,6 +94,16 @@
         </div>
         <div id="count"></div>
         <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
+    </div>
+</div>
+
+<div id="wish" class="screen">
+    <img src="wshish.jpg" alt="QR">
+    <div class="side">
+        <h1>الدفع عبر Wish Money</h1>
+        <div class="usd" id="wish-usd"></div>
+        <div class="lbp" id="wish-lbp"></div>
+        <p>1. امسح الكود&nbsp;&nbsp; 2. اكتب هالمبلغ بالدولار</p>
     </div>
 </div>
 
@@ -131,6 +150,13 @@
 
         const items = Array.isArray(d.items) ? d.items : [];
         if (!items.length) { show('idle'); return; }
+
+        if (d.wish) {
+            document.getElementById('wish-usd').textContent = usd(d.totalUSD);
+            document.getElementById('wish-lbp').textContent = lbp(d.totalLBP);
+            show('wish');
+            return;
+        }
 
         // آخر 9 أصناف بس (الأحدث تحت ومضوّى)
         const shown = items.slice(-9);

@@ -489,10 +489,12 @@ async function cancelInvoice(i) {
         const method = String((s.paymentMeta && s.paymentMeta.method) || entry?.method || 'Cash');
         const cash = Math.max(0, usd - debt);
         const today = localDateKey(new Date()), sameDay = !!entry && localDateKey(entry.date) === today;
+        const wishBack = sameDay ? Number(entry.wishChangeUSD) || 0 : 0; // الفاتورة الملغاة ما بتنحسب أبداً، فالباقي لازم يرجع عالصندوق
         const names = (s.items || []).slice(0, 8).map(it => `• ${it.name || 'صنف'} × ${it.qty}`).join('\n') + ((s.items || []).length > 8 ? `\n... و${s.items.length - 8} أصناف كمان` : '');
         if (!confirm(`🗑️ إلغاء الفاتورة #${inv} كلها؟\n${names}\n\nالمجموع: $${usd.toFixed(2)} (${lbp.toLocaleString()} ل.ل)\n` +
             (debt > 0 ? `منها دين بينشال عن الزبون: $${debt.toFixed(2)}\n` : '') +
-            (cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${/wish/i.test(method) ? ' (Wish)' : ''}\n` : '') +
+            (wishBack > 0 ? `الزبون حوّل $${(cash + wishBack).toFixed(2)} Wish وأخد $${wishBack.toFixed(2)} باقي كاش: خود منو الكاش ورجّعلو كل المبلغ Wish\n`
+                : cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${/wish/i.test(method) ? ' (Wish)' : ''}\n` : '') +
             `\n${sameDay ? 'بتنقص من الوردية' : 'هالفاتورة مش من وردية اليوم على هالجهاز: بتنطرح من وردية اليوم كمرتجع'}، والكميات بترجع للمخزون.`)) return;
 
         const at = new Date().toISOString(), deltas = {};
@@ -513,7 +515,7 @@ async function cancelInvoice(i) {
         }
         recordLocalSale({ invoiceNumber: move.id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method }, items, totalUSD: -usd, totalLBP: -lbp, date: at });
         if (addOnSale && addOnSale.root === inv) clearAddOn();
-        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${cash.toFixed(2)}` : ''), 'success');
+        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${(cash + wishBack).toFixed(2)}${wishBack > 0 ? ` Wish وخود منو $${wishBack.toFixed(2)} كاش` : ''}` : ''), 'success');
         await new Promise(r => setTimeout(r, 60));
         await renderReviewInvoices();
         processStockMoves();
@@ -1023,6 +1025,7 @@ function buildDailyReportText(s) {
         s ? `💰 صافي المبيعات: ${L(s.netUSD)}` : '',
         s ? `💵 كاش: ${L(s.cashUSD)}` : '',
         s && s.wishUSD > 0 ? `📱 Wish: ${L(s.wishUSD)}` : '',
+        s && s.wishChangeUSD > 0 ? `🔄 باقي كاش لزباين Wish: ${L(s.wishChangeUSD)}` : '',
         s && s.debtUSD > 0 ? `📒 دين جديد: ${L(s.debtUSD)}` : '',
         s && s.debtCollectedUSD > 0 ? `✅ تحصيل ديون: ${L(s.debtCollectedUSD)}` : '',
         s && s.expensesUSD > 0 ? `💸 مصاريف: ${L(s.expensesUSD)}` : '',
@@ -1139,7 +1142,7 @@ function pushCustomerDisplay(force) {
     cdTimer = setTimeout(() => {
         const t = getCurrentInvoiceTotals(), d = dueTotals();
         tWrite(T_LS.cdData, {
-            type: 'cart', at: Date.now(), rate: xRate(),
+            type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex',
             items: (d.prevUSD && cart.length ? [{ name: 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
             subtotalUSD: t.subtotal + d.prevUSD, discountUSD: t.totalDiscountUSD, totalUSD: d.totalUSD, totalLBP: d.totalLBP,
             offers: (t.offerLines || []).map(o => `${o.name}: ${o.label}`)

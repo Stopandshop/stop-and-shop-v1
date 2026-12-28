@@ -2301,89 +2301,67 @@ window.addEventListener('load', () => {
     if (typeof loadSavedCart === "function") loadSavedCart();     // استرجاع السلة
     if (typeof checkFirstVisit === "function") checkFirstVisit();   // فحص الترحيب
     // 🔐 إحصائيات المبيعات وأرشيف الطلبات صارت تُحمَّل فقط بعد دخول الإدارة (startAdminListeners)
-
-    // تنبيه مخصص لمستخدمي الأيفون (لأن Safari لا يدعم التثبيت التلقائي)
-    const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) && !window.navigator.standalone;
-    if (isIos) {
-        setTimeout(() => {
-            alert("للوصول السريع: اضغط على زر 'مشاركة' (Share) أسفل المتصفح ثم اختر 'إضافة إلى الشاشة الرئيسية' (Add to Home Screen) 📲");
-        }, 6000);
-    }
 });
 
-let deferredPrompt;
-window.addEventListener('beforeinstallprompt', (e) => {
-    // منع المتصفح من إظهار التنبيه الافتراضي فوراً
-    e.preventDefault();
-    deferredPrompt = e;
+// 📲 رسالة تثبيت التطبيق: وحدة بس، بعد ما يتفرّج الزبون شوي وما يكون فاتح شي فوق الصفحة
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
+const INSTALL_LATER_KEY = 'stopshop_install_later_v1', INSTALL_AFTER_SECONDS = 45, INSTALL_LATER_DAYS = 14;
+const onIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const appInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-    // إظهار رسالة مخصصة للزبون بعد 3 ثوانٍ من دخول الموقع
-    setTimeout(() => {
-        if (typeof showInstallBanner === "function") showInstallBanner();
-    }, 3000);
-});
-function showInstallBanner() {
-    const banner = document.createElement('div');
-    banner.style = "position:fixed; bottom:20px; left:20px; right:20px; background:#e74c3c; color:white; padding:15px; border-radius:12px; display:flex; justify-content:space-between; align-items:center; z-index:9999; box-shadow:0 5px 15px rgba(0,0,0,0.3); animation: slideUp 0.5s ease;";
-    banner.innerHTML = `
-        <div style="display:flex; align-items:center; gap:10px;">
-            <img src="logo.jpg" style="width:40px; border-radius:8px;">
-            <span style="font-weight:bold; font-size:14px;">ثبّت تطبيق Stop & Shop للطلب أسرع!</span>
-        </div>
-        <button id="install-btn" style="background:white; color:#e74c3c; border:none; padding:8px 15px; border-radius:8px; font-weight:bold; cursor:pointer;">تثبيت</button>
-    `;
-    document.body.appendChild(banner);
+function rememberInstallLater() {
+    try { localStorage.setItem(INSTALL_LATER_KEY, String(Date.now())); } catch (e) {}
+}
 
-    document.getElementById('install-btn').addEventListener('click', () => {
-        banner.remove();
-        if (deferredPrompt) {
-            deferredPrompt.prompt(); // إظهار نافذة التثبيت الرسمية
-            deferredPrompt.userChoice.then((choiceResult) => {
-                if (choiceResult.outcome === 'accepted') {
-                    console.log('User accepted the install prompt');
-                }
-                deferredPrompt = null;
-            });
-        }
+// في نافذة مفتوحة فوق الصفحة (ترحيب، سلة، سكانر...)؟
+function pageIsCovered() {
+    let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    for (; el && el !== document.body; el = el.parentElement) if (getComputedStyle(el).position === 'fixed') return true;
+    return false;
+}
+
+function showInstallBar() {
+    const iphone = onIphone(), bar = document.createElement('div');
+    bar.id = 'install-bar';
+    bar.dir = 'rtl';
+    bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:14px;max-width:460px;margin:0 auto;z-index:9999;background:#111;color:#fff;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.35);';
+    bar.innerHTML = `
+        <img src="icon-192.png" alt="" style="width:44px;height:44px;border-radius:10px;background:#fff;">
+        <div style="flex:1;font-size:.92rem;line-height:1.5;"><b>📲 خلّي المحل عا تلفونك</b><br>${iphone ? 'اكبس زر المشاركة بالمتصفح، وبعدها «إضافة إلى الشاشة الرئيسية»' : 'بتفتحو بكبسة، بلا ما تفتّش عالرابط'}</div>
+        ${iphone ? '' : '<button type="button" id="install-yes" style="background:#e74c3c;color:#fff;border:0;border-radius:10px;padding:9px 14px;font-weight:bold;font-family:inherit;cursor:pointer;">تثبيت</button>'}
+        <button type="button" id="install-later" style="background:transparent;color:#bbb;border:0;padding:9px 4px;font-family:inherit;cursor:pointer;">${iphone ? 'فهمت' : 'لاحقاً'}</button>`;
+    document.body.appendChild(bar);
+    bar.querySelector('#install-later').onclick = () => { rememberInstallLater(); bar.remove(); };
+    if (!iphone) bar.querySelector('#install-yes').onclick = () => {
+        rememberInstallLater();
+        bar.remove();
+        const ask = deferredPrompt;
+        deferredPrompt = null;
+        if (ask) ask.prompt();
+    };
+}
+
+(function offerInstall() {
+    let later = 0;
+    try { later = Number(localStorage.getItem(INSTALL_LATER_KEY)) || 0; } catch (e) {}
+    if (appInstalled() || Date.now() - later < INSTALL_LATER_DAYS * 86400000) return;
+    let seconds = 0;
+    const timer = setInterval(() => {
+        // وقت الإشعارات طالبة إذن، منرجع نستنّى من الأول حتى ما تطلع رسالتين ورا بعض
+        if (document.getElementById('push-ask-bar')) { seconds = 0; return; }
+        if (document.hidden) return;
+        seconds++;
+        if (seconds < INSTALL_AFTER_SECONDS || isAdmin || !(deferredPrompt || onIphone()) || pageIsCovered()) return;
+        clearInterval(timer);
+        showInstallBar();
+    }, 1000);
+    window.addEventListener('appinstalled', () => {
+        clearInterval(timer);
+        const bar = document.getElementById('install-bar');
+        if (bar) bar.remove();
     });
-}
-const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) && !window.navigator.standalone;
-
-if (isIos) {
-    setTimeout(() => {
-        const iosBanner = document.createElement('div');
-        iosBanner.style = "position:fixed; bottom:20px; left:20px; right:20px; background:#333; color:white; padding:15px; border-radius:12px; z-index:9999; text-align:center; box-shadow:0 5px 15px rgba(0,0,0,0.3);";
-        iosBanner.innerHTML = `
-            <p style="margin:0 0 10px 0; font-size:14px;">للحصول على التطبيق: اضغط على زر <img src="https://img.icons8.com/ios/50/ffffff/share.png" style="width:18px; vertical-align:middle;"> ثم <b>"Add to Home Screen"</b> 📲</p>
-            <button onclick="this.parentElement.remove()" style="background:none; border:none; color:#aaa; text-decoration:underline; cursor:pointer;">إغلاق</button>
-        `;
-        document.body.appendChild(iosBanner);
-    }, 5000); // يظهر بعد 5 ثوانٍ
-}
-window.addEventListener('load', () => {
-    // إظهار رسالة ترحيبية وتنبيه بالتثبيت بعد 3 ثوانٍ
-    setTimeout(() => {
-        // فحص إذا كان المستخدم قد ثبت التطبيق فعلاً
-        const isInstalled = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-        
-        if (!isInstalled) {
-            const installMsg = document.createElement('div');
-            installMsg.style = "position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,0.8); color:white; padding:12px 20px; border-radius:30px; z-index:10000; font-size:13px; white-space:nowrap; border:1px solid #e74c3c;";
-            installMsg.className = 'install-tip';
-            installMsg.innerHTML = "✨ ثبّت التطبيق الآن لتجربة تسوق أسرع! <button id='btn-ok' style='background:#e74c3c; border:none; color:white; padding:4px 10px; border-radius:15px; margin-right:10px; cursor:pointer;'>كيف؟</button>";
-            document.body.appendChild(installMsg);
-
-            document.getElementById('btn-ok').onclick = () => {
-                const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent);
-                alert(isIos ? "اضغط على زر المشاركة (Share) ثم 'Add to Home Screen' 📲" : "اضغط على الثلاث نقاط أعلى المتصفح ثم 'Install App' 📲");
-                installMsg.remove();
-            };
-            
-            // تختفي الرسالة تلقائياً بعد 10 ثوانٍ
-            setTimeout(() => installMsg.remove(), 10000);
-        }
-    }, 3000);
-});
+})();
 
 // دالة بسيطة لإظهار رسالة جمالية في أعلى الصفحة
 function showTopAlert(msg) {

@@ -226,6 +226,7 @@
                 </div>
                 <span class="diff-badge diff-zero" id="pc-diff">الفرق: 0</span>
             </div>
+            <div id="pc-link" style="display:none;background:#eff6ff;color:#1e40af;border-radius:10px;padding:8px 12px;margin-top:10px;font-weight:800;font-size:.9rem;"></div>
             <div id="pc-pending-warn" class="pending-warn" style="display:none"></div>
             <div class="stats">
                 <div class="stat"><small>المخزون بالنظام</small><b id="pc-system">0</b></div>
@@ -871,6 +872,7 @@ function renderCardStats() {
     document.getElementById('pc-price').textContent = money(p.price);
     document.getElementById('pc-cost').textContent = money(p.cost);
     document.getElementById('pc-last').textContent = p.lastCountedAt ? `${toDateText(p.lastCountedAt)}${p.lastCountedBy ? ' · ' + p.lastCountedBy : ''}${p.lastCount ? ' · عدّ ' + p.lastCount.q : ''}` : 'أبداً';
+    renderCardLink();
     updateDiff();
 }
 
@@ -918,6 +920,9 @@ function confirmCount() {
         qtyInputEl.focus();
         return;
     }
+    // 📦 جمع الكروزات مع العلب بالغلط: الكاشير بيجمعهم لحالو، فبينحسبوا مرتين
+    const link = linkOf(current), sealed = link && link.other === link.box ? Math.max(0, Number(link.box.stock) || 0) * link.per : 0;
+    if (sealed > 0 && n >= sealed && !confirm(`📦 كتبت ${n} لـ "${current.name}".\nفي ${link.box.stock} مسكّر من "${link.box.name}" (${sealed} حبة) محسوبين لحالهم.\n\nالـ ${n} كلهم فرط، بلا المسكّر؟`)) { qtyInputEl.select(); return; }
     if (n > 2000 && !confirm(`الكمية ${n} كبيرة كتير لـ "${current.name}". متأكد؟`)) { qtyInputEl.select(); return; }
     recordCount(n, true);
 }
@@ -989,6 +994,73 @@ function soldAfterCount(sales, item) {
     return Math.round(sold * 1000) / 1000;
 }
 
+// ================== 📦 كروز/صندوق مربوط بالحبة ==================
+// كل واحد بينعدّ لحالو. بس الكاشير بيفتح صندوق لحالو لما تخلص الحبات الفرط، فالعد المتأخر لازم يحسبها
+const PAIR_MS = 12 * 60 * 60 * 1000;
+function linkOf(p) {
+    if (!p) return null;
+    if (p.unitType === 'box') {
+        const code = String(p.linkedPieceId || '').trim(), per = Number(p.piecesPerBox) || 0;
+        const piece = code && per > 0 ? products.find(x => x.unitType !== 'box' && (String(x.id) === code || (x.barcode && compact(x.barcode) === compact(code)))) : null;
+        return piece ? { box: p, piece, per, other: piece } : null;
+    }
+    const box = products.find(x => x.unitType === 'box' && Number(x.piecesPerBox) > 0 && x.linkedPieceId
+        && (String(x.linkedPieceId).trim() === String(p.id) || (p.barcode && compact(x.linkedPieceId) === compact(p.barcode))));
+    return box ? { box, piece: p, per: Number(box.piecesPerBox), other: box } : null;
+}
+// عدّ الصنف التاني من الربط، إذا قريب من هالعد
+function pairCount(item, link) {
+    const c = link && (session.items[link.other.id] || mergedItems[link.other.id]);
+    return c && c.counted !== null && (Date.parse(c.countedAt) || 0) > (Date.parse(item.countedAt) || 0) - PAIR_MS ? c : null;
+}
+function countFrom(item) {
+    const c = pairCount(item, linkOf(productById(item.productId)));
+    return c && c.countedAt < item.countedAt ? c.countedAt : item.countedAt;
+}
+function waitQty(item) {
+    const link = linkOf(productById(item.productId));
+    return getPendingQty(item) + (link ? getPendingQty(link.other) : 0);
+}
+// منعيد البيعات بالترتيب من لحظة العد، بنفس قاعدة الكاشير. بترجع كم لازم يكون هلق من التنين
+function replayLinked(sales, item, link) {
+    const isBox = link.box !== link.other, mate = pairCount(item, link);
+    const ev = [{ at: Date.parse(item.countedAt) || 0, set: isBox ? 'box' : 'piece', q: item.counted }];
+    if (mate) ev.push({ at: Date.parse(mate.countedAt) || 0, set: isBox ? 'piece' : 'box', q: mate.counted });
+    const is = (it, p) => { const pid = String(it.productId || it.id || '').trim(); return pid ? pid === String(p.id) : !!it.barcode && compact(it.barcode) === compact(p.barcode); };
+    sales.forEach(x => x.items.forEach(it => {
+        if (it.isManual) return;
+        const kind = is(it, link.piece) ? 'piece' : is(it, link.box) ? 'box' : '';
+        if (kind) ev.push({ at: x.at, kind, q: x.sign * (Number(it.qty) || 1) });
+    }));
+    ev.sort((a, b) => a.at - b.at || (a.set ? -1 : 1));
+    const hasBox = Number(link.box.stock) > 0 || ev.some(e => e.set === 'box' && e.q > 0);
+    let piece = null, box = null, opened = 0, unsure = false;
+    ev.forEach(e => {
+        if (e.set === 'piece') { piece = e.q; return; }
+        if (e.set === 'box') { box = e.q; return; }
+        if (e.kind === 'box') { if (box !== null) box = Math.max(0, box - e.q); return; }
+        if (piece === null) { if (box !== null && e.q > 0) unsure = true; return; }
+        const rest = piece - e.q;
+        if (e.q <= 0 || rest > 0) { piece = Math.max(0, rest); return; }
+        const n = Math.min(box === null ? (hasBox ? Infinity : 0) : box, rest < 0 ? Math.ceil(-rest / link.per) : 1);
+        piece = Math.max(0, rest + n * link.per);
+        if (box !== null) box -= n;
+        opened += n;
+    });
+    const r = v => v === null ? null : Math.round(v * 1000) / 1000;
+    return { mine: r(isBox ? box : piece), other: r(isBox ? piece : box), opened, unsure, mate };
+}
+function renderCardLink() {
+    const el = document.getElementById('pc-link');
+    if (!el || !current) return;
+    const link = linkOf(current), n = v => Math.max(0, Number(v) || 0);
+    el.style.display = link || current.unitType === 'box' ? 'block' : 'none';
+    if (!link) { el.textContent = '⚠️ هالصندوق مش مربوط بحبة موجودة: راجع باركود الحبة والعدد بلوحة الإدارة'; return; }
+    const total = n(link.piece.stock) + n(link.box.stock) * link.per;
+    el.innerHTML = (link.other === link.box ? `📦 عدّ الحبات الفرط بس. «${esc(link.box.name)}» بينعدّ لحالو` : `📦 عدّ المسكّر بس. الفرط من «${esc(link.piece.name)}» بينعدّ لحالو`)
+        + `<br><small>بالنظام: ${n(link.piece.stock)} فرط + ${n(link.box.stock)} مسكّر × ${link.per} = ${total} للبيع</small>`;
+}
+
 async function commitItem(id, opts = {}) {
     if (committing.has(id)) return false;
     committing.add(id);
@@ -1008,7 +1080,7 @@ async function commitItemNow(id, opts) {
     // 🛡️ فحص المبيعات غير المرفوعة لنفس المنتج
     let compensation = 0;
     const pendingQty = getPendingQty(item);
-    if (pendingQty > 0 && late) {
+    if (late && waitQty(item) > 0) {
         // جزء من هالفواتير قبل العد وجزء بعدو: منستنّى لتنرفع، وبعدها منحسب كل فاتورة حسب وقتها
         item.waitingSync = true;
         delete item.queued;
@@ -1048,7 +1120,17 @@ async function commitItemNow(id, opts) {
     }
     let soldAfter = 0;
     if (late) {
-        try { soldAfter = soldAfterCount(opts.sales || await salesSince(item.countedAt), item); }
+        try {
+            const sales = opts.sales || await salesSince(countFrom(item)), link = linkOf(productById(id));
+            soldAfter = soldAfterCount(sales, item);
+            if (link) {
+                const now = replayLinked(sales, item, link);
+                soldAfter = item.counted - now.mine;
+                // الصنف التاني معتمد من قبل، وانفتح صندوق بين العدّين: السحابة ممكن تكون حسبتها على رقم قديم
+                if (now.unsure || (now.opened && now.mate && now.mate.committed && now.other !== (Number(link.other.stock) || 0)))
+                    toast(`⚠️ عدّ «${link.other.name}» و«${item.name}» كمان مرة: انفتح صندوق بين العدّ والرفع`, 'warning', 12000);
+            }
+        }
         catch (e) {
             if (isQuotaError(e)) { hitQuota(); item.queued = true; markWhy(QUEUED_TEXT); }
             else markWhy('ما قدرنا نحسب شو انباع بعد العد: ' + (e.message || e));
@@ -1147,7 +1229,7 @@ async function commitList(list, opts) {
     try {
         await refreshPosStatuses();
         const late = list.filter(i => Date.now() - (Date.parse(i.countedAt) || 0) > LATE_MS);
-        const oldest = late.map(i => i.countedAt).sort()[0];
+        const oldest = late.map(countFrom).sort()[0];
         const readAt = Date.now();
         let sales = oldest ? await salesSince(oldest) : null;
         let last = readAt;
@@ -1297,7 +1379,7 @@ function onPendingChanged() {
     // المنتجات اللي كانت بانتظار المزامنة: إذا انرفعت فواتيرها، نعتمدها تلقائياً
     if (!session) return;
     if (draining || !navigator.onLine || Date.now() < quotaUntil) return;
-    const ready = Object.values(session.items).filter(i => i.waitingSync && !i.committed && getPendingQty(i) === 0);
+    const ready = Object.values(session.items).filter(i => i.waitingSync && !i.committed && waitQty(i) === 0);
     if (!ready.length) return;
     commitList(ready, { auto: true }).then(ok => {
         if (ok) toast(ok === 1 && ready.length === 1 ? `✓ انرفعت فواتير الكاشير وانعتمد جرد ${ready[0].name}` : `✓ انرفعت فواتير الكاشير وانعتمد جرد ${ok} صنف`, 'success');

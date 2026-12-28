@@ -5584,7 +5584,7 @@
                     <span>${escapeQuickHtml(cart[i].name || 'صنف')}</span><span style="white-space:nowrap;"><s style="color:#64748b;"><bdi>$${(Number(liveOf(cart[i]).price) || 0).toFixed(2)}</bdi></s> ← <bdi style="color:#dc2626;">$${(lines[i].net / cart[i].qty).toFixed(2)}</bdi></span></div>`).join('')}</div>
                 <button type="button" data-a="price" style="${btn}background:#16a34a;">🏷️ اتركو بسعر البيع (بلا خصم)</button>
                 <button type="button" data-a="cost" style="${btn}background:#0284c7;">⚖️ بيعو بسعر الكلفة 🔒</button>
-                <button type="button" data-a="loss" style="${btn}background:#dc2626;">🔻 نزّلو تحت الكلفة</button>
+                <button type="button" data-a="loss" style="${btn}background:#dc2626;">🔻 نزّلو تحت الكلفة 🔒</button>
                 <button type="button" data-a="" style="${btn}background:#e2e8f0;color:#334155;padding:8px;">↩️ رجوع</button>
                 </div>`;
             const btns = [...box.querySelectorAll('button')];
@@ -5611,10 +5611,10 @@
             let checking = false;
             btns.forEach(b => b.onclick = async () => {
                 if (checking) return;
-                if (b.dataset.a === 'cost') { // بيبيّن الكلفة، فبدو الرمز السري. رمز غلط = النافذة بتضل
+                if (b.dataset.a === 'cost' || b.dataset.a === 'loss') { // بيبيّن الكلفة أو بيخسّر، فبدو الرمز السري. رمز غلط = النافذة بتضل
                     checking = true;
                     let ok = false;
-                    try { ok = await verifyReportsArchivePin('🔒 البيع بسعر الكلفة بدو الرمز السري:'); } catch (e) { console.warn('loss pin', e); showToast('⚠️ ما قدرنا نتأكد من الرمز السري', 'warning'); }
+                    try { ok = await verifyReportsArchivePin(b.dataset.a === 'cost' ? '🔒 البيع بسعر الكلفة بدو الرمز السري:' : '🔒 البيع تحت الكلفة بدو الرمز السري:'); } catch (e) { console.warn('loss pin', e); showToast('⚠️ ما قدرنا نتأكد من الرمز السري', 'warning'); }
                     checking = false;
                     if (!ok) { if (box.isConnected) btns[0].focus(); return; }
                     if (!box.isConnected) return;

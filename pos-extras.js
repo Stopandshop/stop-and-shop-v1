@@ -64,62 +64,282 @@ const X_INPUT = 'padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font
 // ============================================================
 // 📒 دفتر الديون
 // ============================================================
-let debtCache = [];
+// كل شي عن الدين بيمشي من الجهاز: debtBase = آخر نسخة معروفة من السحابة، وفوقها الحركات اللي بعد ما انرفعت
+const DEBT_BASE_KEY = 'stopshop_debts_cache_v1', DEBT_OPS_KEY = 'stopshop_debt_ops_v1', DEBT_SYNC_KEY = 'stopshop_debts_sync_v1';
+let debtCache = [];          // اللي بينعرض (السحابة + المعلّق)
+let debtBase = null;
+let debtSyncing = null, debtSkipped = null, debtTriedAt = 0, debtBackoffUntil = 0, debtOpsBusy = false;
 
-// من حاسبة الدفع: الزبون ما دفع (أو دفع جزء) → الباقي بيصير دين عليه
 // 📒 الدين بيتسجّل بالاسم أو بالرقم: الحساب بالرقم مفتاحو الرقم، وبالاسم بس مفتاحو "n_" + الاسم
 function xNormName(n) { return String(n || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
 function xDebtKeyForName(n) { return 'n_' + xNormName(n).replace(/[\/.#$\[\]]/g, '-').slice(0, 80); }
 function xDebtKey(d) { return String((d && (d.key || d.phone)) || ''); }
 function xDebtLabel(d) { return (d && (d.name || d.phone)) || '-'; }
-function xEnsureDebtCache() {
-    if (!debtCache.length) { try { debtCache = JSON.parse(localStorage.getItem('stopshop_debts_cache_v1') || '[]'); } catch (e) {} }
+
+function readDebtLS(k, def) { try { return JSON.parse(localStorage.getItem(k) || 'null') || def; } catch (e) { return def; } }
+function getDebtOps() { return readDebtLS(DEBT_OPS_KEY, []); }
+function setDebtOps(list) { try { localStorage.setItem(DEBT_OPS_KEY, JSON.stringify(list)); return true; } catch (e) { console.warn('debt ops', e); return false; } }
+function debtBaseMap() {
+    if (!debtBase) debtBase = new Map(readDebtLS(DEBT_BASE_KEY, []).map(d => [xDebtKey(d), d]));
+    return debtBase;
 }
-function xFindDebtByName(name) {
-    const n = xNormName(name);
-    if (!n) return null;
-    return debtCache.find(d => xNormName(d.name) === n) || null;
+function saveDebtBase() {
+    const all = [...debtBaseMap().values()];
+    try { localStorage.setItem(DEBT_BASE_KEY, JSON.stringify(all)); }
+    catch (e) { // المساحة ضاقت: الأرصدة أهم من التفاصيل القديمة
+        try { localStorage.setItem(DEBT_BASE_KEY, JSON.stringify(all.map(d => ({ ...d, entries: (d.entries || []).slice(-5) })))); } catch (_) { console.warn('debts copy', e); }
+    }
 }
-// بيرجع { key, phone, name, existing } أو null إذا لغى
-async function xPickDebtCustomer(opts = {}) {
-    xEnsureDebtCache();
-    let phone = opts.noAuto ? '' : ((document.getElementById('customer-phone')?.value || '').trim() || (wholesaleCustomer && wholesaleCustomer.phone) || '');
-    let name = opts.noAuto ? '' : ((wholesaleCustomer && wholesaleCustomer.name) || '');
-    if (!phone && !name) {
-        const raw = prompt('📒 اسم الزبون (أو رقم تلفونو إذا بدك):', '');
-        if (raw === null || !raw.trim()) return null;
-        const asPhone = xCleanPhone(raw);
-        if (/^[\d\s+\-()]+$/.test(raw.trim()) && xValidPhone(asPhone)) phone = asPhone;
-        else name = raw.trim().slice(0, 60);
-    }
-    let key, existing = null;
-    if (phone) {
-        phone = xCleanPhone(phone);
-        if (!xValidPhone(phone)) { alert('رقم التلفون مش صحيح'); return null; }
-        key = phone;
-        existing = debtCache.find(d => xDebtKey(d) === key) || null;
-    } else {
-        // في حساب بنفس الاسم؟ منكمّل عليه (حتى لو كان مسجّل برقم)
-        existing = xFindDebtByName(name);
-        key = existing ? xDebtKey(existing) : xDebtKeyForName(name);
-        if (existing && existing.phone) phone = existing.phone;
-    }
-    if (navigator.onLine) {
-        try {
-            const snap = await Promise.race([db.collection('debts').doc(key).get(), new Promise(r => setTimeout(() => r(null), 4000))]);
-            if (snap && snap.exists) existing = { key, ...snap.data() };
-        } catch (e) { console.warn('debt lookup', e); }
-    }
-    name = name || (existing && existing.name) || '';
-    if (!name && !opts.skipNameAsk) {
-        const n = prompt('اسم الزبون (لتعرفو بالدفتر):', '');
-        if (n === null) return null;
-        name = n.trim().slice(0, 60);
-    }
-    return { key, phone: phone || '', name, existing };
+function debtFromCloud(id, x) {
+    const { updatedAt, ...d } = x || {};
+    return { ...d, key: id, phone: d.phone !== undefined ? String(d.phone || '') : (id.startsWith('n_') ? '' : id) };
+}
+// حركة وصلت عالسحابة: منحدّث نسختنا من نفس الأرقام اللي انكتبت، بلا قراءة زيادة
+function noteDebtSaved(key, data) {
+    debtBaseMap().set(key, debtFromCloud(key, { ...(debtBaseMap().get(key) || {}), ...data }));
+    if (debtSkipped) debtSkipped.add(key);
+    saveDebtBase();
+    debtsChanged();
 }
 
-async function payAsDebt() {
+// الرصيد = السحابة + فواتير الدين والحركات اللي بعدها عالجهاز (وكل حركة بتنحسب مرة وحدة)
+function refreshDebtCache() {
+    const map = new Map([...debtBaseMap()].map(([k, d]) => [k, { ...d }]));
+    const add = (key, who, entry) => {
+        const d = map.get(key) || { key, phone: String(who.phone || ''), name: who.name || '', balanceUSD: 0, entries: [] };
+        d.name = d.name || who.name || '';
+        d.balanceUSD = xRound2((Number(d.balanceUSD) || 0) + entry.amountUSD);
+        d.entries = [...(d.entries || []), { ...entry, pending: true }];
+        if (!(d.lastAt > entry.at)) d.lastAt = entry.at;
+        d.pending = (d.pending || 0) + 1;
+        map.set(key, d);
+    };
+    getOfflineQueue().forEach(r => {
+        const p = r && r.invoicePayload, debt = p && p.debt, key = debt && String(debt.key || debt.phone || ''), inv = String((r && r.id) || (p && p.invoiceNumber) || '');
+        if (!key || !(Number(debt.amountUSD) > 0) || (map.get(key)?.entries || []).some(e => e.type === 'sale' && e.invoice === inv)) return;
+        add(key, debt, { type: 'sale', invoice: inv, amountUSD: Number(debt.amountUSD), totalUSD: Number(p.totalUSD) || 0, at: p.date, employee: p.employee || '',
+            note: (p.items || []).map(i => `${i.name || 'صنف'} × ${i.qty}`).join('، ').slice(0, 200) });
+    });
+    getDebtOps().forEach(o => {
+        if ((map.get(o.key)?.entries || []).some(e => e.op === o.id)) return;
+        add(o.key, o, { type: o.type, op: o.id, amountUSD: o.amountUSD, lbp: o.lbp || 0, note: o.note || '', at: o.at, employee: o.employee });
+    });
+    if (typeof getStockMoves === 'function') getStockMoves().filter(m => m.type === 'void').forEach(m => {
+        for (const [key, d] of map) {
+            const es = d.entries || [], sale = es.find(e => e.type === 'sale' && e.invoice === m.invoice);
+            if (!sale) continue;
+            if (!es.some(e => e.type === 'refund' && e.invoice === m.invoice)) add(key, d, { type: 'refund', invoice: m.invoice, amountUSD: -Number(sale.amountUSD), at: m.at, employee: m.employee });
+            break;
+        }
+    });
+    return debtCache = [...map.values()];
+}
+function xFindDebt(key) { return refreshDebtCache().find(d => xDebtKey(d) === key) || null; }
+function xFindDebtByName(name) {
+    const n = xNormName(name);
+    return n ? refreshDebtCache().find(d => xNormName(d.name) === n) || null : null;
+}
+// شي تغيّر: منعيد رسم النوافذ المفتوحة بس
+function debtsChanged() {
+    if (document.getElementById('debt-list')) renderDebtBook();
+    if (document.getElementById('debtPickModal')) renderDebtPick();
+    if (document.getElementById('addDebtModal')) previewAddDebt();
+}
+
+function debtOnline() { return navigator.onLine && typeof isStoreAuthed === 'function' && isStoreAuthed(); }
+function debtWithin(p, ms) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]); }
+function debtQuota(e) {
+    if (/429|quota|exhausted/i.test(String(e && (e.code || '')) + ' ' + String(e && e.message))) debtBackoffUntil = Date.now() + 15 * 60 * 1000;
+}
+
+// ☁️ بالخلفية: منجيب بس الحسابات اللي تغيّرت من آخر مرة (والدفتر كلو مرة باليوم). بترجع true إذا وصلت
+function syncDebts(full) {
+    if (debtSyncing) return full ? debtSyncing.then(() => syncDebts(true)) : debtSyncing;
+    if (!debtOnline() || (!full && Date.now() < debtBackoffUntil)) return Promise.resolve(false);
+    debtTriedAt = Date.now();
+    debtSkipped = new Set();
+    const mark = readDebtLS(DEBT_SYNC_KEY, {}), all = full || !mark.full || Date.now() - mark.full > 24 * 3600 * 1000;
+    const col = db.collection('debts');
+    const run = async () => {
+        const snap = await debtWithin((all ? col.where('balanceUSD', '!=', 0) : col.where('updatedAt', '>', new Date((mark.cursor || 0) - 5000))).get({ source: 'server' }), 15000);
+        const base = debtBaseMap(), seen = new Set();
+        let cursor = Number(mark.cursor) || 0;
+        snap.docs.forEach(doc => {
+            const x = doc.data() || {}, t = x.updatedAt && x.updatedAt.toMillis ? x.updatedAt.toMillis() : 0;
+            seen.add(doc.id);
+            cursor = Math.max(cursor, t);
+            if (!debtSkipped.has(doc.id)) base.set(doc.id, debtFromCloud(doc.id, x)); // انكتب عليه ونحنا عم نقرا: نسختنا أجدد
+        });
+        // اللي مش بالقراءة الكاملة صار رصيدو صفر: منخلّي اسمو للبحث
+        if (all) base.forEach((d, k) => { if (!seen.has(k) && !debtSkipped.has(k)) base.set(k, { ...d, balanceUSD: 0, entries: (d.entries || []).slice(-10) }); });
+        saveDebtBase();
+        try { localStorage.setItem(DEBT_SYNC_KEY, JSON.stringify({ cursor: debtSkipped.size ? Number(mark.cursor) || 0 : cursor, full: all ? Date.now() : mark.full, at: Date.now() })); } catch (e) {}
+        return true;
+    };
+    debtSyncing = run().catch(e => { console.warn('debts sync', e); debtQuota(e); return false; })
+        .then(ok => { debtSyncing = null; debtSkipped = null; if (ok) debtsChanged(); return ok; });
+    return debtSyncing;
+}
+
+// تسديد أو دين يدوي: بينحفظ عالجهاز فوراً، وبينرفع لحالو
+function addDebtOp(who, type, amountUSD, extra = {}) {
+    const op = { id: 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), key: xDebtKey(who), phone: String(who.phone || ''), name: who.name || '',
+        type, amountUSD: xRound2(amountUSD), lbp: extra.lbp || 0, note: extra.note || '', at: new Date().toISOString(), employee: currentEmployee };
+    if (!setDebtOps([...getDebtOps(), op])) { alert('⚠️ مساحة الجهاز ممتلئة، ما انحفظت الحركة.'); return null; }
+    setTimeout(processDebtOps, 0);
+    return op;
+}
+async function commitDebtOp(op) {
+    const ref = db.collection('debts').doc(op.key);
+    return db.runTransaction(async tx => {
+        const s = await tx.get(ref), dd = s.exists ? (s.data() || {}) : {};
+        if ((dd.entries || []).some(e => e.op === op.id)) return dd; // وصلت من قبل: ما منعيدها
+        const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
+        entries.push({ type: op.type, op: op.id, amountUSD: op.amountUSD, lbp: op.lbp || 0, note: op.note || '', at: op.at, employee: op.employee || '' });
+        const next = { phone: op.phone || dd.phone || '', name: dd.name || op.name || '', balanceUSD: xRound2((Number(dd.balanceUSD) || 0) + op.amountUSD),
+            entries, lastAt: dd.lastAt > op.at ? dd.lastAt : op.at };
+        tx.set(ref, { ...next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        return next;
+    });
+}
+async function processDebtOps() {
+    if (debtOpsBusy || !debtOnline() || Date.now() < debtBackoffUntil) return;
+    debtOpsBusy = true;
+    const tried = new Set();
+    try {
+        for (let op; (op = getDebtOps().find(o => !tried.has(o.id)));) {
+            tried.add(op.id);
+            try {
+                const saved = await debtWithin(commitDebtOp(op), 25000);
+                setDebtOps(getDebtOps().filter(o => o.id !== op.id));
+                noteDebtSaved(op.key, saved);
+            } catch (e) {
+                console.warn('debt op', op.id, e);
+                debtQuota(e);
+                if (Date.now() < debtBackoffUntil) break;
+            }
+        }
+    } finally { debtOpsBusy = false; }
+}
+function startDebts() {
+    refreshDebtCache();
+    setTimeout(() => { processDebtOps(); syncDebts(); }, 6000);
+    setInterval(() => {
+        if (getDebtOps().length) processDebtOps();
+        if (document.visibilityState === 'visible' && Date.now() - debtTriedAt > 10 * 60 * 1000) syncDebts();
+    }, 60000);
+    window.addEventListener('online', () => setTimeout(() => { processDebtOps(); syncDebts(); }, 3000));
+}
+
+// ---------- نافذة وحدة: مين الزبون؟ (بالكيبورد أو بالكبس) ----------
+let debtPick = null; // { sale, sel, index, rows }
+const debtDigits = t => String(t || '').replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660));
+function debtSaleAmounts() {
+    const totals = getCurrentInvoiceTotals(), st = getCalcPaymentState();
+    const amt = st.hasInput ? st.shortUSD : xRound2(totals.totalUSD), lbp = st.hasInput ? st.shortLBP : st.dueLBP;
+    const paid = st.hasInput ? [st.usdIn > 0 ? `$${st.usdIn.toFixed(2)}` : '', st.lbpIn > 0 ? `${st.lbpIn.toLocaleString()} ل.ل` : ''].filter(Boolean).join(' + ') : '';
+    return { st, amt, lbp, paid };
+}
+function openDebtPick(sale, who) {
+    const a = sale ? debtSaleAmounts() : null;
+    debtPick = { sale, sel: who || null, index: -1, rows: [], openedAt: performance.now() };
+    const wrap = xModal('debtPickModal', sale ? '📒 عالدفتر: دين على مين؟' : '📒 دين يدوي: على مين؟', `
+        ${a ? `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-weight:bold;">
+            <span>الفاتورة ${a.st.dueLBP.toLocaleString()} ل.ل${a.paid ? ` — دفع ${a.paid}` : ''}</span>
+            <span style="color:#7c3aed;">دين: ${a.lbp.toLocaleString()} ل.ل ($${a.amt.toFixed(2)})</span></div>` : ''}
+        <input id="dp-q" autocomplete="off" placeholder="🔍 اسم الزبون أو رقمو..." style="${X_INPUT}width:100%;font-size:1.1rem;font-weight:bold;" oninput="debtPickTyped()">
+        <div id="dp-list" style="height:min(290px,38vh);overflow:auto;margin:8px 0;border:1px solid #e2e8f0;border-radius:10px;"></div>
+        <input id="dp-name" maxlength="60" autocomplete="off" placeholder="اسم صاحب الرقم (اختياري)" style="${X_INPUT}width:100%;margin-bottom:8px;display:none;" oninput="debtPickNamed()">
+        <button type="button" id="dp-save" onclick="saveDebtPick()" style="${X_BTN}width:100%;padding:12px;font-size:1rem;background:#7c3aed;"></button>`, 520);
+    const q = wrap.querySelector('#dp-q');
+    if (who) q.value = who.name || who.phone;
+    renderDebtPick();
+    setTimeout(() => { q.focus(); q.select(); }, 30);
+    syncDebts(); // إذا جهاز تاني زاد عليه شي، الرصيد بيتصلّح قدامك
+}
+function debtPickRows() {
+    const raw = (document.getElementById('dp-q')?.value || '').trim(), q = xNormName(debtDigits(raw)), num = q.replace(/[\s\-()+]/g, '').replace(/^0+/, '');
+    const isNum = /^[\d\s+\-()]+$/.test(q) && num.length > 0;
+    const rows = refreshDebtCache().filter(d => (d.name || d.phone) && (q ? xNormName(debtDigits(d.name)).includes(q) || (isNum && String(d.phone || '').replace(/\D/g, '').includes(num)) : Number(d.balanceUSD) > 0.009))
+        .sort((x, y) => (q ? xNormName(y.name).startsWith(q) - xNormName(x.name).startsWith(q) : 0) || String(y.lastAt || '').localeCompare(String(x.lastAt || ''))).slice(0, 40);
+    const phone = isNum ? xCleanPhone(q) : '';
+    if (phone ? xValidPhone(phone) && !rows.some(d => d.phone === phone || xDebtKey(d) === phone) : raw && !isNum && !rows.some(d => xNormName(d.name) === xNormName(raw)))
+        rows.push(phone ? { key: phone, phone, name: '', isNew: true } : { key: xDebtKeyForName(raw), phone: '', name: raw.slice(0, 60), isNew: true });
+    return rows;
+}
+function renderDebtPick() {
+    const box = document.getElementById('dp-list'), p = debtPick;
+    if (!box || !p) return;
+    p.rows = debtPickRows();
+    if (p.sel) { // الرصيد ممكن تغيّر من جهاز تاني
+        const fresh = debtCache.find(d => xDebtKey(d) === xDebtKey(p.sel));
+        if (fresh) p.sel = { ...fresh, name: fresh.name || p.sel.name };
+        p.index = p.rows.findIndex(d => xDebtKey(d) === xDebtKey(p.sel));
+    } else p.index = Math.min(p.index, p.rows.length - 1);
+    box.innerHTML = p.rows.length ? p.rows.map((d, i) => {
+        const on = p.sel && i === p.index, bal = Number(d.balanceUSD) || 0;
+        return `<button type="button" tabindex="-1" onclick="chooseDebtPick(${i})" style="display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;border:0;border-bottom:1px solid #f1f5f9;padding:9px 12px;cursor:pointer;font-family:Cairo,sans-serif;font-size:.95rem;text-align:right;background:${on ? '#ddd6fe' : i === p.index ? '#f1f5f9' : '#fff'};">
+            <span>${on ? '✔ ' : ''}${d.isNew ? '➕ زبون جديد: ' : ''}<b>${xEsc(xDebtLabel(d))}</b>${d.phone && d.name ? ` <small style="color:#64748b;" dir="ltr">${xEsc(d.phone)}</small>` : ''}</span>
+            ${d.isNew ? '' : `<span style="font-weight:bold;color:${bal > 0.009 ? '#7c3aed' : '#16a34a'};">${bal > 0.009 ? 'عليه' : bal < -0.009 ? 'إلو' : 'ما عليه شي'}${Math.abs(bal) > 0.009 ? ` $${Math.abs(bal).toFixed(2)}` : ''}</span>`}
+        </button>`;
+    }).join('') : `<p style="text-align:center;color:#64748b;padding:18px;">${document.getElementById('dp-q').value.trim() ? 'كمّل الاسم أو الرقم' : 'اكتب اسم الزبون'}</p>`;
+    box.children[p.index]?.scrollIntoView?.({ block: 'nearest' });
+    const nm = document.getElementById('dp-name'), btn = document.getElementById('dp-save');
+    nm.style.display = p.sel && p.sel.phone && (!p.sel.name || p.sel.typed) ? 'block' : 'none';
+    btn.disabled = !p.sel;
+    btn.style.opacity = p.sel ? 1 : 0.45;
+    if (!p.sel) btn.textContent = 'اختار الزبون';
+    else if (!p.sale) btn.textContent = `كمّل: ${xDebtLabel(p.sel)}`;
+    else {
+        const old = Number(p.sel.balanceUSD) || 0, { amt } = debtSaleAmounts();
+        btn.innerHTML = `📒 سجّل على ${xEsc(xDebtLabel(p.sel))} واطبع (Enter)<br><small>كان $${old.toFixed(2)} ← بيصير <span dir="ltr">$${xRound2(old + amt).toFixed(2)}</span></small>`;
+    }
+}
+function debtPickTyped() { debtPick.sel = null; debtPick.index = document.getElementById('dp-q').value.trim() ? 0 : -1; renderDebtPick(); }
+function debtPickNamed() { debtPick.sel.name = document.getElementById('dp-name').value.trim(); debtPick.sel.typed = true; renderDebtPick(); }
+function chooseDebtPick(i) {
+    const d = debtPick.rows[i];
+    if (!d) return;
+    debtPick.sel = { ...d };
+    if (!debtPick.sale && d.name) { saveDebtPick(); return; }
+    renderDebtPick();
+    document.getElementById(d.phone && !d.name ? 'dp-name' : 'dp-q').focus();
+}
+async function saveDebtPick() {
+    const p = debtPick;
+    if (!p || !p.sel) return;
+    debtPick = null;
+    document.getElementById('debtPickModal')?.remove();
+    if (p.sale) await finishDebtSale(p.sel);
+    else openDebtMove(p.sel, 'manual');
+}
+// كيبورد نوافذ الدين: بترجع true إذا المفتاح إلها، حتى ما توصل الكبسة لشاشة الدفع اللي وراها
+function debtKeys(e) {
+    const pick = document.getElementById('debtPickModal'), add = document.getElementById('addDebtModal');
+    if (!pick && !add) return false;
+    const k = e.key;
+    if (pick && debtPick && e.timeStamp < debtPick.openedAt) { e.preventDefault(); return true; } // نفس الكبسة اللي فتحت النافذة ما بتأكّدها
+    if (k === 'Escape') { (pick || add).remove(); if (pick) debtPick = null; document.getElementById(pick ? 'modalReceivedLBP' : 'debt-search')?.focus(); }
+    else if (/^F([1-9]|1[0-2])$/.test(k)) { if (k === 'F5' || k === 'F12') return true; }
+    else if (k === 'Enter' && !e.repeat) {
+        if (add) { if (document.activeElement?.id === 'add-debt-amount') saveAddDebt(); else return true; }
+        else if (debtPick.sel) saveDebtPick();
+        else chooseDebtPick(debtPick.index);
+    }
+    else if (pick && (k === 'ArrowDown' || k === 'ArrowUp')) {
+        const n = debtPick.rows.length;
+        debtPick.sel = null;
+        if (n) debtPick.index = k === 'ArrowDown' ? (debtPick.index + 1) % n : (debtPick.index <= 0 ? n : debtPick.index) - 1;
+        renderDebtPick();
+    }
+    else if (k !== 'Enter') return true;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+}
+
+// من حاسبة الدفع: الزبون ما دفع (أو دفع جزء) → الباقي بيصير دين عليه
+function payAsDebt() {
     if (!Array.isArray(cart) || !cart.length) { showToast('⚠️ السلة فارغة!', 'warning'); return; }
     const totals = getCurrentInvoiceTotals();
     if (addOnSale && addOnSale.unpaid) {
@@ -130,44 +350,28 @@ async function payAsDebt() {
             return;
         }
     }
-    const who = await xPickDebtCustomer();
-    if (!who) return;
-    const { key, phone, existing } = who;
-    const name = who.name;
-
-    // شو دفع (دولار + ليرة) وشو ناقصو — نفس حساب شاشة الدفع
-    const st = typeof getCalcPaymentState === 'function' ? getCalcPaymentState() : null;
-    const paidUSD = st ? st.paidUSD : Math.max(0, parseFloat(document.getElementById('modalReceivedUSD')?.value) || 0);
-    const debtAmt = st ? (st.hasInput ? st.shortUSD : xRound2(totals.totalUSD)) : xRound2(totals.totalUSD - paidUSD);
-    const debtLBP = st ? (st.hasInput ? st.shortLBP : st.dueLBP) : xLBP(debtAmt);
-    if (debtAmt <= 0) { alert('المبلغ المدفوع بيغطّي الفاتورة — ما في دين.'); return; }
-    const oldBal = Number(existing && existing.balanceUSD) || 0;
-    const newBal = xRound2(oldBal + debtAmt);
-    const paidTxt = st && st.hasInput
-        ? [st.usdIn > 0 ? `$${st.usdIn.toFixed(2)}` : '', st.lbpIn > 0 ? `${st.lbpIn.toLocaleString()} ل.ل` : ''].filter(Boolean).join(' + ')
-        : '';
-    const msg = `📒 دين على: ${name || phone}${phone && name ? ` (${phone})` : ''}${existing ? '' : '  🆕 حساب جديد'}\n\n` +
-        `الفاتورة: ${(st ? st.dueLBP : xLBP(totals.totalUSD)).toLocaleString()} ل.ل ($${(st ? st.dueUSD : totals.totalUSD).toFixed(2)})\n` +
-        (paidTxt ? `دفع هلق: ${paidTxt}\n` : 'ما دفع شي\n') +
-        `الباقي دين: ${debtLBP.toLocaleString()} ل.ل ($${debtAmt.toFixed(2)})\n\n` +
-        `حسابو القديم: $${oldBal.toFixed(2)} ← الجديد: $${newBal.toFixed(2)} (${xLBP(newBal).toLocaleString()} ل.ل)\n\n` +
-        `OK = سجّل واطبع الفاتورة`;
-    if (!confirm(msg)) return;
-
-    window.pendingDebtSale = { key, phone, name, amountUSD: debtAmt };
+    if (debtSaleAmounts().amt <= 0) { alert('المبلغ المدفوع بيغطّي الفاتورة — ما في دين.'); return; }
+    // إذا الزبون معروف من الفاتورة (رقم أو جملة) بيطلع مختار، وبتضل كبسة وحدة
+    const phone = xCleanPhone(debtDigits(document.getElementById('customer-phone')?.value) || (wholesaleCustomer && wholesaleCustomer.phone) || '');
+    const name = (wholesaleCustomer && wholesaleCustomer.name) || '';
+    const who = xValidPhone(phone) ? xFindDebt(phone) || { key: phone, phone, name, isNew: true }
+        : name ? xFindDebtByName(name) || { key: xDebtKeyForName(name), phone: '', name, isNew: true } : null;
+    openDebtPick(true, who && { ...who, name: who.name || name });
+}
+async function finishDebtSale(who) {
+    if (!cart.length) return;
+    const { st, amt, lbp } = debtSaleAmounts();
+    if (amt <= 0) return;
+    const key = xDebtKey(who), phone = who.phone || '', name = who.name || '';
+    const now = xFindDebt(key), oldBal = Number(now && now.balanceUSD) || 0;
+    window.pendingDebtSale = { key, phone, name, amountUSD: amt };
     lastPaymentMeta = {
         method: wholesaleCustomer ? 'Wholesale Debt' : 'Debt',
-        receivedUSD: paidUSD,
-        receivedCashUSD: st ? st.usdIn : paidUSD,
-        receivedLBP: st ? st.lbpIn : 0,
+        receivedUSD: st.paidUSD, receivedCashUSD: st.usdIn, receivedLBP: st.lbpIn,
         changeUSD: 0, changeLBP: 0,
-        debtUSD: debtAmt, debtLBP, debtName: name, debtPhone: phone,
-        debtOldBalanceUSD: oldBal, debtNewBalanceUSD: newBal
+        debtUSD: amt, debtLBP: lbp, debtName: name, debtPhone: phone,
+        debtOldBalanceUSD: oldBal, debtNewBalanceUSD: xRound2(oldBal + amt)
     };
-    const idx = debtCache.findIndex(d => xDebtKey(d) === key);
-    const updated = { key, phone, name, balanceUSD: newBal, lastAt: new Date().toISOString(), entries: (existing && existing.entries) || [] };
-    if (idx >= 0) debtCache[idx] = updated; else debtCache.push(updated);
-    try { localStorage.setItem('stopshop_debts_cache_v1', JSON.stringify(debtCache)); } catch (e) {}
     // فاتورة الدين بتنطبع دايماً (حتى لو فتحنا الشاشة من F9)
     pendingShortcutAction = 'F10';
     await confirmCalcAndProceed({ fromDebt: true });
@@ -195,35 +399,31 @@ function receiptDebtRows(m) {
         </div>`;
 }
 
-async function openDebtBook() {
+function openDebtBook() {
     const modal = xModal('debtBookModal', '📒 دفتر الديون', `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
             <input id="debt-search" placeholder="🔍 فتّش بالاسم أو الرقم..." style="${X_INPUT}flex:1;min-width:180px;" oninput="renderDebtBook()">
             <button type="button" onclick="addManualDebt()" style="${X_BTN}background:#7c3aed;">➕ دين يدوي / قديم</button>
-            <button type="button" onclick="loadDebtBook(true)" style="${X_BTN}background:#475569;">🔄 تحديث</button>
+            <button type="button" onclick="loadDebtBook()" style="${X_BTN}background:#475569;">🔄 تحديث</button>
         </div>
         <div id="debt-summary" style="margin-bottom:8px;font-weight:bold;color:#334155;"></div>
-        <div id="debt-list"><p style="text-align:center;color:#64748b;">جاري التحميل...</p></div>`, 860);
+        <div id="debt-list"></div>`, 860);
     setTimeout(() => modal.querySelector('#debt-search')?.focus(), 50);
-    await loadDebtBook(false);
+    renderDebtBook();   // فوراً من الجهاز
+    processDebtOps();
+    syncDebts();        // والتغييرات من باقي الأجهزة بتوصل بالخلفية
 }
 
-async function loadDebtBook(force) {
-    try {
-        if (!navigator.onLine) throw new Error('offline');
-        const snap = await db.collection('debts').where('balanceUSD', '>', 0).get();
-        debtCache = snap.docs.map(d => { const x = d.data() || {}; return { ...x, key: d.id, phone: x.phone !== undefined ? String(x.phone || '') : (d.id.startsWith('n_') ? '' : d.id) }; });
-        try { localStorage.setItem('stopshop_debts_cache_v1', JSON.stringify(debtCache)); } catch (e) {}
-    } catch (e) {
-        try { debtCache = JSON.parse(localStorage.getItem('stopshop_debts_cache_v1') || '[]'); } catch (_) { debtCache = []; }
-        if (force || e.message === 'offline') showToast('📴 عم نعرض آخر نسخة محفوظة من الدفتر', 'warning');
-    }
-    renderDebtBook();
+async function loadDebtBook() {
+    processDebtOps();
+    const ok = await syncDebts(true);
+    showToast(ok ? '✅ الدفتر محدّث' : '📴 ما وصلنا للسحابة، عم نعرض الدفتر المحفوظ عالجهاز', ok ? 'success' : 'warning');
 }
 
 function renderDebtBook() {
     const list = document.getElementById('debt-list');
     if (!list) return;
+    refreshDebtCache();
     const q = (document.getElementById('debt-search')?.value || '').trim().toLowerCase();
     const rows = debtCache
         .filter(d => (Number(d.balanceUSD) || 0) > 0.009)
@@ -231,13 +431,14 @@ function renderDebtBook() {
         .sort((a, b) => (Number(b.balanceUSD) || 0) - (Number(a.balanceUSD) || 0));
     const total = debtCache.reduce((s, d) => s + Math.max(0, Number(d.balanceUSD) || 0), 0);
     const sum = document.getElementById('debt-summary');
-    if (sum) sum.innerHTML = `مجموع الديون: ${xMoney(total)} — ${debtCache.filter(d => d.balanceUSD > 0.009).length} زبون`;
+    if (sum) sum.innerHTML = `مجموع الديون: ${xMoney(total)} — ${debtCache.filter(d => d.balanceUSD > 0.009).length} زبون`
+        + (debtCache.some(d => d.pending) ? '<br><small style="color:#b45309;">⏳ في حركات محفوظة عالجهاز، وبتنرفع لحالها</small>' : '');
     list.innerHTML = rows.length ? `
         <table class="report-table" style="width:100%;">
             <thead><tr><th>الزبون</th><th>الرقم</th><th>الدين</th><th>آخر حركة</th><th></th></tr></thead>
             <tbody>${rows.map(d => `
                 <tr>
-                    <td><b>${xEsc(xDebtLabel(d))}</b></td>
+                    <td><b>${xEsc(xDebtLabel(d))}</b>${d.pending ? ' ⏳' : ''}</td>
                     <td style="direction:ltr;">${d.phone ? xEsc(d.phone) : '<span style="color:#94a3b8;">—</span>'}</td>
                     <td style="color:#7c3aed;font-weight:900;">${xMoney(d.balanceUSD)}</td>
                     <td>${xFmtDate(d.lastAt)}</td>
@@ -258,101 +459,42 @@ function xParseAmount(raw) {
     return n >= 1000 ? { usd: xRound2(n / xRate()), lbp: n, isLBP: true } : { usd: xRound2(n), lbp: xLBP(n), isLBP: false };
 }
 
-async function payDebt(key) {
-    const d = debtCache.find(x => xDebtKey(x) === key);
-    const phone = d ? d.phone : '';
-    if (!d) return;
-    const bal = Number(d.balanceUSD) || 0;
-    const raw = prompt(`💰 تسديد من ${xDebtLabel(d)}\nالدين: $${bal.toFixed(2)} (${xLBP(bal).toLocaleString()} ل.ل)\n\nاكتب المبلغ بالدولار (مثلاً 10)\nأو بالليرة (مثلاً 500000):`, bal.toFixed(2));
-    if (raw === null) return;
-    const amt = xParseAmount(raw);
-    if (!amt) { alert('مبلغ مش صحيح'); return; }
-    let usd = amt.usd;
-    if (usd > bal + 0.009) {
-        if (!confirm(`المبلغ ($${usd.toFixed(2)}) أكبر من الدين. منسجّل $${bal.toFixed(2)} بس (والباقي رجّعو للزبون). ماشي؟`)) return;
-        usd = xRound2(bal);
-    }
-    if (!confirm(`تأكيد: قبضت $${usd.toFixed(2)}${amt.isLBP ? ` (${amt.lbp.toLocaleString()} ل.ل)` : ''} من ${xDebtLabel(d)}؟`)) return;
-    if (!navigator.onLine) { showToast('📴 لازم يكون في إنترنت لتسجيل التسديد', 'error'); return; }
+function payDebt(key) { openDebtMove(xFindDebt(key), 'payment'); }
 
-    try {
-        const ref = db.collection('debts').doc(key);
-        const left = await db.runTransaction(async tx => {
-            const s = await tx.get(ref);
-            if (!s.exists) throw new Error('الزبون مش موجود بالدفتر');
-            const dd = s.data() || {};
-            const cur = Number(dd.balanceUSD) || 0;
-            const pay = Math.min(usd, cur);
-            const next = Math.max(0, xRound2(cur - pay));
-            const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
-            entries.push({ type: 'payment', amountUSD: -xRound2(pay), lbp: amt.isLBP ? amt.lbp : 0, at: new Date().toISOString(), employee: currentEmployee });
-            tx.update(ref, { balanceUSD: next, entries, lastAt: new Date().toISOString(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
-            return { next, pay, entries };
-        });
-        recordShiftSale({ kind: 'debt_payment', employee: currentEmployee, phone, debtName: d.name || '', amountUSD: left.pay, method: 'Cash', date: new Date().toISOString() });
-        d.balanceUSD = left.next;
-        d.entries = left.entries;
-        d.lastAt = new Date().toISOString();
-        renderDebtBook();
-        showToast(`✅ انسجّل التسديد $${left.pay.toFixed(2)} — باقي عليه $${left.next.toFixed(2)}`, 'success');
-        if (phone && confirm('بدك تبعتلو رسالة واتساب بالتسديد والرصيد الباقي؟')) {
-            window.open(xWhatsAppUrl(phone, `مرحبا ${d.name || ''} 👋\nوصلنا منك $${left.pay.toFixed(2)} — شكراً 🙏\nالباقي على حسابك عند Stop & Shop: $${left.next.toFixed(2)} (${xLBP(left.next).toLocaleString()} ل.ل)`), '_blank');
-        }
-    } catch (e) {
-        console.error('payDebt', e);
-        showToast('⚠️ ما انسجّل التسديد: ' + (e.message || e), 'error');
-    }
-}
+async function addManualDebt() { openDebtPick(false); }
 
-async function addManualDebt() {
-    if (!(await verifyReportsArchivePin())) return;
-    if (!navigator.onLine) { showToast('📴 لازم يكون في إنترنت', 'error'); return; }
-    const who = await xPickDebtCustomer({ noAuto: true });
+// ➕ زيادة دين (مع تفاصيل شو أخد) أو 💰 تسديد: نفس النافذة
+function openAddDebt(key) { openDebtMove(xFindDebt(key), 'manual'); }
+function openDebtMove(who, type) {
     if (!who) return;
-    const { key, phone } = who;
-    const name = who.name;
-    const amt = xParseAmount(prompt(`قيمة الدين على ${name || phone} (بالدولار، أو بالليرة إذا رقم كبير):`, ''));
-    if (!amt) return;
-    const note = (prompt('ملاحظة (اختياري):', 'دين قديم من الدفتر') || '').slice(0, 120);
-    try {
-        const ref = db.collection('debts').doc(key);
-        await db.runTransaction(async tx => {
-            const s = await tx.get(ref);
-            const dd = s.exists ? (s.data() || {}) : {};
-            const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
-            entries.push({ type: 'manual', amountUSD: amt.usd, note, at: new Date().toISOString(), employee: currentEmployee });
-            tx.set(ref, {
-                phone, name: name || dd.name || '',
-                balanceUSD: xRound2((Number(dd.balanceUSD) || 0) + amt.usd),
-                entries, lastAt: new Date().toISOString(),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            }, { merge: true });
-        });
-        showToast(`📒 انضاف دين $${amt.usd.toFixed(2)} على ${name || phone}`, 'success');
-        loadDebtBook(true);
-    } catch (e) {
-        showToast('⚠️ ما انحفظ: ' + (e.message || e), 'error');
-    }
-}
-
-// ➕ زيادة دين مباشرة على زبون موجود بالدفتر، مع تفاصيل شو أخد
-function openAddDebt(key) {
-    const d = debtCache.find(x => xDebtKey(x) === key);
-    if (!d) return;
-    const wrap = xModal('addDebtModal', `➕ زيادة دين على ${xEsc(xDebtLabel(d))}`, `
-        <div style="font-weight:bold;margin-bottom:10px;">الدين هلق: <span style="color:#7c3aed;">${xMoney(d.balanceUSD)}</span></div>
-        <label for="add-debt-amount" style="font-weight:bold;font-size:.88rem;">المبلغ</label>
+    const pay = type === 'payment';
+    const wrap = xModal('addDebtModal', `${pay ? '💰 تسديد من' : '➕ زيادة دين على'} ${xEsc(xDebtLabel(who))}`, `
+        <div style="font-weight:bold;margin-bottom:10px;">الدين هلق: <span id="add-debt-now" style="color:#7c3aed;"></span></div>
+        <label for="add-debt-amount" style="font-weight:bold;font-size:.88rem;">${pay ? 'قديش دفع؟' : 'المبلغ'}</label>
         <div style="display:flex;gap:8px;margin:3px 0 10px;">
-            <input id="add-debt-amount" type="text" inputmode="decimal" autocomplete="off" oninput="previewAddDebt()" style="${X_INPUT}flex:1;font-size:1.1rem;font-weight:bold;">
+            <input id="add-debt-amount" type="text" inputmode="decimal" autocomplete="off" oninput="previewAddDebt()" style="${X_INPUT}flex:1;min-width:0;font-size:1.1rem;font-weight:bold;">
             <select id="add-debt-cur" onchange="previewAddDebt()" style="${X_INPUT}font-weight:bold;"><option value="lbp">ل.ل</option><option value="usd">$</option></select>
+            ${pay ? `<button type="button" onclick="payAllDebt()" style="${X_BTN}background:#0f766e;">دفع كلو</button>` : ''}
         </div>
-        <label for="add-debt-note" style="font-weight:bold;font-size:.88rem;">التفاصيل (شو أخد؟)</label>
-        <textarea id="add-debt-note" rows="3" maxlength="200" placeholder="مثلاً: 2 خبز، 1 لبنة، دخان" style="${X_INPUT}width:100%;margin:3px 0 10px;resize:vertical;"></textarea>
+        ${pay ? '' : `<label for="add-debt-note" style="font-weight:bold;font-size:.88rem;">التفاصيل (شو أخد؟)</label>
+        <textarea id="add-debt-note" rows="3" maxlength="200" placeholder="مثلاً: 2 خبز، 1 لبنة، دخان" style="${X_INPUT}width:100%;margin:3px 0 10px;resize:vertical;"></textarea>`}
         <div id="add-debt-preview" style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 12px;font-weight:bold;margin-bottom:10px;">اكتب المبلغ</div>
-        <button type="button" id="add-debt-save" onclick="saveAddDebt()" style="${X_BTN}background:#7c3aed;width:100%;padding:11px;font-size:.95rem;">💾 سجّل الدين</button>
-        <p style="font-size:.78rem;color:#64748b;margin:8px 0 0;">💡 من هون بيتسجّل المبلغ بس، والكميات ما بتنقص من المخزون. إذا عم ياخد أغراض هلق، امسحها عالكاشير واكبس "عالدفتر": بتنزاد على نفس الحساب.</p>`, 460);
-    wrap.dataset.key = key;
+        <div style="display:flex;gap:8px;">
+            <button type="button" id="add-debt-save" onclick="saveAddDebt()" style="${X_BTN}background:${pay ? '#16a34a' : '#7c3aed'};flex:1;padding:11px;font-size:.95rem;">💾 ${pay ? 'قبضت، سجّل' : 'سجّل الدين'}</button>
+            ${pay && who.phone ? `<button type="button" onclick="saveAddDebt(true)" style="${X_BTN}background:#25D366;padding:11px;">سجّل + واتساب</button>` : ''}
+        </div>
+        ${pay ? '' : '<p style="font-size:.78rem;color:#64748b;margin:8px 0 0;">💡 من هون بيتسجّل المبلغ بس، والكميات ما بتنقص من المخزون. إذا عم ياخد أغراض هلق، امسحها عالكاشير واكبس "عالدفتر": بتنزاد على نفس الحساب.</p>'}`, 460);
+    wrap._who = who;
+    wrap._type = type;
+    previewAddDebt();
     setTimeout(() => wrap.querySelector('#add-debt-amount')?.focus(), 50);
+}
+function debtMoveNow(wrap) { return Number(xFindDebt(xDebtKey(wrap._who))?.balanceUSD) || 0; }
+function payAllDebt() {
+    document.getElementById('add-debt-cur').value = 'lbp';
+    document.getElementById('add-debt-amount').value = xLBP(debtMoveNow(document.getElementById('addDebtModal'))).toLocaleString('en-US');
+    previewAddDebt();
+    document.getElementById('add-debt-amount').focus();
 }
 
 function readAddDebt() {
@@ -366,51 +508,55 @@ function readAddDebt() {
     return usd > 0 ? { usd, lbp: isLBP ? n : 0 } : null;
 }
 
+// شو بيتسجّل من التسديد: ما منقبض أكتر من الدين، والباقي بيرجع للزبون
+function debtPayment(a, bal) {
+    const all = a.usd > bal - 0.009 || (a.lbp > 0 && Math.abs(a.lbp - xLBP(bal)) < 1);
+    const over = a.lbp > 0 ? Math.max(0, a.lbp - xLBP(bal)) : xRound2(Math.max(0, a.usd - bal));
+    return { usd: all ? xRound2(bal) : a.usd, lbp: a.lbp > 0 ? a.lbp - over : 0,
+        back: over > 0 ? (a.lbp > 0 ? `${over.toLocaleString()} ل.ل` : `$${over.toFixed(2)}`) : '' };
+}
 function previewAddDebt() {
     const box = document.getElementById('add-debt-preview'), wrap = document.getElementById('addDebtModal');
-    const d = wrap && debtCache.find(x => xDebtKey(x) === wrap.dataset.key);
-    if (!box || !d) return;
-    const a = readAddDebt();
-    box.innerHTML = a ? `زيادة: ${xMoney(a.usd)}<br>بيصير عليه: <span style="color:#7c3aed;">${xMoney((Number(d.balanceUSD) || 0) + a.usd)}</span>` : 'اكتب المبلغ';
+    if (!box || !wrap) return;
+    const a = readAddDebt(), bal = debtMoveNow(wrap), left = v => `<span style="color:#7c3aed;">${xMoney(v)}</span>`;
+    document.getElementById('add-debt-now').innerHTML = xMoney(bal);
+    if (!a) { box.textContent = 'اكتب المبلغ'; return; }
+    if (wrap._type === 'payment') {
+        const p = debtPayment(a, bal);
+        box.innerHTML = `بيتسجّل دفع: ${xMoney(p.usd)}<br>بيبقى عليه: ${left(xRound2(bal - p.usd))}${p.back ? `<br><span style="color:#be123c;">رجّعلو الباقي: ${p.back}</span>` : ''}`;
+    } else box.innerHTML = `زيادة: ${xMoney(a.usd)}<br>بيصير عليه: ${left(bal + a.usd)}`;
 }
 
 let addDebtBusy = false;
-async function saveAddDebt() {
+async function saveAddDebt(whatsapp) {
     const wrap = document.getElementById('addDebtModal');
-    const d = wrap && debtCache.find(x => xDebtKey(x) === wrap.dataset.key);
-    if (!d || addDebtBusy) return;
-    const a = readAddDebt(), note = document.getElementById('add-debt-note').value.trim().replace(/\s*\n\s*/g, '، ').slice(0, 200);
+    if (!wrap || addDebtBusy) return;
+    const who = wrap._who, pay = wrap._type === 'payment', a = readAddDebt();
     if (!a) { showToast('⚠️ اكتب المبلغ صح', 'warning'); document.getElementById('add-debt-amount').focus(); return; }
-    if (a.usd > 1000 && !confirm(`المبلغ كبير: $${a.usd.toFixed(2)} (${xLBP(a.usd).toLocaleString()} ل.ل). متأكد؟`)) return;
-    if (!navigator.onLine) { showToast('📴 لازم يكون في إنترنت لتسجيل الدين', 'error'); return; }
+    if (!pay && a.usd > 1000 && !confirm(`المبلغ كبير: $${a.usd.toFixed(2)} (${xLBP(a.usd).toLocaleString()} ل.ل). متأكد؟`)) return;
     addDebtBusy = true;
-    const btn = document.getElementById('add-debt-save');
     try {
-        if (!(await verifyReportsArchivePin())) return;
-        btn.disabled = true; btn.textContent = '⏳ عم ينحفظ...';
-        const ref = db.collection('debts').doc(xDebtKey(d)), at = new Date().toISOString();
-        const saved = await db.runTransaction(async tx => {
-            const s = await tx.get(ref), dd = s.exists ? (s.data() || {}) : {};
-            const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
-            entries.push({ type: 'manual', amountUSD: a.usd, lbp: a.lbp, note, at, employee: currentEmployee });
-            const balanceUSD = xRound2((Number(dd.balanceUSD) || 0) + a.usd);
-            tx.set(ref, { phone: d.phone || '', name: d.name || dd.name || '', balanceUSD, entries, lastAt: at,
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
-            return { balanceUSD, entries };
-        });
-        Object.assign(d, saved, { lastAt: at });
-        try { localStorage.setItem('stopshop_debts_cache_v1', JSON.stringify(debtCache)); } catch (e) {}
+        let left;
+        if (pay) {
+            const bal = debtMoveNow(wrap), p = debtPayment(a, bal);
+            if (!(p.usd > 0)) { showToast('ما عليه دين', 'warning'); return; }
+            const op = addDebtOp(who, 'payment', -p.usd, { lbp: p.lbp });
+            if (!op) return;
+            recordShiftSale({ kind: 'debt_payment', employee: op.employee, phone: op.phone, debtName: op.name, amountUSD: p.usd, method: 'Cash', date: op.at });
+            left = xRound2(bal - p.usd);
+            showToast(`✅ انسجّل التسديد $${p.usd.toFixed(2)} — باقي عليه $${left.toFixed(2)}${p.back ? ` — رجّعلو ${p.back}` : ''}`, 'success');
+            if (whatsapp === true && who.phone) window.open(xWhatsAppUrl(who.phone, `مرحبا ${who.name || ''} 👋\nوصلنا منك $${p.usd.toFixed(2)} — شكراً 🙏\nالباقي على حسابك عند Stop & Shop: $${left.toFixed(2)} (${xLBP(left).toLocaleString()} ل.ل)`), '_blank');
+        } else {
+            const note = document.getElementById('add-debt-note').value.trim().replace(/\s*\n\s*/g, '، ').slice(0, 200);
+            if (!(await verifyReportsArchivePin()) || !wrap.isConnected) return;
+            if (!addDebtOp(who, 'manual', a.usd, { lbp: a.lbp, note })) return;
+            showToast(`📒 انزاد $${a.usd.toFixed(2)} على ${xDebtLabel(who)} — صار عليه $${debtMoveNow(wrap).toFixed(2)}`, 'success');
+        }
         wrap.remove();
         renderDebtBook();
-        if (document.getElementById('debtHistoryModal')) showDebtHistory(xDebtKey(d));
-        showToast(`📒 انزاد $${a.usd.toFixed(2)} على ${xDebtLabel(d)} — صار عليه $${saved.balanceUSD.toFixed(2)}`, 'success');
-    } catch (e) {
-        console.error('addDebt', e);
-        showToast('⚠️ ما انحفظ الدين: ' + (e.message || e), 'error');
-    } finally {
-        addDebtBusy = false;
-        btn.disabled = false; btn.textContent = '💾 سجّل الدين';
-    }
+        if (document.getElementById('debtHistoryModal')) showDebtHistory(xDebtKey(who));
+        else document.getElementById('debt-search')?.focus();
+    } finally { addDebtBusy = false; }
 }
 
 // تفاصيل الحركة: شو أخد بالفاتورة، أو الملاحظة المكتوبة
@@ -419,11 +565,11 @@ function debtEntryDetails(e, sales) {
     const items = inv && (inv.items || []).length ? inv.items.map(it => `${it.name || 'صنف'} × ${it.qty}`).join('، ') : (e.note || '');
     return [items && `<b>${xEsc(items)}</b>`, e.lbp > 0 && `${Number(e.lbp).toLocaleString()} ل.ل`,
         e.type === 'sale' && Number(e.totalUSD) > Number(e.amountUSD) + 0.009 && `الفاتورة $${Number(e.totalUSD).toFixed(2)}، دفع منها $${(e.totalUSD - e.amountUSD).toFixed(2)}`,
-        [e.invoice && '#' + xEsc(e.invoice), e.employee && xEsc(e.employee)].filter(Boolean).join(' — ')].filter(Boolean).join('<br>');
+        [e.invoice && '#' + xEsc(e.invoice), e.employee && xEsc(e.employee), e.pending && '⏳ بعد ما انرفعت'].filter(Boolean).join(' — ')].filter(Boolean).join('<br>');
 }
 
 async function showDebtHistory(key) {
-    const d = debtCache.find(x => xDebtKey(x) === key);
+    const d = xFindDebt(key);
     if (!d) return;
     const label = { sale: '🧾 فاتورة', payment: '💰 تسديد', manual: '✍️ يدوي', refund: '↩️ مرتجع' };
     const entries = (d.entries || []).slice().reverse();
@@ -782,7 +928,7 @@ async function runDailyBackup(opts = {}) {
         try {
             const snap = await db.collection('debts').where('balanceUSD', '>', 0).get();
             data.debts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        } catch (e) { data.notes.push('debts: ' + e.message); data.debts = readLS('stopshop_debts_cache_v1', '[]'); }
+        } catch (e) { data.notes.push('debts: ' + e.message); data.debts = refreshDebtCache(); }
         try {
             const start = new Date(); start.setHours(0, 0, 0, 0);
             const snap = await db.collection('sales').where('time', '>=', start).get();
@@ -793,7 +939,7 @@ async function runDailyBackup(opts = {}) {
         } catch (e) { data.notes.push('sales: ' + e.message); }
     } else {
         data.notes.push('offline: debts/sales from local cache only');
-        data.debts = readLS('stopshop_debts_cache_v1', '[]');
+        data.debts = refreshDebtCache();
     }
     try {
         const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
@@ -1487,6 +1633,7 @@ const InvoiceStore = (() => {
 // ============================================================
 function startPosExtras() {
     InvoiceStore.start();
+    try { startDebts(); } catch (e) { console.warn(e); }
     if (!document.getElementById('x-extras-style')) {
         const st = document.createElement('style');
         st.id = 'x-extras-style';

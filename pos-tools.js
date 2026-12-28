@@ -557,9 +557,9 @@ async function commitVoidMove(move) {
         byDoc.set(ref.path, { ref, qty: (prev ? prev.qty : 0) + (Number(it.qty) || 1) });
     }
     const list = [...byDoc.values()], voidRef = sales.doc(move.id), now = () => firebase.firestore.FieldValue.serverTimestamp();
-    let written = [];
+    let written = [], savedDebt = null;
     const result = await db.runTransaction(async tx => {
-        written = [];
+        written = []; savedDebt = null;
         const done = await tx.get(voidRef);
         if (done.exists) return done.data().voidUid === move.uid ? true : 'conflict';
         const fresh = await tx.get(saleRef);
@@ -589,7 +589,9 @@ async function commitVoidMove(move) {
             const dd = dSnap.data() || {}, entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
             debtCut = xRound2(Number(debt.amountUSD));
             entries.push({ type: 'refund', invoice: move.invoice, amountUSD: -debtCut, at: move.at, employee: move.employee });
-            tx.update(dRef, { balanceUSD: Math.max(0, xRound2((Number(dd.balanceUSD) || 0) - debtCut)), entries, lastAt: move.at, updatedAt: now() });
+            const next = { balanceUSD: Math.max(0, xRound2((Number(dd.balanceUSD) || 0) - debtCut)), entries, lastAt: move.at };
+            savedDebt = { key: String(debt.key || debt.phone), data: { ...dd, ...next } };
+            tx.update(dRef, { ...next, updatedAt: now() });
         }
         if (uSnap && uSnap.exists) {
             const ud = uSnap.data() || {}, prev = Math.max(0, Number(ud.totalPoints !== undefined ? ud.totalPoints : ud.points) || 0);
@@ -606,6 +608,7 @@ async function commitVoidMove(move) {
         return true;
     });
     if (written.length) { try { ProductSync.putLocal(written); } catch (e) {} }
+    if (savedDebt) noteDebtSaved(savedDebt.key, savedDebt.data);
     return result;
 }
 

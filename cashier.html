@@ -3747,6 +3747,7 @@
                     });
                 } catch (e) {}
             }
+            if (result.debtCut > 0) syncDebts();
             const ptsMsg = result.ptsBack > 0 ? ` — انخصم ${result.ptsBack} نقطة` : '';
             const cashBack = Math.max(0, refundUSD - (result.debtCut || 0));
             const debtMsg = result.debtCut > 0 ? ` — انخصم $${result.debtCut.toFixed(2)} من دينه، ورجعلو كاش $${cashBack.toFixed(2)}` : '';
@@ -3904,8 +3905,9 @@
         else itemsByProduct.set(targetDocId, { ...item, targetDocId, qty, barcode: barcode || productSnap.data()?.barcode || '' });
     }
 
-    let writtenStocks = [];
+    let writtenStocks = [], savedDebt = null;
     await db.runTransaction(async transaction => {
+        savedDebt = null;
         writtenStocks = []; // المعاملة ممكن تنعاد، منبلّش من جديد كل مرة
         // الفاتورة هي مفتاح منع التكرار: إعادة المحاولة لا تعيد خصم المخزون.
         const existingSale = await transaction.get(saleRef);
@@ -4062,12 +4064,15 @@
             entries.push({ type: 'sale', invoice: recordId, amountUSD: amt, totalUSD: Number(invoicePayload.totalUSD) || 0,
                 note: (invoicePayload.items || []).map(i => `${i.name || 'صنف'} × ${i.qty}`).join('، ').slice(0, 200), // شو أخد، حتى يبيّن عكل الأجهزة
                 at: invoicePayload.date || new Date().toISOString(), employee: invoicePayload.employee || '' });
-            transaction.set(debtRef, {
-                phone: String(debtInfo.phone || ''),
+            savedDebt = {
+                phone: String(debtInfo.phone || dd.phone || ''),
                 name: debtInfo.name || dd.name || '',
                 balanceUSD: nextBal,
                 entries,
-                lastAt: invoicePayload.date || new Date().toISOString(),
+                lastAt: invoicePayload.date || new Date().toISOString()
+            };
+            transaction.set(debtRef, {
+                ...savedDebt,
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             }, { merge: true });
         }
@@ -4111,6 +4116,9 @@
             transaction.set(customerRef, userPayload, { merge: true });
         }
     });
+    // 📒 الدين وصل عالسحابة: منحدّث نسخة الجهاز (وإذا كانت مرفوعة من قبل منجيب التغييرات)
+    const debtOnSale = invoicePayload.debt && Number(invoicePayload.debt.amountUSD) > 0 ? invoicePayload.debt : null;
+    if (debtOnSale) { try { savedDebt ? noteDebtSaved(String(debtOnSale.key || debtOnSale.phone), savedDebt) : syncDebts(); } catch (e) { console.warn('debt copy', e); } }
     // ✅ انرفعت: منسجّل بالجهاز الكمية اللي انكتبت فعلياً بالسحابة (حتى لو مستمع المنتجات واقف)
     if (writtenStocks.length && window.ProductSync && ProductSync.putLocal) {
         try { ProductSync.putLocal(writtenStocks); } catch (e) { console.warn('putLocal after sync', e); }
@@ -4447,8 +4455,7 @@
         if (!box) return;
         const list = wsShown(), pct = n => +Number(n).toFixed(2);
         wsIndex = Math.min(wsIndex, list.length - 1);
-        let debts = [];
-        try { debts = JSON.parse(localStorage.getItem('stopshop_debts_cache_v1') || '[]'); } catch (e) {}
+        const debts = refreshDebtCache();
         const debtOf = new Map(debts.filter(d => Number(d.balanceUSD) > 0.004).map(d => [wsKeyOf(d), Number(d.balanceUSD)]));
         box.innerHTML = list.length ? list.map((c, i) => {
             const last = wsLast.get(c.name.trim().toLowerCase()), debt = debtOf.get(wsKeyOf(c)) || debtOf.get(wsKeyOf({ name: c.name }));
@@ -6632,14 +6639,14 @@
             calculateModalChange();
             modal.style.display = 'flex';
             const firstInput = lbpInput || input;
-            if (firstInput) setTimeout(() => firstInput.focus(), 100);
+            if (firstInput) setTimeout(() => { if (!document.getElementById('debtPickModal')) firstInput.focus(); }, 100);
         }
     }
 
     let calcConfirmBusy = false;
     async function confirmCalcAndProceed(opts = {}) {
         // منع الحفظ مرتين إذا انكبس Enter/F9 بسرعة ورا بعض
-        if (calcConfirmBusy) return;
+        if (calcConfirmBusy || (!opts.fromDebt && document.getElementById('debtPickModal'))) return;
         calcConfirmBusy = true;
         try { await confirmCalcAndProceedInner(opts); } finally { calcConfirmBusy = false; }
     }
@@ -6648,11 +6655,8 @@
         if (!opts.fromDebt && !window.pendingDebtSale && typeof getCalcPaymentState === 'function') {
             const s = getCalcPaymentState();
             if (s.hasInput && s.shortLBP > 0) {
-                if (confirm(`⚠️ الزبون ناقصو ${s.shortLBP.toLocaleString()} ل.ل ($${s.shortUSD.toFixed(2)}).\n\nOK = سجّل الباقي دين عالدفتر واطبع الفاتورة\nCancel = رجوع لتصحيح المبلغ`)) {
-                    if (typeof payAsDebt === 'function') await payAsDebt();
-                } else {
-                    document.getElementById('modalReceivedLBP')?.focus();
-                }
+                // بتفتح نافذة "دين على مين؟" وفيها قديش ناقصو. Esc = رجوع لتصحيح المبلغ
+                payAsDebt();
                 return;
             }
         }
@@ -6670,6 +6674,7 @@
     let globalScannerLastTime = 0;
 
     document.addEventListener('keydown', async (e) => {
+        if (typeof debtKeys === 'function' && debtKeys(e)) return; // نافذة دين مفتوحة
         if (e.key === 'F4' || e.code === 'F4') {
             e.preventDefault();
             e.stopPropagation();

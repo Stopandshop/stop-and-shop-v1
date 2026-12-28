@@ -717,9 +717,113 @@
             background-color: #e74c3c; color: white; border: none;
             padding: 10px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; font-family: 'Cairo';
         }
+
+        /* ============================================================
+           🎨 الشكل الجديد (body.v2). بلا الكلاس = الشكل القديم متل ما هو
+           ============================================================ */
+        .v2-only { display: none; }
+        body.v2 {
+            --bg: #eef2f7; --dark: #0f172a; --radius-lg: 16px; --radius-md: 12px;
+            --shadow-sm: 0 1px 2px rgba(15,23,42,.05); --shadow-md: 0 2px 10px rgba(15,23,42,.06); --shadow-lg: 0 4px 16px rgba(15,23,42,.08);
+        }
+        /* --- الأزرار: 3 ملوّنين، والباقي هادي --- */
+        body.v2 .sidebar-actions { width: 228px; min-width: 228px; padding: 10px 12px; gap: 5px; }
+        body.v2 .sidebar-actions > button { flex-shrink: 0; }
+        body.v2 .sidebar-actions > .btn-action { padding: 5px 12px; min-height: 36px; font-size: .88rem; background: #fff !important; color: #334155 !important; border: 1px solid #e2e8f0; box-shadow: none; white-space: nowrap; }
+        body.v2 .sidebar-actions > .btn-action i { width: 20px; text-align: center; color: #64748b; }
+        body.v2 .sidebar-actions > .btn-action:hover { transform: none; background: #f1f5f9 !important; border-color: #94a3b8; }
+        body.v2 .sidebar-actions > .btn-save { min-height: 54px; font-size: 1.08rem; background: #16a34a !important; border-color: #16a34a; color: #fff !important; box-shadow: 0 6px 16px rgba(22,163,74,.28); }
+        body.v2 .sidebar-actions > .btn-save:hover { background: #15803d !important; }
+        body.v2 .sidebar-actions > .btn-print-main { min-height: 46px; background: #1e3a8a !important; border-color: #1e3a8a; color: #fff !important; }
+        body.v2 .sidebar-actions > .btn-print-main:hover { background: #1e40af !important; }
+        body.v2 .sidebar-actions > .btn-wish-direct { min-height: 46px; margin-bottom: 6px; background: #6d28d9 !important; border-color: #6d28d9; color: #fff !important; }
+        body.v2 .sidebar-actions > .btn-wish-direct:hover { background: #5b21b6 !important; }
+        body.v2 .sidebar-actions > :is(.btn-save, .btn-print-main, .btn-wish-direct) i { color: #fff; }
+        body.v2 .sidebar-actions > :is(.btn-refund, .btn-danger), body.v2 .sidebar-actions > :is(.btn-refund, .btn-danger) i { color: #be123c !important; }
+        body.v2 .sidebar-actions > :is(.btn-refund, .btn-danger):hover { background: #fff1f2 !important; border-color: #fda4af; }
+        body.v2 .sidebar-actions > .btn-wholesale.active { background: #fef3c7 !important; border-color: #f59e0b; color: #92400e !important; }
+        body.v2 .side-open { padding: 5px 12px; min-height: 36px; border-color: transparent; background: #f1f5f9; border-radius: 12px; font-size: .86rem; }
+
+        /* --- النص: البحث والسلة --- */
+        body.v2 .main-workspace { padding: 12px 14px; gap: 10px; }
+        body.v2 .search-input { border-radius: 14px; padding: 13px 50px 13px 18px; font-size: 1.1rem; border: 2px solid #cbd5e1; box-shadow: none; }
+        body.v2 .search-input:focus { border-color: #2563eb; box-shadow: 0 0 0 4px rgba(37,99,235,.14); }
+        body.v2 .search-container:focus-within::before { color: #2563eb; }
+        body.v2 .btn-quick-item { border-radius: 14px; padding: 13px 16px; background: #fff; color: #334155; border: 2px solid #cbd5e1; box-shadow: none; }
+        body.v2 .btn-quick-item i { color: #f59e0b; }
+        body.v2 .btn-quick-item:hover { transform: none; border-color: #f59e0b; background: #fffbeb; }
+        body.v2 .glass-card { padding: 12px 14px; }
+        body.v2 .products-list-header { font-size: 1rem; padding-bottom: 8px; margin-bottom: 8px; flex-wrap: nowrap; }
+        body.v2 .products-list-header i { color: #2563eb; }
+        body.v2 .summary-badge { font-size: .9rem; }
+        body.v2 .summary-badge.highlight { background: #dbeafe; color: #1e40af; }
+        body.v2 .product-row { padding: 8px 12px; margin-bottom: 7px; box-shadow: none; border: 1px solid #e2e8f0; border-radius: 14px; font-size: 1.04rem; transition: none; }
+        body.v2 .product-row:hover { transform: none; box-shadow: none; border-color: #94a3b8; }
+        body.v2 .product-row.low-stock-row { border-right: 4px solid #f59e0b; background: #fff; }
+        body.v2 .product-row.out-stock-row { border-right: 4px solid #fb7185; background: #fff; }
+        body.v2 .product-row span[style*="999px"] { display: inline-block; white-space: nowrap; }
+        body.v2 .product-img-circle { width: 58px; height: 58px; flex-shrink: 0; }
+        body.v2 .price-input-lbp { color: #0f172a !important; }
+        body.v2 .qty-box { background: #f1f5f9; padding: 4px 6px; box-shadow: none; }
+        body.v2 .qty-btn { width: 32px; height: 32px; font-size: 1.1rem; }
+        body.v2 .qty-btn:hover { background: #2563eb; }
+        body.v2 .qty-input-manual { font-size: 1.15rem; font-weight: 900; }
+        body.v2 .cart-empty { color: #94a3b8 !important; margin-top: 8vh !important; }
+        body.v2 .cart-empty p { font-size: 1.1rem; font-weight: 700; color: #64748b; }
+        body.v2 .cart-empty .v2-only { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; font-size: .84rem; font-weight: 700; color: #475569; }
+        .cart-empty kbd { font: 800 .8rem Cairo, sans-serif; background: #fff; border: 1px solid #cbd5e1; border-bottom-width: 3px; border-radius: 6px; padding: 0 7px; margin-inline-end: 4px; color: #0f172a; }
+        body.v2 .status-footer { border-radius: 12px; padding: 6px 10px; gap: 4px; font-size: .74rem; box-shadow: none; border: 1px solid #e2e8f0; }
+        body.v2 .status-footer .btn-action { background: #f1f5f9 !important; color: #334155 !important; box-shadow: none; }
+        body.v2 .status-footer .stat-card { padding: 2px 8px; gap: 4px; font-size: .74rem; }
+        body.v2 .status-footer .sync-pill-btn, body.v2 .status-footer .btn-action { padding: 3px 8px !important; font-size: .74rem !important; }
+        body.v2 .status-footer a { margin-right: 2px !important; }
+        body.v2 #products-sync-status { font-size: .74rem !important; }
+        body.v2 .stat-value { color: #0f172a; font-size: .84rem; }
+
+        /* --- لوحة الفاتورة: المجموع كبير وثابت، وما شي بيغطّيه --- */
+        body.v2 .brand-section { padding: 8px 14px; background: #0f172a; }
+        body.v2 .brand-section .made-by { height: 44px; }
+        body.v2 .total-banner { background: #0f172a; border-radius: 18px; padding: 12px 14px 14px; margin: 0; box-shadow: 0 8px 22px rgba(15,23,42,.28); }
+        body.v2 .total-banner::before { display: none; }
+        body.v2 .total-banner > div:first-child { color: #cbd5e1; }
+        body.v2 .total-banner #total-lbp { font-size: 2.75rem; line-height: 1.2; text-shadow: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        body.v2 .total-banner #final-usd-text { font-size: 1.35rem !important; font-weight: 900 !important; color: #fbbf24; border-top-color: rgba(255,255,255,.14) !important; }
+        body.v2 .cust-toggle { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 1px solid #e2e8f0; background: #f8fafc; color: #334155; border-radius: 10px; padding: 7px 10px; font: 800 .86rem Cairo, sans-serif; cursor: pointer; }
+        body.v2 .cust-toggle:hover { background: #f1f5f9; border-color: #94a3b8; }
+        body.v2 .cust-toggle .fa-chevron-down { font-size: .7rem; color: #94a3b8; transition: transform .2s; }
+        body.v2.cust-open .cust-toggle .fa-chevron-down { transform: rotate(180deg); }
+        body.v2:not(.cust-open) .cust-more { display: none !important; }
+        body.v2 .cust-more:is(button), body.v2 .cust-more button:not(.phone-chip) { background: #fff !important; color: #334155 !important; border: 1px solid #e2e8f0 !important; }
+        body.v2 #x-notif-hint { position: static !important; width: 100%; margin-top: 8px; padding: 6px 10px !important; font-size: .78rem; background: #fef3c7 !important; color: #92400e !important; box-shadow: none !important; }
+        @media (min-width: 1025px) {
+            body.v2 .billing-panel { width: 350px; min-width: 350px; }
+            body.v2 .billing-body { overflow: hidden !important; }
+            body.v2 .billing-top { flex: 1; min-height: 0; overflow-y: auto; }
+            body.v2 .billing-total { flex-shrink: 0; }
+            /* الرسائل بتطلع فوق السلة، مش فوق المجموع */
+            body.v2 #toast-container { left: 366px !important; bottom: 62px !important; }
+            body.v2 #wa-daily-offer, body.v2 #wa-share-offer { left: 366px !important; bottom: 62px !important; }
+        }
+        @media (min-width: 1025px) and (max-height: 640px) {
+            body.v2 .sidebar-actions { padding: 8px 10px; gap: 4px; }
+            body.v2 .sidebar-actions > .btn-action, body.v2 .side-open { min-height: 35px; padding-top: 4px; padding-bottom: 4px; font-size: .83rem; }
+            body.v2 .sidebar-actions > .btn-save { min-height: 48px; font-size: 1rem; }
+            body.v2 .sidebar-actions > :is(.btn-print-main, .btn-wish-direct) { min-height: 40px; }
+            body.v2 .total-banner #total-lbp { font-size: 2.4rem; }
+        }
     </style>
 </head>
 <body>
+<script>
+    // 🎨 شكل الشاشة: الجديد إلا إذا انطلب القديم على هالجهاز
+    const LOOK_KEY = 'stopshop_cashier_look';
+    try { document.body.classList.toggle('v2', localStorage.getItem(LOOK_KEY) !== 'old'); } catch (e) { document.body.classList.add('v2'); }
+    function switchCashierLook() {
+        const on = document.body.classList.toggle('v2');
+        try { localStorage.setItem(LOOK_KEY, on ? 'new' : 'old'); } catch (e) {}
+        showToast(on ? '🎨 الشكل الجديد' : '🎨 رجعنا للشكل القديم', 'success');
+    }
+</script>
 
 <!-- القائمة الجانبية اليمنى وعناصر العمليات الحية -->
 <div class="sidebar-actions">
@@ -728,7 +832,7 @@
         <i class="fas fa-check-circle fa-lg"></i> حفظ الفاتورة (F9)
     </button>
 
-    <button class="btn-action btn-secondary" style="background: #2c3e50; color: white;" onclick="openCalcModal('F10')">
+    <button class="btn-action btn-secondary btn-print-main" style="background: #2c3e50; color: white;" onclick="openCalcModal('F10')">
         <i class="fas fa-print"></i> طباعة إيصال (F10)
     </button>
 
@@ -740,8 +844,8 @@
         <i class="fas fa-pause-circle"></i> تعليق الفاتورة (F4)
     </button>
 
-    <button class="btn-action btn-secondary" onclick="showHeldInvoices()">
-        <i class="fas fa-layer-group"></i> الفواتير المعلقة (F3 = رجّع الأخيرة)
+    <button class="btn-action btn-secondary" onclick="showHeldInvoices()" title="F3 = رجّع الأخيرة">
+        <i class="fas fa-layer-group"></i> الفواتير المعلقة (F3)
     </button>
 
     <button onclick="openReviewInvoicesModal()" class="btn-action btn-secondary" style="background-color: #4b5563; color: white;">
@@ -815,6 +919,9 @@
     </button>
     <button data-desc="المنتجات والأسعار والأقسام" onclick="openAdminPassModal()" class="btn-to-admin">
         <i class="fas fa-user-shield"></i> لوحة الإدارة
+    </button>
+    <button data-desc="الجديد أو القديم، على هالجهاز بس" class="btn-action" style="background: #0e7490; color: white;" onclick="switchCashierLook()">
+        <i class="fas fa-palette"></i> بدّل شكل الشاشة
     </button>
         </div>
     </div>
@@ -903,8 +1010,8 @@
         <img class="made-by" src="webcraft.png" alt="WebCraft by Muhammad" title="تصميم وتطوير: WebCraft by Muhammad">
     </div>
 
-    <div style="padding: 12px 15px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; gap: 8px;">
-        <div>
+    <div class="billing-body" style="padding: 12px 15px; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; gap: 8px;">
+        <div class="billing-top">
             <!-- شريط زبون الجملة عند التفعيل -->
             <div id="wholesale-banner" class="wholesale-banner">
                 <span id="wholesale-customer-summary">📦 زبون جملة نشط</span>
@@ -955,18 +1062,20 @@
                 </div>
 
                 <!-- آخر أرقام الزبائن المستخدمة للتعبئة السريعة -->
-                <div id="recent-phones-list" class="recent-phones-wrap"></div>
+                <div id="recent-phones-list" class="recent-phones-wrap cust-more"></div>
 
                 <!-- رصيد نقاط الزبون السابق والجديد -->
                 <div id="customer-loyalty-summary" style="font-size: 0.78rem; color: #34495e; background: #f8f9fa; padding: 5px 8px; border-radius: 8px; display: none;">
                     الرصيد السابق: <b id="prev-loyalty-points">0</b> | المكتسب: <b id="earned-loyalty-points-preview">0</b> | الجديد: <b id="new-loyalty-points-preview" style="color: #27ae60;">0</b>
                 </div>
                 
-                <button type="button" onclick="handleSingleWhatsAppAction()" style="width: 100%; background: #25D366; color: white; border: none; padding: 7px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-size: 0.84rem; font-weight: bold; display: flex; align-items: center; justify-content: center; gap: 6px; transition: var(--transition);">
+                <button type="button" class="v2-only cust-toggle" onclick="document.body.classList.toggle('cust-open')"><i class="fas fa-user"></i> خيارات الزبون <i class="fas fa-chevron-down"></i></button>
+
+                <button type="button" class="cust-more" onclick="handleSingleWhatsAppAction()" style="width: 100%; background: #25D366; color: white; border: none; padding: 7px; border-radius: var(--radius-md); cursor: pointer; font-family: 'Cairo'; font-size: 0.84rem; font-weight: bold; display: flex; align-items: center; justify-content: center; gap: 6px; transition: var(--transition);">
                     📲 إرسال تنبيه عبر الواتساب
                 </button>
 
-                <div style="display: flex; gap: 6px; width: 100%;">
+                <div class="cust-more" style="display: flex; gap: 6px; width: 100%;">
                     <button type="button" onclick="sendDiscountAlert()" style="flex: 1; background: #e67e22; color: white; border: none; padding: 6px 4px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.76rem; font-weight: bold; cursor: pointer;">
                         🔥 تنبيه عرض خاص
                     </button>
@@ -993,12 +1102,12 @@
                 <span>نقاط الولاء المكتسبة:</span>
                 <span id="points-earned" style="font-size: 0.94rem; background: rgba(46, 213, 115, 0.1); padding: 2px 10px; border-radius: 20px;">0</span>
             </div>
-            <button type="button" id="redeem-points-btn" onclick="redeemLoyaltyPoints()" style="width: 100%; margin-bottom: 6px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 5px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.8rem; font-weight: bold; cursor: pointer;">
+            <button type="button" id="redeem-points-btn" class="cust-more" onclick="redeemLoyaltyPoints()" style="width: 100%; margin-bottom: 6px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 5px; border-radius: var(--radius-md); font-family: 'Cairo'; font-size: 0.8rem; font-weight: bold; cursor: pointer;">
                 🎁 صرف نقاط الزبون كخصم
             </button>
         </div>
         
-        <div>
+        <div class="billing-total">
             <div class="total-banner">
                 <div style="font-size: 0.84rem; opacity: 0.92; margin-bottom: 2px; font-weight: 600;">الإجمالي النهائي لـ الفاتورة</div>
                 <div id="total-lbp">0 L.L</div>
@@ -5686,7 +5795,8 @@
         if (cart.length === 0) {
             lastAddedIndex = -1;
             renderLossWarning(new Map());
-            container.innerHTML = `<div style="text-align: center; color: #ccc; margin-top: 45px;"><i class="fas fa-cart-arrow-down fa-3x"></i><p>ابدأ بإضافة المنتجات للفاتورة</p></div>`;
+            container.innerHTML = `<div class="cart-empty" style="text-align: center; color: #ccc; margin-top: 45px;"><i class="fas fa-cart-arrow-down fa-3x"></i><p>ابدأ بإضافة المنتجات للفاتورة</p>
+                <div class="v2-only"><span><kbd>F9</kbd>حفظ</span><span><kbd>F10</kbd>طباعة</span><span><kbd>F8</kbd>Wish</span><span><kbd>F4</kbd>تعليق</span><span><kbd>F3</kbd>رجّع المعلقة</span></div></div>`;
             document.getElementById('subtotal-usd').innerText = "0.00 $";
             document.getElementById('total-lbp').innerText = "0 L.L";
             document.getElementById('final-usd-text').innerText = "صافي: 0.00 $";

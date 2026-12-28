@@ -1286,7 +1286,7 @@ function showNotifPermissionHint() {
         } catch (e) {}
         b.remove();
     };
-    document.body.appendChild(b);
+    (document.querySelector('.billing-top') || document.body).appendChild(b); // بالشكل الجديد بيقعد جوّا اللوحة، فما بيغطّي المجموع
 }
 
 // 🛵 التوصيل الجاري على الكاشير (نفس آخر 20 طلب اللي الكاشير أصلاً عم يراقبها — بلا قراءات زيادة)

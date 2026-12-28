@@ -236,7 +236,7 @@ let debtPick = null; // { sale, sel, index, rows }
 const debtDigits = t => String(t || '').replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660));
 function debtSaleAmounts() {
     const totals = getCurrentInvoiceTotals(), st = getCalcPaymentState();
-    const amt = st.hasInput ? st.shortUSD : xRound2(totals.totalUSD), lbp = st.hasInput ? st.shortLBP : st.dueLBP;
+    const amt = st.hasInput ? st.shortUSD : xRound2(totals.totalUSD + groupSum().usd), lbp = st.hasInput ? st.shortLBP : st.dueLBP;
     const paid = st.hasInput ? [st.usdIn > 0 ? `$${st.usdIn.toFixed(2)}` : '', st.lbpIn > 0 ? `${st.lbpIn.toLocaleString()} ل.ل` : ''].filter(Boolean).join(' + ') : '';
     return { st, amt, lbp, paid };
 }
@@ -1580,7 +1580,7 @@ function getLocalSalesJournal() {
 function compactPayment(m) {
     if (!m) return null;
     const o = { method: m.method || '' };
-    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'debtUSD', 'debtLBP', 'withPrevUSD', 'withPrevLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
+    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'debtUSD', 'debtLBP', 'withPrevUSD', 'withPrevLBP', 'groupNo', 'groupCount', 'groupUSD', 'groupLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
     return o;
 }
 

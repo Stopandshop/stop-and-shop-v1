@@ -976,6 +976,7 @@
                 <span class="summary-badge highlight" id="cart-pieces-count">0 قطع</span>
             </div>
         </div>
+        <div id="group-banner" style="display:none;align-items:center;justify-content:space-between;gap:10px;background:#f5f3ff;border:2px solid #7c3aed;border-radius:12px;padding:7px 12px;margin-bottom:10px;font-size:.9rem;"></div>
         <div id="addon-banner" style="display:none;align-items:center;justify-content:space-between;gap:10px;background:#ecfeff;border:2px solid #0891b2;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:.9rem;"></div>
         <div id="cart-container" style="flex: 1; overflow-y: auto; padding-right: 5px;">
             <div style="text-align: center; color: #a4b0be; margin-top: 45px;">
@@ -1420,6 +1421,9 @@
 
         <button type="button" id="calc-debt-btn" onclick="payAsDebt()" style="width: 100%; margin-bottom: 8px; background: #7c3aed; color: white; border: none; padding: 10px; font-size: 0.92rem; font-weight: bold; border-radius: 8px; cursor: pointer; font-family: 'Cairo';">
             📒 عالدفتر — الفاتورة كلها دين
+        </button>
+        <button type="button" id="calc-group-btn" onclick="addToBillGroup()" style="width: 100%; margin-bottom: 8px; background: #fff; color: #5b21b6; border: 2px dashed #7c3aed; padding: 6px; font-size: 0.86rem; font-weight: bold; border-radius: 8px; cursor: pointer; font-family: 'Cairo';">
+            🧾 عندو فاتورة تانية؟ خلّي هيدي ناطرة وبيدفع المجموع بالآخر
         </button>
 
         <div style="display: flex; gap: 8px;">
@@ -1905,6 +1909,7 @@
     }
 
     function holdInvoice() {
+        wakeBillGroup();
         if (!Array.isArray(cart) || cart.length === 0) {
             showToast('⚠️ لا توجد أصناف في السلة لتعليقها', 'warning');
             focusBarcodeInput();
@@ -1927,10 +1932,12 @@
             wholesaleCustomer: wholesaleCustomer ? { ...wholesaleCustomer } : null,
             items: cart.map(i => ({ ...i })),
             addOn: addOnSale,
-            totalUSD,
-            totalLBP
+            group: billGroup,
+            totalUSD: totalUSD + groupSum().usd,
+            totalLBP: totalLBP + groupSum().lbp
         });
         persistHeldInvoices();
+        setBillGroup([]);
 
         cart = [];
         clearAddOn();
@@ -1954,6 +1961,8 @@
 
         cart = (record.items || []).map(i => ({ ...i }));
         wholesaleCustomer = record.wholesaleCustomer ? { ...record.wholesaleCustomer } : null;
+        if (billGroup.length) billGroup.forEach((g, i) => heldInvoices.push({ ...g, id: 'HELD-' + (Date.now() + i).toString().slice(-6), time: record.time, employee: currentEmployee }));
+        setBillGroup(record.group || []);
         setAddOn(record.addOn);
         updateWholesaleUI();
 
@@ -1983,7 +1992,7 @@
         // سعر أو كمية عم تنكتب بخانة: منثبّتها قبل ما نبدّل الفاتورة
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         let index = 0;
-        if (cart.length > 0) { holdInvoice(); index = 1; }
+        if (cart.length > 0 || billGroup.length) { holdInvoice(); index = 1; }
         restoreHeldInvoice(index);
         if (index) showToast('🔄 رجعت المعلّقة، والفاتورة الحالية تعلّقت (F3 بيبدّل بيناتن)', 'success');
         focusBarcodeInput();
@@ -2008,7 +2017,7 @@
                 <div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:8px;">
                     <div>
                         <div style="font-weight:800;">${h.id} <span style="font-size:0.78rem;color:#64748b;">(${h.time} - ${h.employee || ''})</span></div>
-                        <div style="font-size:0.84rem;color:#0f766e;font-weight:700;">$${Number(h.totalUSD || 0).toFixed(2)} — ${(h.items || []).length} أصناف${h.wholesaleCustomer ? ' (جملة: ' + h.wholesaleCustomer.name + ')' : ''}</div>
+                        <div style="font-size:0.84rem;color:#0f766e;font-weight:700;">$${Number(h.totalUSD || 0).toFixed(2)} — ${h.group && h.group.length ? `🧾 ${h.group.length + 1} فواتير لنفس الزبون` : `${(h.items || []).length} أصناف`}${h.wholesaleCustomer ? ' (جملة: ' + h.wholesaleCustomer.name + ')' : ''}</div>
                     </div>
                     <div style="display:flex;gap:6px;">
                         <button type="button" onclick="restoreHeldInvoice(${idx})" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.78rem;">استرجاع</button>
@@ -2190,7 +2199,7 @@
     function reviewPaymentHtml(s) {
         if (s.isRefund) return '';
         const m = s.paymentMeta || {}, line = (c, t) => `<div style="font-size:.8rem;font-weight:bold;color:${c};">${t}</div>`;
-        if (/wish/i.test(m.method || '')) return line('#6c5ce7', '💳 Wish Money' + (m.changeLBP > 0 ? `: حوّل $${Number(m.receivedUSD).toFixed(2)}` : ''))
+        if (/wish/i.test(m.method || '')) return (m.groupCount > 1 ? line('#5b21b6', `🧾 فاتورة ${m.groupNo} من ${m.groupCount}، اندفعو سوا: ${Number(m.groupLBP).toLocaleString()} ل.ل`) : '') + line('#6c5ce7', '💳 Wish Money' + (m.changeLBP > 0 ? `: حوّل $${Number(m.receivedUSD).toFixed(2)}` : ''))
             + (m.changeLBP > 0 ? line('#c2410c', `🔄 رجعلو كاش: ${changeText(m)}`) : '');
         const paid = [];
         if (m.receivedCashUSD > 0) paid.push('$' + Number(m.receivedCashUSD).toFixed(2));
@@ -2198,8 +2207,9 @@
         if (!paid.length && m.receivedUSD > 0) paid.push('$' + Number(m.receivedUSD).toFixed(2));
         const debt = m.debtUSD > 0 ? line('#7c3aed', `📒 دين: ${m.debtLBP > 0 ? Number(m.debtLBP).toLocaleString() + ' ل.ل' : '$' + Number(m.debtUSD).toFixed(2)}`) : '';
         const both = m.withPrevLBP > 0 ? line('#0e7490', `➕ دفع عن الفاتورتين سوا (السابقة ${Number(m.withPrevLBP).toLocaleString()} ل.ل)`) : '';
-        if (!paid.length) return both + debt || '<div style="font-size:.74rem;color:#94a3b8;">ما انكتب شو دفع</div>';
-        return line('#334155', '💵 دفع: ' + paid.join(' + ')) + both + (debt || (m.changeLBP > 0
+        const together = m.groupCount > 1 ? line('#5b21b6', `🧾 فاتورة ${m.groupNo} من ${m.groupCount}، اندفعو سوا: ${Number(m.groupLBP).toLocaleString()} ل.ل`) : '';
+        if (!paid.length) return together + both + debt || '<div style="font-size:.74rem;color:#94a3b8;">ما انكتب شو دفع</div>';
+        return line('#334155', '💵 دفع: ' + paid.join(' + ')) + together + both + (debt || (m.changeLBP > 0
             ? line('#c2410c', `🔄 رجعلو: ${changeText(m)}${m.changeCashUSD > 0 ? '' : ` ($${Number(m.changeUSD || 0).toFixed(2)})`}`)
             : line('#64748b', '🔄 ما رجعلو شي')));
     }
@@ -2359,6 +2369,193 @@
         box.querySelector('button[data-close]:last-of-type')?.focus();
     }
 
+    // ---------- 🧾 كذا فاتورة لنفس الزبون، وبيدفع المجموع بالآخر ----------
+    // الفواتير بتضل ناطرة عالجهاز بلا حفظ. وقت الدفع كل وحدة بتنحفظ لحالها، بطريقة الدفع الصحيحة، فالصندوق والمخزون بيضلو صح
+    const GROUP_KEY = 'stopshop_bill_group_v1';
+    let billGroup = [], groupSaving = false, groupPrint = null;
+    try { billGroup = JSON.parse(localStorage.getItem(GROUP_KEY) || '[]') || []; } catch (e) {}
+    function setBillGroup(list) {
+        billGroup = list;
+        try { list.length ? localStorage.setItem(GROUP_KEY, JSON.stringify(list)) : localStorage.removeItem(GROUP_KEY); } catch (e) {}
+    }
+    const groupSum = () => billGroup.reduce((s, r) => ({ usd: s.usd + (Number(r.totalUSD) || 0), lbp: s.lbp + (Number(r.totalLBP) || 0) }), { usd: 0, lbp: 0 });
+
+    // كل شي بالفاتورة المفتوحة هلق / وترجيعو عالشاشة
+    function snapInvoice() {
+        const { totalUSD, totalLBP } = getCurrentInvoiceTotals(), val = id => document.getElementById(id)?.value;
+        return {
+            phone: (val('customer-phone') || '').trim(),
+            discountVal: val('discount-val') || '0',
+            fixedDiscountVal: val('fixed-discount-val') || '0',
+            fixedDiscountCurrency: val('fixed-discount-currency') || 'usd',
+            wholesaleCustomer: wholesaleCustomer ? { ...wholesaleCustomer } : null,
+            items: cart.map(i => ({ ...i })),
+            redeem: window.pendingPointsRedeem || null,
+            totalUSD, totalLBP
+        };
+    }
+    function loadInvoice(r) {
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        cart = (r.items || []).map(i => ({ ...i }));
+        wholesaleCustomer = r.wholesaleCustomer ? { ...r.wholesaleCustomer } : null;
+        window.pendingPointsRedeem = r.redeem || null;
+        set('customer-phone', r.phone || '');
+        set('discount-val', r.discountVal || 0);
+        set('fixed-discount-val', r.fixedDiscountVal || 0);
+        set('fixed-discount-currency', r.fixedDiscountCurrency || 'usd');
+        lastAddedIndex = cart.length - 1;
+        updateWholesaleUI();
+        renderCart();
+    }
+
+    // من شاشة الدفع: الفاتورة بتنطر، وبتفتح وحدة جديدة لنفس الزبون
+    function addToBillGroup() {
+        if (!cart.length || groupSaving) return;
+        if (addOnSale) return showToast('⚠️ هيدي زيادة على فاتورة قديمة. سكّرها لحالها أول شي', 'warning');
+        if (window.pendingPointsRedeem) return showToast('⚠️ خصم النقاط استعملو بآخر فاتورة، قبل الدفع', 'warning');
+        const r = snapInvoice();
+        document.getElementById('calcModal').style.display = 'none';
+        pendingShortcutAction = null;
+        setBillGroup([...billGroup, r]);
+        resetInvoiceStateAfterSave();
+        loadInvoice({ phone: r.phone, wholesaleCustomer: r.wholesaleCustomer }); // نفس الزبون
+        showToast(`🧾 الفاتورة ${billGroup.length} ناطرة. امسح أغراض الفاتورة التانية`, 'info');
+        focusBarcodeInput();
+    }
+    // بيرجّع فاتورة ناطرة عالشاشة (لتعديل أو دفع)، واللي عالشاشة بتاخد محلها
+    function openFromGroup(i) {
+        const r = billGroup[i];
+        if (!r || groupSaving) return;
+        if (window.pendingPointsRedeem) return showToast('⚠️ شيل خصم النقاط أول شي', 'warning');
+        const list = [...billGroup];
+        if (cart.length) list.splice(i, 1, snapInvoice()); else list.splice(i, 1);
+        setBillGroup(list);
+        loadInvoice(r);
+        focusBarcodeInput();
+    }
+    // F9 والسلة فاضية: كل الفواتير ناطرة، فمنرجّع الأخيرة ومنحاسب
+    function wakeBillGroup() { if (!cart.length && billGroup.length) openFromGroup(billGroup.length - 1); }
+    function splitBillGroup() {
+        if (!confirm(`كل فاتورة بتصير لحالها، وبتلاقيهن بالفواتير المعلّقة (F3). ماشي؟`)) return;
+        billGroup.forEach((r, i) => heldInvoices.unshift({ ...r, id: 'HELD-' + (Date.now() + i).toString().slice(-6), time: new Date().toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' }), employee: currentEmployee }));
+        persistHeldInvoices();
+        setBillGroup([]);
+        renderCart();
+        focusBarcodeInput();
+    }
+
+    function renderGroupBanner() {
+        const box = document.getElementById('group-banner');
+        if (!box) return;
+        const on = billGroup.length > 0 && !groupSaving;
+        box.style.display = on ? 'flex' : 'none';
+        if (!on) { box.innerHTML = ''; return; }
+        const now = getCurrentInvoiceTotals(), g = groupSum(), chip = 'border-radius:999px;padding:3px 11px;font-family:Cairo;font-weight:800;font-size:.84rem;';
+        box.innerHTML = `<span style="flex:1;"><b>🧾 لنفس الزبون:</b>
+            ${billGroup.map((r, i) => `<button type="button" onclick="openFromGroup(${i})" title="افتحها لتعدّلها" style="${chip}background:#fff;border:1.5px solid #7c3aed;color:#5b21b6;cursor:pointer;">${i + 1}: <bdi>${r.totalLBP.toLocaleString()}</bdi></button>`).join(' + ')}
+            ${cart.length ? ` + <span style="${chip}background:#7c3aed;color:#fff;">الحالية: <bdi>${now.totalLBP.toLocaleString()}</bdi></span>` : ''}
+            <div id="group-total" style="font-size:1.15rem;font-weight:900;color:#5b21b6;">مجموع ${billGroup.length + (cart.length ? 1 : 0)} فواتير: <bdi>${(g.lbp + (cart.length ? now.totalLBP : 0)).toLocaleString()}</bdi> ل.ل <small>(<bdi>$${(g.usd + (cart.length ? now.totalUSD : 0)).toFixed(2)}</bdi>)</small></div></span>
+            <span style="display:flex;flex-direction:column;gap:5px;">
+            <button type="button" onclick="openCalcModal('F9')" style="background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:Cairo;font-weight:bold;white-space:nowrap;">💵 حاسب الكل (F9)</button>
+            <button type="button" onclick="splitBillGroup()" style="background:none;border:0;color:#6b7280;cursor:pointer;font-family:Cairo;font-size:.78rem;text-decoration:underline;">فكّهم عن بعض</button></span>`;
+    }
+
+    async function saveBillGroup(shouldPrint) {
+        const meta = lastPaymentMeta || { method: 'Cash' }, debt = window.pendingDebtSale && window.pendingDebtSale.amountUSD > 0 ? { ...window.pendingDebtSale } : null;
+        const kind = debt ? 'Debt' : /wish/i.test(meta.method || '') ? 'Wish Money' : 'Cash';
+        const list = [...billGroup, snapInvoice()], n = list.length, r2 = v => Math.round(v * 100) / 100;
+        const usd = r2(list.reduce((s, r) => s + r.totalUSD, 0)), lbp = list.reduce((s, r) => s + r.totalLBP, 0);
+        // الدين: المدفوع بيغطّي الفواتير الأولى، والباقي بيقعد عالأخيرات
+        const owes = list.map(() => 0);
+        let left = debt ? debt.amountUSD : 0;
+        for (let i = n - 1; i >= 0 && left > 0.004; i--) { owes[i] = r2(Math.min(left, list[i].totalUSD)); left = r2(left - owes[i]); }
+        let balance = debt ? Number(meta.debtOldBalanceUSD) || 0 : 0;
+        const group = { groupId: 'G' + Date.now().toString(36).toUpperCase(), groupCount: n, groupUSD: usd, groupLBP: lbp };
+        const points = { [cachedCustomerLoyalty.phone || '-']: Number(cachedCustomerLoyalty.points) || 0 };
+        const saved = [];
+
+        setBillGroup(list);
+        groupSaving = true;
+        groupPrint = shouldPrint ? [] : null;
+        try {
+            for (let i = 0; i < n; i++) {
+                const r = list[i], who = r.phone || (r.wholesaleCustomer && r.wholesaleCustomer.phone) || '';
+                loadInvoice(r);
+                if (who in points) cachedCustomerLoyalty = { phone: who, points: points[who] };
+                const m = { method: (r.wholesaleCustomer ? 'Wholesale ' : '') + (debt && !owes[i] ? 'Cash' : kind), ...group, groupNo: i + 1 };
+                window.pendingDebtSale = null;
+                if (owes[i] > 0) {
+                    const rest = owes[i] >= r.totalUSD - 0.004 ? r.totalLBP : Math.round(owes[i] * rate / 500) * 500;
+                    window.pendingDebtSale = { ...debt, amountUSD: owes[i] };
+                    Object.assign(m, {
+                        receivedUSD: r2(r.totalUSD - owes[i]), receivedLBP: Math.max(0, r.totalLBP - rest), changeUSD: 0, changeLBP: 0,
+                        debtUSD: owes[i], debtLBP: rest, debtName: meta.debtName, debtPhone: meta.debtPhone,
+                        debtOldBalanceUSD: r2(balance), debtNewBalanceUSD: r2(balance + owes[i])
+                    });
+                    balance += owes[i];
+                } else if (!debt && i === n - 1) { // شو دفع وشو رجعلو: عن الكل، ومكتوب عالأخيرة
+                    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP'].forEach(k => { if (meta[k] !== undefined) m[k] = meta[k]; });
+                }
+                lastPaymentMeta = m;
+                const earned = parseInt(document.getElementById('points-earned')?.innerText || '0', 10) || 0;
+                await finalizeInvoiceSave(shouldPrint);
+                if (cart.length) throw new Error('ما انحفظت الفاتورة ' + (i + 1));
+                if (who in points) points[who] += earned;
+                saved.push(r);
+                setBillGroup(list.slice(i + 1));
+                await new Promise(ok => setTimeout(ok, 5)); // رقم الفاتورة من الوقت: لازم يختلف
+            }
+        } catch (e) {
+            console.error('bill group', e);
+            // اللي انحفظ انحفظ، والباقي بيضل ناطر ليندفع
+            if (cart.length) { cart = []; }
+            alert(`⚠️ انحفظ ${saved.length} من ${n} فواتير. الباقي بعدو ناطر فوق.\n${e.message || e}`);
+        }
+        const pages = groupPrint;
+        groupSaving = false;
+        groupPrint = null;
+        window.pendingDebtSale = null;
+        lastPaymentMeta = null;
+        renderCart();
+        if (pages && pages.length) printOneByOne(saved.length === n ? [...pages, groupSlipHTML(list, { usd, lbp, meta, debt, kind })] : pages);
+        if (saved.length !== n) return;
+        try { pushCustomerDisplayThanks(lbp, usd, meta); } catch (e) {}
+        showToast(`✅ انحفظو ${n} فواتير. المجموع ${lbp.toLocaleString()} ل.ل ($${usd.toFixed(2)})`, 'success');
+        focusBarcodeInput();
+    }
+
+    // ورقة المجموع: بتطلع بعد إيصالات الفواتير
+    function groupSlipHTML(list, g) {
+        const row = (a, b, bold) => `<div style="display:flex;justify-content:space-between;gap:8px;margin:4px 0;${bold ? 'font-weight:bold;' : ''}"><span>${a}</span><span>${b}</span></div>`;
+        const m = g.meta, paid = [m.receivedCashUSD > 0 ? '$' + Number(m.receivedCashUSD).toFixed(2) : '', m.receivedLBP > 0 ? Number(m.receivedLBP).toLocaleString() + ' ل.ل' : ''].filter(Boolean).join(' + ');
+        const who = [...new Set(list.map(r => (r.wholesaleCustomer && r.wholesaleCustomer.name) || r.phone).filter(Boolean))].join('، ');
+        return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>Stop & Shop</title><style>@page{margin:0;size:80mm auto}body{margin:0;font-family:sans-serif;font-size:12px;color:#000}</style></head><body>
+            <div style="width:72mm;max-width:100%;margin:0 auto;padding:4mm 2mm;box-sizing:border-box;">
+            <h2 style="margin:0;text-align:center;font-size:18px;">🛒 STOP & SHOP</h2>
+            <div style="text-align:center;font-weight:bold;font-size:14px;margin:4px 0;">مجموع ${list.length} فواتير</div>
+            ${row('📅 التاريخ:', new Date().toLocaleString('ar-LB'))}${row('👤 الموظف:', escapeQuickHtml(currentEmployee || ''))}${who ? row('📱 الزبون:', escapeQuickHtml(who)) : ''}
+            <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+            ${list.map((r, i) => row(`فاتورة ${i + 1} <small>(${r.items.length} أصناف)</small>`, `${r.totalLBP.toLocaleString()} ل.ل`)).join('')}
+            <div style="border:1px solid #000;padding:8px;text-align:center;margin-top:8px;"><div>المجموع</div>
+            <div style="font-size:20px;font-weight:bold;">${g.lbp.toLocaleString()} L.L</div><div>$${g.usd.toFixed(2)}</div></div>
+            <div style="margin-top:6px;">${g.kind === 'Wish Money' ? row('💳 الدفع:', 'Wish Money', true) : paid ? row('💵 دفع:', paid) : ''}
+            ${!g.debt && m.changeLBP > 0 ? row('🔄 الباقي للزبون:', changeText(m), true) : ''}
+            ${g.debt ? row('📒 دين عالحساب:', `${Number(m.debtLBP || 0).toLocaleString()} ل.ل ($${g.debt.amountUSD.toFixed(2)})`, true) + row('🧾 مجموع الحساب:', `$${Number(m.debtNewBalanceUSD || 0).toFixed(2)}`) : ''}</div>
+            <p style="text-align:center;font-weight:bold;">شكراً لزيارتكم ❤️</p></div>
+            <script>window.onload=function(){window.__receiptPrinted=true;setTimeout(function(){try{window.print()}catch(e){}},200)};<\/script></body></html>`;
+    }
+    // إيصال ورا إيصال: كل واحد بيستنّى اللي قبلو يطبع
+    async function printOneByOne(pages) {
+        for (const html of pages) {
+            const frame = printReceiptHTML(html);
+            for (let t = 0; t < 40; t++) {
+                await new Promise(ok => setTimeout(ok, 100));
+                try { if (frame.contentWindow.__receiptPrinted) break; } catch (e) { break; }
+            }
+            await new Promise(ok => setTimeout(ok, 900));
+        }
+    }
+
     // ---------- ➕ زيادة على فاتورة سابقة ----------
     // الفاتورة الأصلية ما بتتغيّر: الزيادة فاتورة جديدة مربوطة فيها، فالمخزون والصندوق والتقارير بيضلو صح
     const ADDON_KEY = 'stopshop_addon_v1';
@@ -2381,7 +2578,8 @@
     // شو لازم يدفع الزبون هلق: الفاتورة الحالية، ومعها السابقة إذا ما كان دافعها
     function dueTotals() {
         const t = getCurrentInvoiceTotals(), prev = addOnSale && addOnSale.unpaid ? addOnSale : null;
-        const prevUSD = prev ? Number(prev.prevUSD) || 0 : 0, prevLBP = prev ? Number(prev.prevLBP) || 0 : 0;
+        const g = groupSaving ? { usd: 0, lbp: 0 } : groupSum(); // فواتير ناطرة لنفس الزبون
+        const prevUSD = (prev ? Number(prev.prevUSD) || 0 : 0) + g.usd, prevLBP = (prev ? Number(prev.prevLBP) || 0 : 0) + g.lbp;
         return { prevUSD, prevLBP, totalUSD: (Number(t.totalUSD) || 0) + prevUSD, totalLBP: (Number(t.totalLBP) || 0) + prevLBP };
     }
 
@@ -2402,6 +2600,7 @@
     async function startAddOn(i) {
         const s = window.archivedInvoicesCache?.[i];
         if (!s || s.isRefund || s.voided) return;
+        if (billGroup.length) return alert('في فواتير ناطرة لزبون. حاسبها أو علّقها (F4) أول شي.');
         if (cart.length && !confirm('في أصناف بالسلة هلق. بدك تعتبرها زيادة على الفاتورة #' + s.invoiceNumber + '؟')) return;
         const root = s.addOnTo || s.invoiceNumber;
         // الأصلية + أي زيادات قبل + المرتجع منها
@@ -2586,7 +2785,7 @@
             el.focus(); el.select();
             return;
         }
-        if (prevUSD > 0 && !confirm(`الفاتورة السابقة ($${prevUSD.toFixed(2)}) مسجّلة بالوردية كاش، وهلق عم تندفع Wish.\nالصندوق رح يبيّن ناقص بهالمبلغ آخر النهار. ماشي؟`)) return;
+        if (addOnSale && prevUSD > 0 && !confirm(`الفاتورة السابقة ($${prevUSD.toFixed(2)}) مسجّلة بالوردية كاش، وهلق عم تندفع Wish.\nالصندوق رح يبيّن ناقص بهالمبلغ آخر النهار. ماشي؟`)) return;
         lastPaymentMeta = {
             method: wholesaleCustomer ? 'Wholesale Wish Money' : 'Wish Money',
             receivedUSD: w.received,
@@ -5338,6 +5537,7 @@
     }
 
     function openWishModalWithCurrentAmount() {
+        wakeBillGroup();
         if (cart.length === 0) {
             showToast('⚠️ السلة فارغة! أضف منتجات أولاً للدفع عبر Wish Money', 'warning');
             return;
@@ -5788,6 +5988,7 @@
 
     // تحديث مبلغ نافذة Wish Money (كانت مفقودة فتوقف renderCart قبل مسح حقل الباركود)
     function syncWishPaymentDisplay() {
+        renderGroupBanner();
         if (addOnSale) renderAddOnBanner(); // المجموع مع السابقة بيتحدّث مع كل صنف
         try {
             const { totalUSD, totalLBP } = dueTotals();
@@ -6220,7 +6421,7 @@
     // --- 4. الحفظ الموحّد والمضمون (أونلاين وأوفلاين) ---
     // 🔁 نفس الفاتورة انحفظت من شوي على هالجهاز؟ منسأل قبل ما تنحفظ مرة تانية
     function savedJustBefore() {
-        if (addOnSale) return null; // زيادة على فاتورة: مقصودة
+        if (addOnSale || groupSaving) return null; // زيادة على فاتورة: مقصودة
         const since = Date.now() - REPEAT_MS;
         const recent = getLocalSalesJournal().filter(s => new Date(s.date).getTime() >= since);
         if (!recent.length) return null;
@@ -6270,6 +6471,7 @@
             showToast('⚠️ السلة فارغة!', 'warning');
             return;
         }
+        if (billGroup.length && !groupSaving) return saveBillGroup(shouldPrint); // كذا فاتورة لنفس الزبون
         if (repeatAsking) return;
         let repeat = null;
         try { repeat = savedJustBefore(); } catch (e) { console.warn('repeat check', e); } // الفحص ما لازم يوقّف البيع أبداً
@@ -6610,7 +6812,7 @@
             const dueL = document.getElementById('calc-due-lbp');
             const dueU = document.getElementById('calc-due-usd');
             const prevDue = dueTotals(), dueLabel = document.getElementById('calc-due-label');
-            if (dueLabel) dueLabel.innerText = prevDue.prevLBP > 0
+            if (dueLabel) dueLabel.innerText = billGroup.length ? `المطلوب: مجموع ${billGroup.length + 1} فواتير` : prevDue.prevLBP > 0
                 ? `المطلوب: السابقة ${prevDue.prevLBP.toLocaleString()} + الزيادة ${(prevDue.totalLBP - prevDue.prevLBP).toLocaleString()} ل.ل` : 'المطلوب من الزبون';
             if (dueL) dueL.innerText = `${s.dueLBP.toLocaleString()} ل.ل`;
             if (dueU) dueU.innerText = `$${s.dueUSD.toFixed(2)}`;
@@ -6665,6 +6867,7 @@
     }
 
     function openCalcModal(actionType = null) {
+        wakeBillGroup();
         if (cart.length === 0) {
             showToast('⚠️ السلة فارغة!', 'warning');
             return;
@@ -6965,6 +7168,8 @@
 
         if (reprint && lastPaymentMeta && lastPaymentMeta.withPrevLBP > 0) paymentDetailsHtml += `<div class="info-row"><span>➕ الدفع عن الفاتورتين، السابقة:</span> <span>${Number(lastPaymentMeta.withPrevLBP).toLocaleString()} ل.ل</span></div>`;
 
+        if (lastPaymentMeta && lastPaymentMeta.groupCount > 1) paymentDetailsHtml += `<div class="info-row" style="font-weight:bold;"><span>🧾 فاتورة ${lastPaymentMeta.groupNo} من ${lastPaymentMeta.groupCount}</span> <span>اندفعو سوا${reprint ? ': ' + Number(lastPaymentMeta.groupLBP || 0).toLocaleString() + ' ل.ل' : ''}</span></div>`;
+
         let loyaltyReceiptHtml = '';
         const phoneVal = document.getElementById('customer-phone')?.value.trim() || wholesaleCustomer?.phone || '';
         if (phoneVal && loyaltyInfo) {
@@ -7128,6 +7333,16 @@
     }
 
     function printInvoiceFallback(invoiceSerial = '', loyaltyInfo = null) {
+        if (groupPrint) { // كذا فاتورة سوا: المدفوع والباقي بورقة المجموع، مش على كل إيصال
+            const m = lastPaymentMeta;
+            if (m && !(m.debtUSD > 0)) lastPaymentMeta = { method: m.method, ...(m.groupId ? { groupNo: m.groupNo, groupCount: m.groupCount } : {}) };
+            groupPrint.push(buildReceiptHTML(invoiceSerial, loyaltyInfo));
+            lastPaymentMeta = m;
+            return;
+        }
+        printReceiptHTML(buildReceiptHTML(invoiceSerial, loyaltyInfo));
+    }
+    function printReceiptHTML(html) {
         // إطار جديد لكل إيصال (الإطار القديم بيحتفظ بمتغيرات الإيصال السابق وبيخرّب سكربت الطباعة)
         const oldFrame = document.getElementById('print-iframe-fallback');
         if (oldFrame) setTimeout(() => oldFrame.remove(), 60000);
@@ -7138,7 +7353,7 @@
         document.body.appendChild(printIframe);
         const iframeDoc = printIframe.contentWindow.document;
         iframeDoc.open();
-        iframeDoc.write(buildReceiptHTML(invoiceSerial, loyaltyInfo));
+        iframeDoc.write(html);
         iframeDoc.close();
         // الإيصال بيطبع حالو (لما يخلص تحميل اللوغو والـ QR). منطبع من برّا بس إذا ما طبع،
         // حتى ما يطلع إيصالين مع الطباعة المباشرة (--kiosk-printing)
@@ -7149,6 +7364,7 @@
                 printIframe.contentWindow.print();
             } catch (e) { console.warn('print', e); }
         }, 3200);
+        return printIframe;
     }
 
     // --- 7. التهيئة ومستمع حقل الباركود ---

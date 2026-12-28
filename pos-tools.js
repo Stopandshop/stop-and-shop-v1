@@ -1146,7 +1146,7 @@ function pushCustomerDisplay(force) {
         const t = getCurrentInvoiceTotals(), d = dueTotals();
         tWrite(T_LS.cdData, {
             type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex',
-            items: (d.prevUSD && cart.length ? [{ name: 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
+            items: (d.prevUSD && (cart.length || billGroup.length) ? [{ name: billGroup.length ? `فواتير قبل (${billGroup.length})` : 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
             subtotalUSD: t.subtotal + d.prevUSD, discountUSD: t.totalDiscountUSD, totalUSD: d.totalUSD, totalLBP: d.totalLBP,
             offers: (t.offerLines || []).map(o => `${o.name}: ${o.label}`)
         });

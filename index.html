@@ -1155,8 +1155,17 @@ window.startStaffDisplayListener = function() {
     .cd-checkout { width: 100%; border: 0; border-radius: 14px; padding: 14px; font-size: 1.05rem; font-weight: 900; color: #fff; cursor: pointer; font-family: inherit;
         background: linear-gradient(135deg,#c8102e,#970019); box-shadow: 0 8px 20px rgba(200,16,46,.28); display: flex; align-items: center; justify-content: center; gap: 8px; }
     .cd-checkout:disabled { background: #c9c9d0; box-shadow: none; cursor: not-allowed; }
+    #cart-notes { background: #fff8e6; border: 1px solid #f3d999; color: #7a4d00; border-radius: 14px; padding: 9px 12px; margin-bottom: 10px; font-size: .86rem; font-weight: 700; line-height: 1.6; }
+    #cart-send-status { background: #fff8e6; border: 1px solid #f3d999; color: #7a4d00; border-radius: 12px; padding: 9px 12px; margin-bottom: 10px; font-size: .88rem; font-weight: 700; line-height: 1.5; }
+    #cart-send-status a { display: block; margin-top: 7px; text-align: center; background: #16a34a; color: #fff; text-decoration: none; border-radius: 10px; padding: 9px; }
+    .cd-err { color: #c8102e; font-size: .84rem; font-weight: 800; margin-top: 5px; }
+    .cd-sec input.bad { border-color: #c8102e; background: #fff1f3; }
+    .cart-drawer.sending .cd-body { pointer-events: none; opacity: .55; }
+    .product-card .add-btn.added { background: #16a34a !important; }
+    /* أصغر من 16px الآيفون بيكبّر الصفحة لحالو وقت الكتابة */
+    @media (max-width: 600px) { .cd-sec input, .cd-sec textarea { font-size: 16px !important; } }
     body.cart-open { overflow: hidden; }
-    body.cart-open .floating-social, body.cart-open #push-ask-bar, body.cart-open #active-order-chip { display: none !important; }
+    body.cart-open .floating-social, body.cart-open #push-ask-bar, body.cart-open #install-bar, body.cart-open #active-order-chip { display: none !important; }
 </style>
 <div id="cart-backdrop" onclick="toggleCartPopup()"></div>
 <div id="cart-popup" class="cart-popup cart-drawer" style="display: none;">
@@ -1174,12 +1183,13 @@ window.startStaffDisplayListener = function() {
             <div class="cd-ship-bar"><i id="cart-ship-bar"></i></div>
         </div>
 
+        <div id="cart-notes" style="display:none;"></div>
         <div id="cart-items-list"></div>
 
         <div id="cart-details">
             <div class="cd-sec">
                 <h4>📞 رقمك</h4>
-                <input type="tel" id="cart-phone" inputmode="tel" placeholder="مثلاً 81123456 (لنقاط الولاء والتواصل)">
+                <input type="tel" id="cart-phone" inputmode="tel" autocomplete="tel" placeholder="مثلاً 81123456 (لنقاط الولاء والتواصل)">
             </div>
 
             <div class="cd-sec">
@@ -1197,13 +1207,13 @@ window.startStaffDisplayListener = function() {
             </div>
 
             <div class="cd-sec">
-                <h4>🚚 التوصيل</h4>
+                <h4>🚚 التوصيل <small style="font-weight:700;color:#8a8a95;">(بلا تاريخ ووقت = بأسرع وقت)</small></h4>
                 <div class="cd-row">
                     <div><label>التاريخ</label><input type="date" id="delivery-date"></div>
                     <div><label>الوقت (8 الصبح – 10 بالليل)</label><input type="time" id="delivery-time"></div>
                 </div>
                 <label>📍 العنوان</label>
-                <div style="display:flex;gap:6px;">
+                <div class="cd-addr" style="display:flex;gap:6px;">
                     <input type="text" id="customer-address" placeholder="المنطقة، الشارع، البناية..." style="flex:1;">
                     <button type="button" onclick="getLocation()" title="حدد موقعي" style="padding:0 14px;background:#16a34a;color:#fff;border:0;border-radius:10px;cursor:pointer;font-size:1.05rem;">
                         <i class="fas fa-map-marker-alt"></i>
@@ -1230,8 +1240,9 @@ window.startStaffDisplayListener = function() {
                 <em>$<span id="total-usd">0.00</span></em>
             </div>
         </div>
+        <div id="cart-send-status" role="status" style="display:none;"></div>
         <button class="cd-checkout" id="cart-checkout-btn" type="button" onclick="checkout()">
-            <i class="fab fa-whatsapp"></i> أرسل الطلب
+            <i class="fas fa-paper-plane"></i> أرسل الطلب
         </button>
     </div>
 </div>
@@ -1249,24 +1260,17 @@ window.startStaffDisplayListener = function() {
     <div class="modal-content" style="background: white; text-align: center; padding: 25px; border-radius: 20px; border-top: 5px solid #27ae60; width: 90%; max-width: 400px; margin: auto;">
         <img src="logo.jpg" alt="Stop & Shop" style="width: 70px; border-radius: 10px;">
         <h2 style="color: #2c3e50; margin-top: 10px;">Whish Money</h2>
-        <p style="font-size: 0.85rem; color: #555;">تم نسخ الرقم! يرجى التحويل وتصوير الشاشة.</p>
+        <p id="whish-order" style="font-weight: bold; color: #16a34a; margin: 4px 0;"></p>
+        <p style="font-size: 0.9rem; color: #555; margin: 4px 0;">حوّل هالمبلغ، وابعتلنا صورة التحويل:</p>
+        <strong id="whish-amount" dir="rtl" style="display:block; font-size: 1.25rem; color: #c8102e;"></strong>
         <div style="background: #f9f9f9; padding: 15px; border-radius: 12px; margin: 15px 0; border: 1px solid #ddd;">
             <span style="font-size: 0.7rem; color: #888;">رقم الحساب:</span><br>
             <strong id="whish-num-display" style="font-size: 1.4rem; color: #2c3e50;">81479786</strong> 
         </div>
-        <button onclick="processWhishAndOpen()" style="background: #27ae60; color: white; border: none; padding: 15px; border-radius: 10px; width: 100%; font-weight: bold; cursor: pointer;">فتح تطبيق Whish</button>
-        <button onclick="closeWhishModal()" style="background: none; border: none; color: #e74c3c; margin-top: 10px; cursor: pointer; text-decoration: underline;">إلغاء</button>
-    </div>
-</div>
-
-<div id="success-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:10000; justify-content:center; align-items:center; flex-direction:column; color:white;">
-    <div style="background:white; color:#333; padding:30px; border-radius:15px; width:90%; max-width:400px; text-align:center;">
-        <div style="font-size: 50px;">🎉</div>
-        <h2 style="color:#27ae60;">تم الطلب بنجاح!</h2>
-        <p id="success-order-id" style="font-weight:bold; margin:10px 0; color: #2c3e50;"></p>
-        <p>شكراً لثقتك بـ <b>Stop & Shop</b>.</p>
-        <a id="success-track-link" href="#" style="display:none;background:#c8102e;color:#fff;padding:12px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:12px;">🛵 تابع طلبك لحظة بلحظة</a>
-        <button onclick="closeSuccessModal()" style="background:#27ae60; color:white; border:none; padding:12px; border-radius:8px; cursor:pointer; width:100%; margin-top:15px; font-weight:bold;">العودة للمتجر</button>
+        <small id="whish-copied" style="display:block; color:#16a34a; font-weight:bold; min-height:1.2em;"></small>
+        <button type="button" onclick="processWhishAndOpen()" style="background: #27ae60; color: white; border: none; padding: 15px; border-radius: 10px; width: 100%; font-weight: bold; cursor: pointer;">انسخ الرقم وافتح Whish</button>
+        <a id="whish-wa" href="#" target="_blank" rel="noopener" style="display:block; background:#fff; color:#16a34a; border:1.5px solid #16a34a; padding:12px; border-radius:10px; margin-top:8px; font-weight:bold; text-decoration:none;">📸 ابعت صورة التحويل عالواتساب</a>
+        <button type="button" id="whish-track" style="background: none; border: none; color: #333; margin-top: 12px; cursor: pointer; font-weight:bold; font-family:inherit; text-decoration: underline;">🛵 تابع طلبك</button>
     </div>
 </div>
 

@@ -71,6 +71,7 @@ function toggleCartPopup() {
     if (!popup) return;
     const opening = popup.style.display === 'none' || popup.style.display === '';
     const isDrawer = popup.classList.contains('cart-drawer');
+    if (opening) syncCartWithShop();
     popup.style.display = opening ? (isDrawer ? 'flex' : 'block') : 'none';
     const backdrop = document.getElementById('cart-backdrop');
     if (backdrop) backdrop.classList.toggle('on', opening);
@@ -79,8 +80,18 @@ function toggleCartPopup() {
         renderCartItems();
         const ph = document.getElementById('cart-phone');
         if (ph && !ph.value) ph.value = localStorage.getItem('stopshop_customer_phone') || '';
+        const ad = document.getElementById('customer-address');
+        if (ad && !ad.value) ad.value = localStorage.getItem('stopshop_customer_address') || '';
+        // زر الرجوع بالتلفون بيسكّر السلة، ما بيطلّع الزبون من الموقع
+        if (!(history.state && history.state.cart)) history.pushState({ cart: 1 }, '');
+    } else {
+        cartNotes = [];
+        if (history.state && history.state.cart) history.back();
     }
 }
+window.addEventListener('popstate', () => {
+    if (document.body.classList.contains('cart-open') && !(history.state && history.state.cart)) toggleCartPopup();
+});
 
 function checkFirstVisit() {
     const welcomeModal = document.getElementById('welcome-modal');
@@ -392,6 +403,7 @@ function applyProductsList(list, partial = false) {
 
         // الحفاظ على الأسطر والوظائف الخاصة بك بالكامل داخل الـ Snapshot
         updateOffersBanner(products);
+        if (!partial) syncCartWithShop();
     }
 }
 
@@ -593,6 +605,8 @@ function renderCartItems() {
             ? `🚚 باقي <span style="color:#c8102e;">$${(goal - totalUsd).toFixed(2)}</span> وبيصير التوصيل مجاني`
             : '🚚 توصيل مجاني للطلبات فوق $50';
 
+    renderCartNotes();
+
     // أزرار طريقة الدفع
     const chips = document.getElementById('cart-pay-chips');
     const sel = document.getElementById('payment-choice');
@@ -676,6 +690,11 @@ function renderCartItemsLegacy() {
 function changeQuantity(index, delta) {
     // التحقق الذكي من الكمية لدعم التسميتين (quantity أو qty) لضمان التوافق التام
     const currentQty = cart[index].quantity !== undefined ? cart[index].quantity : (cart[index].qty || 1);
+
+    if (delta > 0) {
+        const p = productOfCartItem(cart[index]);
+        if (p && currentQty + delta > getTotalAvailablePieces(p)) return alert(`المتوفر من هالصنف ${getTotalAvailablePieces(p)} بس.`);
+    }
 
     if (currentQty + delta > 0) {
         if (cart[index].quantity !== undefined) cart[index].quantity += delta;
@@ -1057,83 +1076,146 @@ function orderConfirmButtonHtml(order, rawId) {
     return viewBtn + `<button onclick="confirmWebOrder(${jsArg(rawId)})" style="background: #27ae60; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; margin-left: 5px;">✅ تأكيد وخصم</button>`;
 }
 // متغير عالمي لحفظ رابط الواتساب واستخدامه لاحقاً
-window.currentWhatsAppUrl = "";
+
+// السلة لازم تمشي مع المحل: إذا تغيّر سعر أو خلص صنف وهو بالسلة، منصلّحو ومنخبّر الزبون
+let cartNotes = [], orderSending = false;
+function productOfCartItem(item) {
+    return products.find(p => String(p.id) === String(item.id)) ||
+        (item.barcode ? products.find(p => String(p.barcode) === String(item.barcode)) : null) || null;
+}
+function syncCartWithShop() {
+    if (isAdmin || orderSending || !cart.length || !products.length) return;
+    let changed = false;
+    const lbp = usd => (Math.round(usd * (Number(exchangeRate) || 89500) / 500) * 500).toLocaleString('en-US') + ' ل.ل';
+    cart = cart.filter(item => {
+        const p = productOfCartItem(item);
+        if (!p) return true; // بعدو ما نزل، أو مش بالكتالوج: المحل بيشوفو بالطلب
+        const room = getTotalAvailablePieces(p);
+        if (room <= 0) { cartNotes.push(`«${item.name}» خلص من المحل، شلناه من السلة`); changed = true; return false; }
+        const qty = Number(item.quantity || item.qty || 1);
+        if (qty > room) { cartNotes.push(`«${item.name}»: باقي ${room} بس، عدّلنا الكمية`); item.quantity = item.qty = room; changed = true; }
+        const now = parseFloat(p.price) || 0, before = Number(item.price) || 0;
+        if (now > 0 && Math.abs(now - before) > 0.004) {
+            cartNotes.push(`«${item.name}»: السعر صار ${lbp(now)} (كان ${lbp(before)})`);
+            const q = Number(item.quantity || item.qty || 1);
+            Object.assign(item, p, { quantity: q, qty: q });
+            changed = true;
+        }
+        return true;
+    });
+    if (!changed) return;
+    saveCartToStorage();
+    renderCartItems();
+}
+
+const shopIsClosed = () => { const h = new Date().getHours(); return h < 8 || h >= 22; };
+function renderCartNotes() {
+    const box = document.getElementById('cart-notes');
+    if (!box) return;
+    const lines = cartNotes.map(n => 'ℹ️ ' + n);
+    if (cart.length && shopIsClosed()) lines.unshift('🌙 المحل مسكّر هلق وبيفتح الساعة 8 الصبح. جهّز سلتك، بتضل محفوظة.');
+    box.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+    box.style.display = lines.length ? 'block' : 'none';
+}
+
+// الغلط بيبيّن تحت الخانة نفسها، والصفحة بتنزل لعندها
+function cartFieldError(input, msg) {
+    if (!input) return alert(msg);
+    const at = input.closest('.cd-addr') || input;
+    let el = at.nextElementSibling;
+    if (!el || !el.classList.contains('cd-err')) {
+        el = document.createElement('div');
+        el.className = 'cd-err';
+        at.after(el);
+    }
+    el.textContent = '⚠️ ' + msg;
+    input.classList.add('bad');
+    input.addEventListener('input', () => clearFieldError(input), { once: true });
+    input.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function clearFieldError(input) {
+    input.classList.remove('bad');
+    const el = (input.closest('.cd-addr') || input).nextElementSibling;
+    if (el && el.classList.contains('cd-err')) el.remove();
+}
+
+function setOrderSending(on) {
+    orderSending = on;
+    const btn = document.getElementById('cart-checkout-btn');
+    if (btn) {
+        btn.disabled = on;
+        btn.innerHTML = on ? '⏳ عم نبعت الطلب...' : '<i class="fas fa-paper-plane"></i> أرسل الطلب';
+    }
+    document.getElementById('cart-popup')?.classList.toggle('sending', on);
+}
+function showOrderStatus(text, waUrl) {
+    const box = document.getElementById('cart-send-status');
+    if (!box) return;
+    box.style.display = text ? 'block' : 'none';
+    box.innerHTML = text ? escapeHtml(text) + (waUrl ? `<a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">💬 ابعتو عالواتساب</a>` : '') : '';
+}
 
 async function checkout() {
-    if (cart.length === 0) return;
+    if (orderSending || cart.length === 0) return;
+    const val = id => String(document.getElementById(id)?.value || '').trim();
+    const field = id => document.getElementById(id);
 
-    // --- إضافة: التحقق من حالة المتجر قبل البدء (8 صباحاً - 10 مساءً) ---
-    const currentHour = new Date().getHours();
-    if (currentHour < 8 || currentHour >= 22) {
-        alert("نعتذر منك، المتجر مغلق الآن. يمكنك الطلب غداً بدءاً من الساعة 8:00 صباحاً.");
-        return;
+    showOrderStatus('');
+    if (shopIsClosed()) return showOrderStatus('🌙 المحل مسكّر هلق. سلتك محفوظة، ابعت الطلب من الساعة 8 الصبح.');
+
+    const customerPhone = cleanPhone(val('cart-phone'));
+    if (!customerPhone) return cartFieldError(field('cart-phone'), 'اكتب رقمك حتى نقدر نحكيك');
+    if (!isValidPhone(customerPhone)) return cartFieldError(field('cart-phone'), 'الرقم مش مظبوط، مثلاً 81123456');
+
+    const deliveryDate = val('delivery-date').slice(0, 30), deliveryTime = val('delivery-time').slice(0, 30);
+    if (deliveryTime) {
+        const hour = parseInt(deliveryTime, 10);
+        if (hour < 8 || hour >= 22) return cartFieldError(field('delivery-time'), 'التوصيل من 8 الصبح لـ 10 بالليل');
     }
-    // -------------------------------------------------------
 
-    // --- إضافة: طلب رقم الهاتف لحفظ النقاط دون حذف أسطرك ---
-    const phoneInput = document.getElementById('cart-phone');
-    const customerPhoneRaw = (phoneInput && phoneInput.value.trim()) || prompt("يرجى إدخال رقم هاتفك لحفظ نقاط الولاء:");
-    if (!customerPhoneRaw) {
-        if (phoneInput) { phoneInput.focus(); phoneInput.style.borderColor = '#c8102e'; }
-        return alert("الرقم ضروري لحفظ نقاطك وتأكيد الطلب!");
-    }
-    const customerPhone = cleanPhone(customerPhoneRaw);
-    if (!isValidPhone(customerPhone)) {
-        if (phoneInput) { phoneInput.focus(); phoneInput.style.borderColor = '#c8102e'; }
-        return alert("رقم الهاتف غير صحيح! اكتب الرقم بالأرقام فقط (مثال: 81123456).");
-    }
-    try { localStorage.setItem('stopshop_customer_phone', customerPhone); } catch (e) {}
-    // -------------------------------------------------------
-
-    // --- إضافة: جلب ملاحظات الطلب من الحقل ---
-    const orderNotes = (document.getElementById('order-notes') ? document.getElementById('order-notes').value : "").slice(0, 500);
-    // -------------------------------------------------------
-
-    // --- إضافة: جلب تاريخ ووقت التوصيل المفضل ---
-    const deliveryDate = String(document.getElementById('delivery-date') ? document.getElementById('delivery-date').value : "غير محدد").slice(0, 30);
-    const deliveryTime = String(document.getElementById('delivery-time') ? document.getElementById('delivery-time').value : "غير محدد").slice(0, 30);
-    // -------------------------------------------------------
-
-    // --- إضافة: جلب الموقع الجغرافي (رابط الخريطة) ---
-    const customerLocation = String(document.getElementById('location-url') ? document.getElementById('location-url').value : "").slice(0, 300);
-    const manualAddress = String(document.getElementById('customer-address') ? document.getElementById('customer-address').value : "غير محدد").slice(0, 300);
-    // -------------------------------------------------------
-
-    // --- إضافة: التحقق من ساعات العمل (8 صباحاً - 10 مساءً) ---
-    if (deliveryTime !== "غير محدد") {
-        const hour = parseInt(deliveryTime.split(':')[0]);
-        if (hour < 8 || hour >= 22) {
-            alert("نعتذر، خدمة التوصيل في Stop & Shop متوفرة من 8:00 صباحاً حتى 10:00 مساءً فقط.");
-            return;
-        }
-    }
-    // -------------------------------------------------------
-
-    const totalUsd = Math.round((parseFloat(document.getElementById('total-usd').innerText) || 0) * 100) / 100;
-    const payment = String(document.getElementById('payment-choice').value || '').slice(0, 50);
-    
-    // تعريف المتغيرات المطلوبة للرسالة وقاعدة البيانات
-    const orderId = "SS" + Date.now().toString().slice(-6);
-    const pointsEarned = Math.floor(totalUsd / 5); 
-
+    const customerLocation = val('location-url').slice(0, 300), typedAddress = val('customer-address').slice(0, 300);
+    if (!typedAddress && !customerLocation) return cartFieldError(field('customer-address'), 'اكتب عنوانك، أو اكبس الزر الأخضر ليتحدّد موقعك');
+    const manualAddress = typedAddress || 'الموقع عالخريطة 📍';
+    const orderNotes = val('order-notes').slice(0, 500);
     try {
-        // تحسين: تغيير نص زر الدفع لإشعار الزبون بالانتظار
-        const checkoutBtn = document.querySelector('.checkout-btn'); // افترضنا وجود هذا الكلاس
-        if(checkoutBtn) checkoutBtn.innerText = "جاري الحفظ... ⏳";
+        localStorage.setItem('stopshop_customer_phone', customerPhone);
+        if (typedAddress) localStorage.setItem('stopshop_customer_address', typedAddress);
+    } catch (e) {}
 
-        // حفظ الطلب في Firebase - نفس أسطرك الأصلية (أضفنا الموقع الجغرافي)
-        const orderRef = await db.collection("orders").add({
-            orderId: orderId,
-            customerPhone: customerPhone, // حفظ الرقم مع الطلب
-            orderNotes: orderNotes,       // حفظ الملاحظات في قاعدة البيانات
-            deliveryDate: deliveryDate,   // حفظ تاريخ التوصيل
-            deliveryTime: deliveryTime,   // حفظ وقت التوصيل
-            customerLocation: customerLocation, // حفظ رابط الخريطة
-            manualAddress: manualAddress,       // حفظ العنوان المكتوب
+    const sent = cart.map(item => ({ ...item }));
+    const totalUsd = Math.round(sent.reduce((s, it) => s + (Number(it.price) || 0) * Number(it.quantity || it.qty || 1), 0) * 100) / 100;
+    const payment = val('payment-choice').slice(0, 50);
+    const orderId = 'SS' + Date.now().toString().slice(-6);
+    const pointsEarned = Math.floor(totalUsd / 5);
+
+    const waUrl = (trackLink, balance) => {
+        const line = '--------------------------\n';
+        let msg = `🛒 *طلب جديد من Stop & Shop*\n🔖 *رقم الطلب:* #${orderId}\n📞 *رقم الزبون:* ${customerPhone}\n${line}`;
+        sent.forEach((item, i) => { msg += `${i + 1}- ${item.name} (الكمية: ${item.quantity || item.qty || 1})\n`; });
+        msg += `${line}📅 *موعد التوصيل:* ${[deliveryDate, deliveryTime].filter(Boolean).join(' | ') || 'بأسرع وقت'}\n📍 *العنوان:* ${manualAddress}\n`;
+        if (customerLocation) msg += `🗺️ *رابط الموقع:* ${customerLocation}\n`;
+        msg += line;
+        if (orderNotes) msg += `📝 *ملاحظات الطلب:* ${orderNotes}\n${line}`;
+        msg += `💰 *الإجمالي:* $${totalUsd}\n💳 *الدفع:* ${payment}\n✨ *نقاط هذا الطلب:* ${pointsEarned} نقطة (بتنضاف بعد تأكيد الطلب)`;
+        if (balance != null) msg += `\n🏆 *رصيدك الحالي:* ${balance} نقطة`;
+        if (trackLink) msg += `\n\n📍 *لتتبع حالة طلبك اضغط هنا:*\n${trackLink}`;
+        return `https://wa.me/96181479786?text=${encodeURIComponent(msg)}`;
+    };
+
+    setOrderSending(true);
+    // النت ضعيف؟ فايربيز بيضل يجرّب لحالو. منخبّر الزبون بدل ما يفكّر إنو ما صار شي ويكبس مرة تانية
+    const slow = setTimeout(() => showOrderStatus('النت ضعيف. ما تسكّر الصفحة، عم نجرّب نبعت الطلب. إذا طوّل:', waUrl('')), 10000);
+    let trackId;
+    try {
+        const orderRef = db.collection('orders').doc();
+        trackId = orderRef.id;
+        await orderRef.set({
+            orderId, customerPhone, orderNotes, deliveryDate, deliveryTime, customerLocation, manualAddress,
             total: totalUsd,
             totalPrice: totalUsd,
             // نرسل الحقول الضرورية بس (القواعد بترفض الطلبات الكبيرة/الغريبة)
-            items: cart.slice(0, 200).map(item => {
+            items: sent.slice(0, 200).map(item => {
                 const out = {
                     id: String(item.id || '').slice(0, 100),
                     barcode: String(item.barcode || '').slice(0, 60),
@@ -1147,199 +1229,63 @@ async function checkout() {
             points: pointsEarned,
             date: firebase.firestore.FieldValue.serverTimestamp(),
             timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-            payment: payment
+            payment
         });
-
-        // 🔔 إشعار فوري لتلفون صاحب المحل (حتى لو التطبيق مسكّر)
-        if (window.PushClient) PushClient.notifyOrder({ orderId, total: totalUsd, phone: customerPhone, count: cart.length });
-
-        // 🛵 تتبّع الطلب (متل Toters): رقم الطلب السرّي = رقم المستند (20 حرف عشوائي)
-        const trackId = orderRef.id;
-        const trackUrl = new URL('track.html?t=' + trackId, location.href).href;
-        try {
-            const mine = JSON.parse(localStorage.getItem('stopshop_my_orders') || '[]').filter(x => x && x.t !== trackId);
-            // موقع الزبون (إذا حدّدو) بيضل عالتلفون تبعو بس، لحتى الخريطة تبيّن 🏠 والمسافة
-            const ll = String(customerLocation || '').match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-            const entry = { t: trackId, o: orderId, at: Date.now(), total: totalUsd, n: cart.length };
-            if (ll) entry.dest = [parseFloat(ll[1]), parseFloat(ll[2])];
-            mine.unshift(entry);
-            localStorage.setItem('stopshop_my_orders', JSON.stringify(mine.slice(0, 10)));
-        } catch (e) {}
-        try { if (window.PushClient) PushClient.bindTracking(trackId, false).catch(() => {}); } catch (e) {}
-        const stl = document.getElementById('success-track-link');
-        if (stl) { stl.href = trackUrl; stl.style.display = 'block'; }
-
-        // 🔐 النقاط ما بقت تنضاف من متصفح الزبون: بتنضاف لما الإدارة تأكّد الطلب (confirmWebOrder)
-        let totalPointsNow = 0;
-        try { totalPointsNow = await getCustomerPoints(customerPhone); } catch (e) { totalPointsNow = 0; }
-
-        const trackingLink = trackUrl;
-
-        let msg = `🛒 *طلب جديد من Stop & Shop*\n`;
-        msg += `🔖 *رقم الطلب:* #${orderId}\n`;
-        msg += `📞 *رقم الزبون:* ${customerPhone}\n`; // إضافة الرقم للرسالة
-        msg += `--------------------------\n`;
-        cart.forEach((item, i) => {
-            msg += `${i + 1}- ${item.name} (الكمية: ${item.quantity})\n`;
-        });
-        msg += `--------------------------\n`;
-        
-        // --- إضافة: موعد التوصيل والعنوان للرسالة ---
-        msg += `📅 *موعد التوصيل:* ${deliveryDate} | ${deliveryTime}\n`;
-        msg += `📍 *العنوان:* ${manualAddress}\n`;
-        if (customerLocation) {
-            msg += `🗺️ *رابط الموقع:* ${customerLocation}\n`;
-        }
-        msg += `--------------------------\n`;
-
-        // --- إضافة: إدراج الملاحظات في رسالة الواتساب إذا وجدت ---
-        if (orderNotes.trim() !== "") {
-            msg += `📝 *ملاحظات الطلب:* ${orderNotes}\n`;
-            msg += `--------------------------\n`;
-        }
-        // -------------------------------------------------------
-
-        msg += `💰 *الإجمالي:* $${totalUsd}\n`;
-        msg += `💳 *الدفع:* ${payment}\n`;
-        msg += `✨ *نقاط هذا الطلب:* ${pointsEarned} نقطة (بتنضاف بعد تأكيد الطلب)\n`;
-        msg += `🏆 *رصيدك الحالي:* ${totalPointsNow} نقطة\n\n`; // إظهار الرصيد الكلي
-        msg += `📍 *لتتبع حالة طلبك اضغط هنا:*\n${trackingLink}`;
-
-        const finalUrl = `https://wa.me/96181479786?text=${encodeURIComponent(msg)}`;
-        window.currentWhatsAppUrl = finalUrl; 
-
-        // 🛠️ الفحص الذكي لطريقة الدفع:
-        if (payment === "عن طريق Whish Money") {
-            // 1. إظهار المودال فوراً ليثبت على الشاشة ويظهر رقم المحفظة بوضوح دون تصفير السلة
-            const modal = document.getElementById('whish-payment-modal');
-            if(modal) modal.style.display = 'flex';
-            
-            const numDisplay = document.getElementById('whish-num-display');
-            if(numDisplay) {
-                const numberToCopy = numDisplay.innerText;
-                navigator.clipboard.writeText(numberToCopy).catch(err => {
-                    console.error("فشل النسخ التلقائي: ", err);
-                });
-            }
-
-            // تعديل دالة زر الويش بداخل المودال ديناميكياً لتشمل التوجيه المباشر بعد الضغط والتصفير
-            const whishBtn = document.querySelector('#whish-payment-modal button[onclick="processWhishAndOpen()"]');
-            if (whishBtn) {
-                whishBtn.setAttribute("onclick", `
-                    // نسخ الرقم احتياطياً عند الضغط
-                    const num = document.getElementById('whish-num-display') ? document.getElementById('whish-num-display').innerText : '81479786';
-                    navigator.clipboard.writeText(num);
-                    
-                    // فتح تطبيق الويش
-                    if (typeof processWhishAndOpen === "function") processWhishAndOpen();
-                    
-                    // تحويل الطلب فوراً إلى الواتساب
-                    setTimeout(() => {
-                        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
-                            window.location.href = "${finalUrl}"; 
-                        } else {
-                            window.open("${finalUrl}", '_blank');
-                        }
-                    }, 1000);
-                    
-                    // إغلاق مودال الويش وإظهار النجاح والتنظيف
-                    document.getElementById('whish-payment-modal').style.display = 'none';
-                    const successModal = document.getElementById('success-modal');
-                    if(successModal) successModal.style.display = 'flex';
-                `);
-            }
-
-            // تصفير وتنظيف الحقول النصية فقط استعداداً للطلب القادم، مع إبقاء السلة لحين ضغط الزر
-            localStorage.setItem('last_order', JSON.stringify(cart));
-            const successIdDisplay = document.getElementById('success-order-id');
-            if(successIdDisplay) successIdDisplay.innerText = "رقم الطلب: #" + orderId;
-
-            setTimeout(() => {
-                cart = [];
-                updateCartCount();
-                renderCartItems();
-                updateRewardProgress();
-                localStorage.removeItem('stop_shop_cart');
-                if (document.getElementById('order-notes')) document.getElementById('order-notes').value = "";
-                if (document.getElementById('delivery-date')) document.getElementById('delivery-date').value = "";
-                if (document.getElementById('delivery-time')) document.getElementById('delivery-time').value = "";
-                if (document.getElementById('location-url')) document.getElementById('location-url').value = "";
-                if(checkoutBtn) checkoutBtn.innerText = "إتمام الطلب";
-            }, 500);
-
-            return; // إيقاف تنفيذ الأسطر التالية لمنع الفتح التلقائي المتعارض!
-
-        } else {
-            // 🛵 متل Toters: الطلب انحفظ وصاحب المحل وصلو إشعار، فمنفتح للزبون صفحة "تتبّع طلبي"
-            // (رسالة الواتساب صارت اختيارية: زر "ابعت نسخة عالواتساب" بصفحة التتبّع)
-            try { sessionStorage.setItem('stopshop_wa_' + trackId, finalUrl); } catch (e) {}
-            setTimeout(() => { window.location.href = trackUrl + '&new=1'; }, 400);
-        }
-
-        localStorage.setItem('last_order', JSON.stringify(cart));
-
-        const successIdDisplay = document.getElementById('success-order-id');
-        if(successIdDisplay) successIdDisplay.innerText = "رقم الطلب: #" + orderId;
-        
-        const successModal = document.getElementById('success-modal');
-        if(successModal) successModal.style.display = 'flex';
-
-        cart = [];
-        updateCartCount();
-        renderCartItems();
-        updateRewardProgress();
-        localStorage.removeItem('stop_shop_cart');
-        
-        if (document.getElementById('order-notes')) document.getElementById('order-notes').value = "";
-        if (document.getElementById('delivery-date')) document.getElementById('delivery-date').value = "";
-        if (document.getElementById('delivery-time')) document.getElementById('delivery-time').value = "";
-        if (document.getElementById('location-url')) document.getElementById('location-url').value = "";
-
-        if(checkoutBtn) checkoutBtn.innerText = "إتمام الطلب";
-
     } catch (e) {
-        console.error("Firebase Error:", e);
-        alert("فشل في حفظ الطلب: " + e.message);
-        const checkoutBtn = document.querySelector('.checkout-btn');
-        if(checkoutBtn) checkoutBtn.innerText = "إتمام الطلب";
+        console.error('checkout', e);
+        clearTimeout(slow);
+        setOrderSending(false);
+        return showOrderStatus('ما قدرنا نبعت الطلب من الموقع، وسلتك بعدها متل ما هي. جرّب مرة تانية، أو:', waUrl(''));
     }
+    clearTimeout(slow);
+
+    // ===== الطلب وصل. من هون وبالرايح ولا غلطة لازم تبيّن للزبون إنو ما انبعت =====
+    const trackUrl = new URL('track.html?t=' + trackId, location.href).href;
+    try { if (window.PushClient) PushClient.notifyOrder({ orderId, total: totalUsd, phone: customerPhone, count: sent.length }); } catch (e) {}
+    try {
+        const mine = JSON.parse(localStorage.getItem('stopshop_my_orders') || '[]').filter(x => x && x.t !== trackId);
+        // موقع الزبون (إذا حدّدو) بيضل عالتلفون تبعو بس، لحتى الخريطة تبيّن 🏠 والمسافة
+        const ll = customerLocation.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+        const entry = { t: trackId, o: orderId, at: Date.now(), total: totalUsd, n: sent.length };
+        if (ll) entry.dest = [parseFloat(ll[1]), parseFloat(ll[2])];
+        mine.unshift(entry);
+        localStorage.setItem('stopshop_my_orders', JSON.stringify(mine.slice(0, 10)));
+    } catch (e) {}
+    try { if (window.PushClient) PushClient.bindTracking(trackId, false).catch(() => {}); } catch (e) {}
+    try { localStorage.setItem('last_order', JSON.stringify(sent)); } catch (e) {}
+    cart = [];
+    cartNotes = [];
+    try { localStorage.removeItem('stop_shop_cart'); } catch (e) {}
+
+    // الرصيد لرسالة الواتساب بس: ما منوقّف الزبون كرمالو
+    const balance = await Promise.race([getCustomerPoints(customerPhone).catch(() => null), new Promise(r => setTimeout(() => r(null), 1200))]);
+    const wa = waUrl(trackUrl, balance);
+    try { sessionStorage.setItem('stopshop_wa_' + trackId, wa); } catch (e) {}
+
+    setOrderSending(false);
+    showOrderStatus('');
+    ['order-notes', 'delivery-date', 'delivery-time', 'location-url'].forEach(id => { if (field(id)) field(id).value = ''; });
+    if (field('location-status')) field('location-status').innerText = '';
+    updateCartCount();
+    renderCartItems();
+
+    const goTrack = () => { location.href = trackUrl + '&new=1'; };
+    const whish = payment === 'عن طريق Whish Money' && field('whish-payment-modal');
+    if (!whish) return goTrack();
+    // الطلب انحفظ. الزبون بيحوّل، وبعدين بيتابع طلبو
+    const lbp = Math.round(totalUsd * (Number(exchangeRate) || 89500) / 500) * 500;
+    field('whish-order').innerText = 'وصلنا طلبك #' + orderId;
+    field('whish-amount').innerText = `$${totalUsd.toFixed(2)} (${lbp.toLocaleString('en-US')} ل.ل)`;
+    field('whish-wa').href = wa;
+    field('whish-track').onclick = goTrack;
+    whish.style.display = 'flex';
 }
+
 function processWhishAndOpen() {
-    // 🛠️ تم تعديل الترتيب: نقوم بنسخ الرقم المعروض أولاً لضمان بقائه في ذاكرة الهاتف قبل إخفاء الواجهة
-    const numDisplay = document.getElementById('whish-num-display');
-    if (numDisplay) {
-        const numberToCopy = numDisplay.innerText;
-        navigator.clipboard.writeText(numberToCopy).catch(err => {
-            console.error("فشل النسخ: ", err);
-        });
-    }
-
-    // إخفاء الواجهة (تم تأخيرها جزءاً من الثانية لضمان إتمام عمليات النسخ والقراءة بنجاح)
-    setTimeout(function() {
-        document.getElementById('whish-payment-modal').style.display = 'none';
-    }, 300);
-
-    if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
-        // محاولة فتح التطبيق (🛠️ تم تصحيح الرابط إلى الرابط الرسمي المعتمد whishmoney:// ليفتح التطبيق فوراً)
-        window.location.href = "whishmoney://";
-
-        // إذا لم يفتح التطبيق خلال ثانية واحدة، فهذا يعني أنه غير موجود
-        // سنقوم بتحويله فوراً للواتساب لتجنب رسالة الخطأ في Safari
-        let checkApp = setTimeout(function() {
-            window.location.href = window.currentWhatsAppUrl;
-        }, 1500);
-
-        // إذا نجح فتح التطبيق، المتصفح سيتوقف عن تشغيل الـ Script في الخلفية غالباً
-        window.onblur = function() {
-            clearTimeout(checkApp); // إلغاء التحويل التلقائي إذا خرج المستخدم من المتصفح للتطبيق
-        };
-    } else {
-        window.open(window.currentWhatsAppUrl, '_blank');
-    }
-}
-
-function closeWhishModal() {
-    document.getElementById('whish-payment-modal').style.display = 'none';
+    const num = document.getElementById('whish-num-display');
+    const done = document.getElementById('whish-copied');
+    try { navigator.clipboard.writeText(num.innerText.trim()).then(() => { if (done) done.innerText = '✅ انتسخ الرقم'; }).catch(() => {}); } catch (e) {}
+    if (/Android|iPhone|iPad/i.test(navigator.userAgent)) location.href = 'whishmoney://';
 }
 
 // --- 2. عداد مبيعات اليوم (لوحة التحكم) - يقرأ 'total' المالي فقط ---
@@ -2705,19 +2651,15 @@ function repeatLastOrder() {
     const lastOrder = localStorage.getItem('last_order');
     if (lastOrder) {
         cart = JSON.parse(lastOrder);
+        cartNotes = [];
+        syncCartWithShop(); // بأسعار اليوم، وبلا الأصناف اللي خلصت
+        saveCartToStorage();
         if(typeof updateCartCount === "function") updateCartCount();
         if(typeof renderCartItems === "function") renderCartItems();
         if(typeof updateRewardProgress === "function") updateRewardProgress();
-        alert("تمت إضافة منتجات آخر طلب إلى سلتك!");
     } else {
         alert("لا يوجد طلبات سابقة مسجلة.");
     }
-}
-
-function closeSuccessModal() {
-    const modal = document.getElementById('success-modal');
-    if(modal) modal.style.display = 'none';
-    location.reload(); 
 }
 
 async function checkMyPoints() {
@@ -2780,7 +2722,7 @@ function getLocation() {
             status.style.color = "#27ae60";
             status.innerText = "✅ تم تحديد الموقع بنجاح!";
         }
-        if(addressInput) addressInput.value = "تم تحديد الموقع عبر الخريطة 📍";
+        if(addressInput) clearFieldError(addressInput); // منترك العنوان اللي كتبو الزبون
     }, (error) => {
         if(status) {
             status.style.color = "#e74c3c";
@@ -3551,17 +3493,18 @@ async function addToCart(productId) {
     const realProductId = product.id;
     const totalAvailable = getTotalAvailablePieces(product);
 
-    if (totalAvailable < chosenQuantity) {
-        alert(`عذراً، المتوفر في المخزن هو ${totalAvailable} فقط!`);
-        return;
-    }
-
     if (!Array.isArray(cart)) cart = [];
 
     const existingItem = cart.find(item =>
         String(item.id) === String(realProductId) ||
         (item.barcode && product.barcode && String(item.barcode) === String(product.barcode))
     );
+
+    const already = existingItem ? Number(existingItem.quantity || existingItem.qty || 1) : 0;
+    if (totalAvailable < already + chosenQuantity) {
+        alert(already ? `المتوفر من هالصنف ${totalAvailable} بس، وعندك ${already} بالسلة.` : `المتوفر من هالصنف ${totalAvailable} بس.`);
+        return;
+    }
 
     if (existingItem) {
         if (existingItem.quantity !== undefined) existingItem.quantity += chosenQuantity;
@@ -3583,6 +3526,15 @@ async function addToCart(productId) {
     }
 
     if (qtyInput) qtyInput.value = 1;
+
+    // الزر نفسو بيأكّد إنو الصنف صار بالسلة
+    const addBtn = qtyInput && qtyInput.closest('.product-card')?.querySelector('.add-btn');
+    if (addBtn) {
+        addBtn.innerHTML = `✓ صار بالسلة (${already + chosenQuantity})`;
+        addBtn.classList.add('added');
+        clearTimeout(addBtn._t);
+        addBtn._t = setTimeout(() => { addBtn.innerHTML = '<i class="fas fa-cart-plus"></i> أضف للسلة'; addBtn.classList.remove('added'); }, 1500);
+    }
 
     // 🔐 ما منخصم من المخزن من متصفح الزبون (القواعد بتمنعه، وكان أي حدا يقدر يصفّر المخزون)
     // الخصم بيصير لما الإدارة تضغط "✅ تأكيد وخصم" على الطلب (confirmWebOrder)

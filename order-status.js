@@ -255,6 +255,7 @@
                     ${o.customerPhone ? `📞 <a href="tel:${escH(o.customerPhone)}" style="direction:ltr;display:inline-block;">${escH(o.customerPhone)}</a>` : ''}
                     ${o.manualAddress ? ` · 📍 ${escH(String(o.manualAddress).slice(0, 60))}` : ''}
                 </div>
+                ${o.deliveryDate || o.deliveryTime ? `<div style="font-size:.88rem;margin-top:4px;font-weight:bold;color:#4338ca;">🚚 ${escH([o.deliveryDate, o.deliveryTime].filter(Boolean).join(' — '))}</div>` : ''}
                 ${d.etaAt && st !== '' ? `<div style="font-size:.85rem;margin-top:4px;color:${late ? '#dc2626' : '#2563eb'};font-weight:bold;">⏱️ ${late ? 'متأخّر! كان لازم يوصل' : 'بيوصل تقريباً'} ${fmtTime(d.etaAt)}</div>` : ''}
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
                     ${!st ? `<button type="button" onclick="OrderStatus.set(${id}, 'accepted')" style="background:#16a34a;color:#fff;border:0;border-radius:10px;padding:9px 12px;cursor:pointer;font-family:inherit;font-weight:bold;flex:2;">✅ قبول الطلب</button>`

@@ -1109,11 +1109,21 @@ function syncCartWithShop() {
 }
 
 const shopIsClosed = () => { const h = new Date().getHours(); return h < 8 || h >= 22; };
+// طلب بالليل: بينبعت هلق، والمحل بيجهّزو الصبح. (بعد نص الليل "بكرا" صار اليوم)
+function nextMorning() {
+    const d = new Date(), today = d.getHours() < 8;
+    if (!today) d.setDate(d.getDate() + 1);
+    const day = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    return { day, word: today ? 'اليوم الصبح' : 'لبكرا الصبح' };
+}
+const checkoutLabel = () => '<i class="fas fa-paper-plane"></i> أرسل الطلب' + (shopIsClosed() ? ' ' + nextMorning().word : '');
 function renderCartNotes() {
     const box = document.getElementById('cart-notes');
     if (!box) return;
     const lines = cartNotes.map(n => 'ℹ️ ' + n);
-    if (cart.length && shopIsClosed()) lines.unshift('🌙 المحل مسكّر هلق وبيفتح الساعة 8 الصبح. جهّز سلتك، بتضل محفوظة.');
+    if (cart.length && shopIsClosed()) lines.unshift('🌙 المحل مسكّر هلق. ابعت طلبك، ومنجهّزو ' + nextMorning().word + ' بعد الساعة 8.');
+    const btn = document.getElementById('cart-checkout-btn');
+    if (btn && !orderSending) btn.innerHTML = checkoutLabel();
     box.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
     box.style.display = lines.length ? 'block' : 'none';
 }
@@ -1145,7 +1155,7 @@ function setOrderSending(on) {
     const btn = document.getElementById('cart-checkout-btn');
     if (btn) {
         btn.disabled = on;
-        btn.innerHTML = on ? '⏳ عم نبعت الطلب...' : '<i class="fas fa-paper-plane"></i> أرسل الطلب';
+        btn.innerHTML = on ? '⏳ عم نبعت الطلب...' : checkoutLabel();
     }
     document.getElementById('cart-popup')?.classList.toggle('sending', on);
 }
@@ -1162,13 +1172,16 @@ async function checkout() {
     const field = id => document.getElementById(id);
 
     showOrderStatus('');
-    if (shopIsClosed()) return showOrderStatus('🌙 المحل مسكّر هلق. سلتك محفوظة، ابعت الطلب من الساعة 8 الصبح.');
 
     const customerPhone = cleanPhone(val('cart-phone'));
     if (!customerPhone) return cartFieldError(field('cart-phone'), 'اكتب رقمك حتى نقدر نحكيك');
     if (!isValidPhone(customerPhone)) return cartFieldError(field('cart-phone'), 'الرقم مش مظبوط، مثلاً 81123456');
 
-    const deliveryDate = val('delivery-date').slice(0, 30), deliveryTime = val('delivery-time').slice(0, 30);
+    let deliveryDate = val('delivery-date').slice(0, 30);
+    const night = shopIsClosed(), morning = nextMorning();
+    // إذا الزبون اختار يوم أبعد، منترك اختيارو
+    if (night && (!deliveryDate || deliveryDate <= morning.day)) deliveryDate = `🌙 ${morning.word} ${morning.day}`;
+    const deliveryTime = val('delivery-time').slice(0, 30);
     if (deliveryTime) {
         const hour = parseInt(deliveryTime, 10);
         if (hour < 8 || hour >= 22) return cartFieldError(field('delivery-time'), 'التوصيل من 8 الصبح لـ 10 بالليل');
@@ -1241,12 +1254,13 @@ async function checkout() {
 
     // ===== الطلب وصل. من هون وبالرايح ولا غلطة لازم تبيّن للزبون إنو ما انبعت =====
     const trackUrl = new URL('track.html?t=' + trackId, location.href).href;
-    try { if (window.PushClient) PushClient.notifyOrder({ orderId, total: totalUsd, phone: customerPhone, count: sent.length }); } catch (e) {}
+    try { if (window.PushClient) PushClient.notifyOrder({ orderId, total: totalUsd, phone: customerPhone + (deliveryDate.startsWith('🌙') ? ' 🌙للصبح' : ''), count: sent.length }); } catch (e) {}
     try {
         const mine = JSON.parse(localStorage.getItem('stopshop_my_orders') || '[]').filter(x => x && x.t !== trackId);
         // موقع الزبون (إذا حدّدو) بيضل عالتلفون تبعو بس، لحتى الخريطة تبيّن 🏠 والمسافة
         const ll = customerLocation.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
         const entry = { t: trackId, o: orderId, at: Date.now(), total: totalUsd, n: sent.length };
+        if (night) entry.night = 1;
         if (ll) entry.dest = [parseFloat(ll[1]), parseFloat(ll[2])];
         mine.unshift(entry);
         localStorage.setItem('stopshop_my_orders', JSON.stringify(mine.slice(0, 10)));
@@ -3657,7 +3671,7 @@ window.addEventListener('load', () => {
 function showActiveOrderChip() {
     let mine = [];
     try { mine = JSON.parse(localStorage.getItem('stopshop_my_orders') || '[]'); } catch (e) {}
-    const active = mine.find(x => x && x.t && !x.done && Date.now() - (x.at || 0) < 12 * 3600000);
+    const active = mine.find(x => x && x.t && !x.done && Date.now() - (x.at || 0) < (x.night ? 20 : 12) * 3600000);
     const old = document.getElementById('active-order-chip');
     if (old) old.remove();
     if (!active) return;

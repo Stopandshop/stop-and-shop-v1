@@ -142,7 +142,9 @@
         const orderNo = d.orderId || (local && local.o) || '';
         const total = d.total != null ? d.total : (local && local.total);
         const count = d.count != null ? d.count : (local && local.n);
-        const hero = HERO[status] || HERO.pending;
+        let hero = HERO[status] || HERO.pending;
+        const h = new Date().getHours();
+        if (status === 'pending' && (h < 8 || h >= 22)) hero = { ...hero, ico: '🌙', p: 'المحل مسكّر هلق، منجهّز طلبك الصبح بعد الساعة 8' };
         const curIdx = status === 'pending' ? 0 : status === 'cancelled' ? -1 : STEPS.findIndex(s => s.k === status);
         const showEta = d.etaAt && ['accepted', 'preparing', 'out'].includes(status);
         const mins = showEta ? Math.round((d.etaAt - Date.now()) / 60000) : 0;

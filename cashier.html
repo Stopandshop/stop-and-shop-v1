@@ -721,6 +721,16 @@
         /* ============================================================
            🎨 الشكل الجديد (body.v2). بلا الكلاس = الشكل القديم متل ما هو
            ============================================================ */
+        .ws-row { display: flex; align-items: center; gap: 10px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px; margin-bottom: 6px; cursor: pointer; background: #fff; }
+        .ws-row:hover { border-color: #2563eb; background: #f8fafc; }
+        .ws-row.sel { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
+        .ws-row.on { background: #fffbeb; border-color: #f59e0b; }
+        .ws-row b { font-size: 1.02rem; color: #0f172a; overflow-wrap: anywhere; }
+        .ws-row small { display: block; color: #64748b; font-size: .8rem; }
+        .ws-row small b { font-size: .8rem; color: inherit; }
+        .ws-row button { border: none; background: #f1f5f9; border-radius: 8px; width: 34px; height: 34px; cursor: pointer; }
+        .ws-pct { background: #dcfce7; color: #166534; border-radius: 999px; padding: 2px 10px; font-weight: 800; font-size: .84rem; white-space: nowrap; }
+        .ws-pct.none { background: #f1f5f9; color: #64748b; }
         .v2-only { display: none; }
         body.v2 {
             --bg: #eef2f7; --dark: #0f172a; --radius-lg: 16px; --radius-md: 12px;
@@ -857,7 +867,7 @@
     </button>
 
     <button id="btn-wholesale-toggle" class="btn-action btn-wholesale" onclick="openWholesaleModal()">
-        <i class="fas fa-boxes"></i> تسجيل زبون جملة
+        <i class="fas fa-boxes"></i> <span id="btn-wholesale-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">زبائن الجملة</span>
     </button>
 
     <button id="web-orders-btn" class="btn-action" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: white;" onclick="openWebOrdersModal()">
@@ -1216,37 +1226,32 @@
 
 <!-- 📦 نافذة تسجيل زبون جملة -->
 <div id="wholesaleModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content" style="max-width: 420px; font-family: 'Cairo';">
-        <h3 style="margin-top: 0; color: #192a56;"><i class="fas fa-boxes"></i> تسجيل فاتورة زبون جملة</h3>
-
-        <div style="text-align: right; margin-bottom: 10px; background: #f8fafc; padding: 9px; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-                <label style="font-weight: bold; font-size: 0.84rem; color: #192a56;">اختيار زبون جملة محفوظ:</label>
-                <button type="button" onclick="deleteSelectedWholesaleCustomer()" style="background: none; border: none; color: #e74c3c; font-size: 0.76rem; font-weight: bold; cursor: pointer; font-family: 'Cairo';">حذف المحدد</button>
+    <div class="modal-content" style="max-width: 560px; width: 94vw; max-height: 92vh; overflow-y: auto; box-sizing: border-box; padding: 18px; text-align: right; font-family: 'Cairo';">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;color:#0f172a;">📦 زبائن الجملة</h3>
+            <button type="button" onclick="closeWholesaleModal()" style="background:#f1f5f9;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;">✕ إغلاق (Esc)</button>
+        </div>
+        <div id="ws-active" style="display:none;justify-content:space-between;align-items:center;gap:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-weight:800;"></div>
+        <div id="ws-pick">
+            <input type="text" id="ws-search" placeholder="🔍 اسم الزبون أو رقمو — Enter بيختار" autocomplete="off" oninput="wsIndex = this.value.trim() ? 0 : -1; renderSavedWholesaleCustomersUI()" onkeydown="wsSearchKey(event)" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;">
+            <div id="ws-list" style="max-height:46vh;overflow-y:auto;margin:8px 0;"></div>
+            <button type="button" onclick="openWsForm()" style="width:100%;background:#eff6ff;border:2px dashed #2563eb;color:#1d4ed8;border-radius:12px;padding:10px;font-family:'Cairo';font-weight:800;font-size:.95rem;cursor:pointer;">➕ زبون جديد</button>
+        </div>
+        <form id="ws-form" style="display:none;" onsubmit="event.preventDefault(); saveWsForm();">
+            <label style="font-weight:bold;font-size:.88rem;">اسم الزبون أو المحل
+                <input type="text" id="wholesale-name-input" autocomplete="off" placeholder="مثال: محل أبو علي" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;"></label>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+                <label style="flex:1;font-weight:bold;font-size:.88rem;">رقم الهاتف (اختياري)
+                    <input type="tel" id="wholesale-phone-input" autocomplete="off" placeholder="03xxxxxx" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;text-align:center;"></label>
+                <label style="flex:1;font-weight:bold;font-size:.88rem;">خصمو الدايم %
+                    <input type="number" id="wholesale-discount-input" min="0" max="100" step="any" placeholder="0" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;text-align:center;font-weight:900;"></label>
             </div>
-            <select id="saved-wholesale-select" onchange="onSelectSavedWholesaleCustomer()" style="width: 100%; padding: 8px; border: 2px solid #cbd5e1; border-radius: 8px; font-family: 'Cairo'; font-size: 0.85rem; background: #ffffff; margin-top: 4px;">
-                <option value="">-- اختر من الزبائن المسجلين سابقاً أو اكتب اسماً جديداً --</option>
-            </select>
-            <div id="saved-wholesale-chips" style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;"></div>
-        </div>
-
-        <div style="text-align: right; margin-bottom: 10px;">
-            <label style="font-weight: bold; font-size: 0.88rem;">اسم تاجر / زبون الجملة:</label>
-            <input type="text" id="wholesale-name-input" placeholder="مثال: مؤسسة / محل ..." style="width: 100%; padding: 9px; border: 2px solid #e4e7eb; border-radius: 8px; font-family: 'Cairo'; box-sizing: border-box; margin-top: 4px;">
-        </div>
-        <div style="text-align: right; margin-bottom: 10px;">
-            <label style="font-weight: bold; font-size: 0.88rem;">رقم الهاتف (اختياري):</label>
-            <input type="tel" id="wholesale-phone-input" placeholder="مثال: 03xxxxxx" style="width: 100%; padding: 9px; border: 2px solid #e4e7eb; border-radius: 8px; font-family: 'Cairo'; text-align: center; box-sizing: border-box; margin-top: 4px;">
-        </div>
-        <div style="text-align: right; margin-bottom: 14px;">
-            <label style="font-weight: bold; font-size: 0.88rem;">نسبة خصم جملة إضافية (%):</label>
-            <input type="number" id="wholesale-discount-input" value="0" min="0" max="100" style="width: 100%; padding: 8px; border: 2px solid #e4e7eb; border-radius: 8px; font-family: 'Cairo'; text-align: center; font-weight: bold; box-sizing: border-box; margin-top: 4px;">
-        </div>
-        <div style="display: flex; gap: 8px;">
-            <button type="button" onclick="activateWholesaleMode()" class="btn-confirm-pay" style="flex: 2; background: #192a56;">تفعيل وضع الجملة</button>
-            <button type="button" onclick="cancelWholesaleMode()" class="btn-cancel-pay" style="flex: 1; background: #7f8c8d;">إلغاء الجملة</button>
-            <button type="button" onclick="closeWholesaleModal()" class="btn-cancel-pay" style="flex: 1;">إغلاق</button>
-        </div>
+            <div style="display:flex;gap:8px;margin-top:14px;">
+                <button type="submit" id="ws-save" class="btn-confirm-pay" style="flex:2;padding:12px;background:#16a34a;"></button>
+                <button type="button" onclick="showWsList()" class="btn-cancel-pay" style="flex:1;background:#e2e8f0;color:#334155;">↩️ رجوع</button>
+                <button type="button" id="ws-delete" onclick="deleteWsCustomer()" class="btn-cancel-pay" style="flex:1;background:#fff1f2;color:#be123c;">🗑️ احذف</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -4337,30 +4342,25 @@
         return base || ('ws_' + Date.now());
     }
 
+    // نفس الزبون (نفس الرقم، أو نفس الاسم إذا بلا رقم) مرة وحدة، والأحدث بيربح
+    const wsKeyOf = c => { const p = String(c.phone || '').replace(/\D/g, '').replace(/^(00)?961/, '').replace(/^0+/, ''); return p ? 'p:' + p : 'n:' + String(c.name || '').trim().toLowerCase(); };
     function mergeWholesaleLists(localList = [], cloudList = []) {
-        const map = new Map();
-        const addItem = (c) => {
-            if (!c || !c.name) return;
-            const cleanName = String(c.name).trim();
-            const cleanPhone = String(c.phone || '').trim();
-            const key = cleanPhone ? `p:${cleanPhone}` : `n:${cleanName.toLowerCase()}`;
-            const existing = map.get(key);
-            const updatedAt = Math.max(Number(c.updatedAt) || 0, Number(existing?.updatedAt) || 0);
-            map.set(key, {
-                id: c.id || existing?.id || makeWholesaleDocId(cleanName, cleanPhone),
-                name: cleanName,
-                phone: cleanPhone,
-                extraDiscount: Number(c.extraDiscount ?? existing?.extraDiscount ?? 0) || 0,
-                updatedAt
-            });
-        };
-
-        cloudList.forEach(addItem);
-        localList.forEach(addItem);
-
-        return Array.from(map.values())
-            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-            .slice(0, 50);
+        const map = new Map(), byId = new Map(), all = [...cloudList, ...localList].filter(c => c && c.name);
+        // نفس السجل تغيّر رقمو أو اسمو: منخلّي النسخة الأحدث بس
+        all.forEach(c => { const o = c.id && byId.get(c.id); if (c.id && (!o || (Number(c.updatedAt) || 0) > (Number(o.updatedAt) || 0))) byId.set(c.id, c); });
+        all.forEach(c => {
+            if (c.id && (Number(c.updatedAt) || 0) < (Number(byId.get(c.id).updatedAt) || 0)) return;
+            const rec = {
+                id: c.id || makeWholesaleDocId(c.name, c.phone), name: String(c.name).trim(), phone: String(c.phone || '').trim(),
+                extraDiscount: Number(c.extraDiscount) || 0, updatedAt: Number(c.updatedAt) || 0, usedAt: Number(c.usedAt) || 0,
+                ...(c.pending ? { pending: true } : {}), ...(c.synced ? { synced: true } : {})
+            };
+            const key = wsKeyOf(rec), old = map.get(key);
+            if (!old) { map.set(key, rec); return; }
+            const win = rec.updatedAt > old.updatedAt ? rec : old;
+            map.set(key, { ...win, usedAt: Math.max(rec.usedAt, old.usedAt) });
+        });
+        return [...map.values()].sort((a, b) => Math.max(b.usedAt, b.updatedAt) - Math.max(a.usedAt, a.updatedAt));
     }
 
     function getSavedWholesaleCustomers() {
@@ -4371,52 +4371,60 @@
         }
     }
 
-    function saveWholesaleCustomerRecord(customer) {
-        if (!customer || !customer.name) return;
-        const cleanName = customer.name.trim();
-        const cleanPhone = (customer.phone || '').trim();
-        const discount = Number(customer.extraDiscount) || 0;
-        const docId = makeWholesaleDocId(cleanName, cleanPhone);
-        const nowTs = Date.now();
+    function setSavedWholesaleCustomers(list) {
+        try { localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(list)); return true; } catch (e) { console.warn('wholesale list', e); return false; }
+    }
+    const WS_DELETED_KEY = 'stopshop_wholesale_deleted_v1'; // انحذفوا بلا نت: منحذفهم من السحابة بعدين
+    const wsDeleted = () => { try { return JSON.parse(localStorage.getItem(WS_DELETED_KEY) || '[]'); } catch (e) { return []; } };
 
-        const record = {
-            id: docId,
-            name: cleanName,
-            phone: cleanPhone,
-            extraDiscount: discount,
-            updatedAt: nowTs
-        };
-
-        const merged = mergeWholesaleLists([record], getSavedWholesaleCustomers());
-        localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(merged));
-
-        if (navigator.onLine) {
-            db.collection(WHOLESALE_COLLECTION).doc(docId).set({
-                name: cleanName,
-                phone: cleanPhone,
-                extraDiscount: discount,
-                updatedAt: nowTs,
-                serverTime: firebase.firestore.FieldValue.serverTimestamp()
-            }, { merge: true }).catch(err => console.warn('تعذر رفع زبون الجملة للسحابة:', err));
-        }
+    async function uploadWsCustomer(c) {
+        await db.collection(WHOLESALE_COLLECTION).doc(c.id).set({
+            name: c.name, phone: c.phone, extraDiscount: c.extraDiscount, updatedAt: c.updatedAt,
+            serverTime: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        setSavedWholesaleCustomers(getSavedWholesaleCustomers().map(x => {
+            if (x.id !== c.id || x.updatedAt !== c.updatedAt) return x;
+            const y = { ...x, synced: true };
+            delete y.pending;
+            return y;
+        }));
     }
 
-    async function syncWholesaleCustomersFromCloud() {
-        if (!navigator.onLine) return getSavedWholesaleCustomers();
+    // بينحفظ عالجهاز فوراً، والسحابة بالخلفية. بلا نت بيضل ناطر وبيطلع لحالو
+    function saveWholesaleCustomerRecord(customer) {
+        const name = String(customer.name || '').trim(), phone = String(customer.phone || '').trim();
+        const all = getSavedWholesaleCustomers(), probe = wsKeyOf({ name, phone });
+        const old = all.find(c => customer.id ? c.id === customer.id : wsKeyOf(c) === probe);
+        const now = Date.now();
+        const rec = { id: old ? old.id : makeWholesaleDocId(name, phone), name, phone, extraDiscount: Number(customer.extraDiscount) || 0, updatedAt: now, usedAt: old ? old.usedAt || 0 : 0, pending: true };
+        setSavedWholesaleCustomers(mergeWholesaleLists([rec], all.filter(c => c.id !== rec.id)));
+        localStorage.setItem(WS_DELETED_KEY, JSON.stringify(wsDeleted().filter(id => id !== rec.id)));
+        if (navigator.onLine) uploadWsCustomer(rec).catch(err => console.warn('تعذر رفع زبون الجملة للسحابة:', err));
+        return rec;
+    }
+
+    let wsSyncedAt = 0;
+    async function syncWholesaleCustomersFromCloud(ifOld) {
+        if (!navigator.onLine || (ifOld && Date.now() - wsSyncedAt < 10 * 60 * 1000)) return getSavedWholesaleCustomers();
         try {
-            const snap = await db.collection(WHOLESALE_COLLECTION).limit(50).get();
-            const cloudItems = snap.docs.map(doc => {
+            for (const id of wsDeleted()) {
+                await db.collection(WHOLESALE_COLLECTION).doc(id).delete();
+                localStorage.setItem(WS_DELETED_KEY, JSON.stringify(wsDeleted().filter(x => x !== id)));
+            }
+            const MAX = 300, snap = await db.collection(WHOLESALE_COLLECTION).limit(MAX).get();
+            const gone = new Set(wsDeleted());
+            const cloud = snap.docs.filter(d => !gone.has(d.id)).map(doc => {
                 const d = doc.data() || {};
-                return {
-                    id: doc.id,
-                    name: d.name || '',
-                    phone: d.phone || '',
-                    extraDiscount: Number(d.extraDiscount) || 0,
-                    updatedAt: Number(d.updatedAt) || (d.serverTime?.toMillis ? d.serverTime.toMillis() : 0)
-                };
+                return { id: doc.id, name: d.name || '', phone: d.phone || '', extraDiscount: Number(d.extraDiscount) || 0, synced: true,
+                    updatedAt: Number(d.updatedAt) || (d.serverTime?.toMillis ? d.serverTime.toMillis() : 0) };
             });
-            const merged = mergeWholesaleLists(getSavedWholesaleCustomers(), cloudItems);
-            localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(merged));
+            const ids = new Set(cloud.map(c => c.id)), full = snap.docs.length >= MAX;
+            // كان بالسحابة وما عاد موجود = انحذف من جهاز تاني. ما طلع أبداً = منرفعو
+            const local = getSavedWholesaleCustomers().filter(c => c.pending || !c.synced || full || ids.has(c.id));
+            const merged = mergeWholesaleLists(local, cloud);
+            setSavedWholesaleCustomers(merged);
+            wsSyncedAt = Date.now();
+            for (const c of merged) if (c.pending || (!c.synced && !ids.has(c.id))) uploadWsCustomer(c).catch(err => console.warn('wholesale upload', err));
             return merged;
         } catch (err) {
             console.warn('تعذر جلب زبائن الجملة من السحابة:', err);
@@ -4424,155 +4432,179 @@
         }
     }
 
+    // ---------- نافذة زبائن الجملة ----------
+    let wsIndex = -1, wsEditId = '', wsLast = new Map();
+    function wsShown() {
+        const q = (document.getElementById('ws-search')?.value || '').trim().toLowerCase(), digits = q.replace(/\D/g, '');
+        return getSavedWholesaleCustomers().filter(c => !q || c.name.toLowerCase().includes(q) || (digits.length > 1 && c.phone.replace(/\D/g, '').includes(digits)));
+    }
+    function wsAgo(iso) {
+        const n = Math.round((new Date(localDateKey(new Date())) - new Date(localDateKey(iso))) / 864e5);
+        return n <= 0 ? 'اليوم' : n === 1 ? 'مبارح' : n === 2 ? 'من يومين' : n <= 10 ? `من ${n} أيام` : `من ${n} يوم`;
+    }
     function renderSavedWholesaleCustomersUI() {
-        const select = document.getElementById('saved-wholesale-select');
-        const chips = document.getElementById('saved-wholesale-chips');
-        const list = getSavedWholesaleCustomers();
-
-        if (select) {
-            select.innerHTML = `<option value="">-- اختر من الزبائن المسجلين سابقاً (${list.length}) --</option>`;
-            list.forEach((c, idx) => {
-                const label = `${c.name}${c.phone ? ' - ' + c.phone : ''}${c.extraDiscount ? ' (' + c.extraDiscount + '%)' : ''}`;
-                select.innerHTML += `<option value="${idx}">${label}</option>`;
-            });
-        }
-
-        if (chips) {
-            chips.innerHTML = list.slice(0, 6).map((c, idx) => `
-                <button type="button" class="phone-chip" onclick="applySavedWholesaleByIndex(${idx})">
-                    ${c.name}
-                </button>
-            `).join('');
+        const box = document.getElementById('ws-list');
+        if (!box) return;
+        const list = wsShown(), pct = n => +Number(n).toFixed(2);
+        wsIndex = Math.min(wsIndex, list.length - 1);
+        let debts = [];
+        try { debts = JSON.parse(localStorage.getItem('stopshop_debts_cache_v1') || '[]'); } catch (e) {}
+        const debtOf = new Map(debts.filter(d => Number(d.balanceUSD) > 0.004).map(d => [wsKeyOf(d), Number(d.balanceUSD)]));
+        box.innerHTML = list.length ? list.map((c, i) => {
+            const last = wsLast.get(c.name.trim().toLowerCase()), debt = debtOf.get(wsKeyOf(c)) || debtOf.get(wsKeyOf({ name: c.name }));
+            const on = wholesaleCustomer && wsKeyOf(wholesaleCustomer) === wsKeyOf(c);
+            const info = [c.phone ? `<bdi>${escapeQuickHtml(c.phone)}</bdi>` : '', last ? `آخر فاتورة ${wsAgo(last.date)}: <bdi>$${last.usd.toFixed(2)}</bdi>` : '', debt ? `<b style="color:#be123c;">📒 عليه <bdi>$${debt.toFixed(2)}</bdi></b>` : ''].filter(Boolean).join(' · ');
+            return `<div class="ws-row${i === wsIndex ? ' sel' : ''}${on ? ' on' : ''}" onclick="pickWsCustomer('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">
+                <div style="flex:1;min-width:0;"><b>${escapeQuickHtml(c.name)}</b><small>${info || '&nbsp;'}</small></div>
+                <span class="ws-pct${c.extraDiscount > 0 ? '' : ' none'}">${c.extraDiscount > 0 ? `خصم ${pct(c.extraDiscount)}%` : 'بلا خصم'}</span>
+                <button type="button" title="تعديل" onclick="event.stopPropagation(); openWsForm('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">✏️</button></div>`;
+        }).join('') : `<p style="text-align:center;color:#64748b;font-weight:bold;">${getSavedWholesaleCustomers().length ? 'ما في زبون بهالاسم أو الرقم' : 'ما في زبائن جملة لسا. ضيف أول واحد 👇'}</p>`;
+        box.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+        const act = document.getElementById('ws-active');
+        act.style.display = wholesaleCustomer ? 'flex' : 'none';
+        act.innerHTML = wholesaleCustomer ? `<span>هالفاتورة لـ: ${escapeQuickHtml(wholesaleCustomer.name)}</span><button type="button" onclick="cancelWholesaleMode()" style="border:none;border-radius:8px;background:#92400e;color:#fff;padding:5px 12px;font-family:Cairo;font-weight:800;cursor:pointer;">رجّعها بيع عادي</button>` : '';
+    }
+    const wsById = id => { const x = decodeURIComponent(id || ''); return getSavedWholesaleCustomers().find(c => c.id === x); };
+    function wsSearchKey(e) {
+        const n = wsShown().length;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (n) wsIndex = (wsIndex + (e.key === 'ArrowDown' ? 1 : n - 1) + (wsIndex < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n;
+            renderSavedWholesaleCustomersUI();
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            const c = wsShown()[wsIndex];
+            if (c) activateWholesale(c);
         }
     }
+    function pickWsCustomer(id) { const c = wsById(id); if (c) activateWholesale(c); }
 
-    function applySavedWholesaleByIndex(idx) {
-        const list = getSavedWholesaleCustomers();
-        const chosen = list[Number(idx)];
-        if (!chosen) return;
-
-        document.getElementById('wholesale-name-input').value = chosen.name || '';
-        document.getElementById('wholesale-phone-input').value = chosen.phone || '';
-        document.getElementById('wholesale-discount-input').value = chosen.extraDiscount ?? 0;
-
-        const select = document.getElementById('saved-wholesale-select');
-        if (select) select.value = String(idx);
-    }
-
-    function onSelectSavedWholesaleCustomer() {
-        const select = document.getElementById('saved-wholesale-select');
-        if (!select || select.value === '') return;
-        applySavedWholesaleByIndex(select.value);
-    }
-
-    async function deleteSelectedWholesaleCustomer() {
-        const select = document.getElementById('saved-wholesale-select');
-        if (!select || select.value === '') {
-            showToast('⚠️ اختر زبون جملة أولاً لحذفه', 'warning');
-            return;
-        }
-        const idx = Number(select.value);
-        const list = getSavedWholesaleCustomers();
-        const removed = list[idx];
-        if (!removed) return;
-
-        list.splice(idx, 1);
-        localStorage.setItem(WHOLESALE_CUSTOMERS_KEY, JSON.stringify(list));
-
-        if (navigator.onLine) {
-            const docId = removed.id || makeWholesaleDocId(removed.name, removed.phone);
-            try {
-                await db.collection(WHOLESALE_COLLECTION).doc(docId).delete();
-            } catch (err) {
-                console.warn('تعذر حذف زبون الجملة من السحابة:', err);
-            }
-        }
-
+    function showWsList() {
+        document.getElementById('ws-form').style.display = 'none';
+        document.getElementById('ws-pick').style.display = 'block';
         renderSavedWholesaleCustomersUI();
-        showToast(`تم حذف "${removed.name}" من القائمة المحفوظة`, 'info');
+        document.getElementById('ws-search').focus();
+    }
+    function openWsForm(id) {
+        const c = id ? wsById(id) : null, typed = c ? '' : document.getElementById('ws-search').value.trim(), isPhone = /^[+\d\s-]{6,}$/.test(typed);
+        wsEditId = c ? c.id : '';
+        document.getElementById('wholesale-name-input').value = c ? c.name : isPhone ? '' : typed;
+        document.getElementById('wholesale-phone-input').value = c ? c.phone : isPhone ? typed : '';
+        document.getElementById('wholesale-discount-input').value = c && c.extraDiscount ? c.extraDiscount : '';
+        document.getElementById('ws-save').innerText = c ? '💾 احفظ التعديل' : '✅ احفظ وابدأ الفاتورة';
+        document.getElementById('ws-delete').style.display = c ? '' : 'none';
+        document.getElementById('ws-pick').style.display = 'none';
+        document.getElementById('ws-form').style.display = 'block';
+        document.getElementById('wholesale-name-input').focus();
+    }
+    function saveWsForm() {
+        const g = id => document.getElementById(id).value.trim();
+        const phone = g('wholesale-phone-input'), name = g('wholesale-name-input') || (phone && 'زبون ' + phone), raw = parseFloat(g('wholesale-discount-input')) || 0;
+        if (!name) { showToast('⚠️ اكتب اسم الزبون أو رقمو', 'warning'); document.getElementById('wholesale-name-input').focus(); return; }
+        if (raw < 0 || raw > 100) { showToast('⚠️ الخصم لازم يكون بين 0 و 100', 'warning'); document.getElementById('wholesale-discount-input').focus(); return; }
+        const list = getSavedWholesaleCustomers(), before = list.find(c => c.id === wsEditId), same = list.find(c => c.id !== wsEditId && wsKeyOf(c) === wsKeyOf({ name, phone }));
+        if (same) { showToast(`⚠️ هالزبون موجود من قبل: ${same.name}`, 'warning'); return; }
+        const rec = saveWholesaleCustomerRecord({ id: wsEditId, name, phone, extraDiscount: raw });
+        if (!wsEditId) { activateWholesale(rec); return; }
+        // عدّلنا الزبون اللي فاتورتو مفتوحة: منحدّث الفاتورة كمان
+        if (before && wholesaleCustomer && wsKeyOf(wholesaleCustomer) === wsKeyOf(before)) { activateWholesale(rec); return; }
+        showToast('💾 انحفظ التعديل', 'success');
+        showWsList();
+    }
+    async function deleteWsCustomer() {
+        const c = getSavedWholesaleCustomers().find(x => x.id === wsEditId);
+        if (!c || !confirm(`تحذف "${c.name}" من زبائن الجملة؟\nفواتيرو القديمة وديونو ما بيتغيّروا.`)) return;
+        setSavedWholesaleCustomers(getSavedWholesaleCustomers().filter(x => x.id !== c.id));
+        localStorage.setItem(WS_DELETED_KEY, JSON.stringify([...new Set([...wsDeleted(), c.id])]));
+        showToast(`🗑️ انحذف "${c.name}"`, 'info');
+        showWsList();
+        if (navigator.onLine) {
+            try {
+                await db.collection(WHOLESALE_COLLECTION).doc(c.id).delete();
+                localStorage.setItem(WS_DELETED_KEY, JSON.stringify(wsDeleted().filter(x => x !== c.id)));
+            } catch (err) { console.warn('تعذر حذف زبون الجملة من السحابة:', err); }
+        }
     }
 
-    // --- تسجيل زبون جملة ---
     async function openWholesaleModal() {
         const modal = document.getElementById('wholesaleModal');
         if (!modal) return;
-        renderSavedWholesaleCustomersUI();
-        document.getElementById('wholesale-name-input').value = wholesaleCustomer?.name || '';
-        document.getElementById('wholesale-phone-input').value = wholesaleCustomer?.phone || '';
-        document.getElementById('wholesale-discount-input').value = wholesaleCustomer?.extraDiscount ?? 0;
+        wsIndex = -1;
+        document.getElementById('ws-search').value = '';
         modal.style.display = 'flex';
-        setTimeout(() => document.getElementById('wholesale-name-input').focus(), 80);
-
-        await syncWholesaleCustomersFromCloud();
+        showWsList();
+        // آخر فاتورة لكل زبون: من أرشيف هالجهاز، بلا أي قراءة من السحابة
+        try {
+            const last = new Map();
+            (await InvoiceStore.list(new Date(Date.now() - 180 * 864e5), null, 50000)).forEach(s => {
+                const k = String(s.wholesaleName || (s.wholesaleCustomer && s.wholesaleCustomer.name) || '').trim().toLowerCase();
+                if (k && !s.isRefund && !last.has(k)) last.set(k, { date: s.date, usd: Number(s.totalUSD) || 0 });
+            });
+            wsLast = last;
+            renderSavedWholesaleCustomersUI();
+        } catch (e) { console.warn('wholesale last', e); }
+        await syncWholesaleCustomersFromCloud(true);
         renderSavedWholesaleCustomersUI();
     }
 
     function closeWholesaleModal() {
         const modal = document.getElementById('wholesaleModal');
         if (modal) modal.style.display = 'none';
+        document.activeElement?.blur();
         focusBarcodeInput();
     }
 
+    // بس الأصناف اللي إلها سعر جملة بيتغيّر سعرها. الباقي، والأسعار المكتوبة باليد، ما منقرّب عليها
     function applyWholesalePricesToCart() {
         cart.forEach(item => {
-            if (item.isManual) return;
-            const baseRetail = parseFloat(item.retailPrice ?? item.price) || 0;
-            if (item.retailPrice === undefined) item.retailPrice = baseRetail;
-
-            if (wholesaleCustomer) {
-                const wsPrice = parseFloat(item.wholesalePrice ?? item.priceWholesale ?? item.wsPrice);
-                item.price = (!isNaN(wsPrice) && wsPrice > 0) ? wsPrice : baseRetail;
-            } else {
-                item.price = baseRetail;
-            }
+            const ws = parseFloat(item.wholesalePrice ?? item.priceWholesale ?? item.wsPrice), retail = parseFloat(item.retailPrice ?? item.price) || 0;
+            if (item.isManual || !(ws > 0)) return;
+            if (item.retailPrice === undefined) item.retailPrice = retail;
+            if (wholesaleCustomer && item.price === retail) item.price = ws;
+            else if (!wholesaleCustomer && item.price === ws) item.price = retail;
         });
     }
 
-    function activateWholesaleMode() {
-        const name = document.getElementById('wholesale-name-input').value.trim();
-        const phone = document.getElementById('wholesale-phone-input').value.trim();
-        const extraDiscount = Math.max(0, Math.min(100, parseFloat(document.getElementById('wholesale-discount-input').value) || 0));
-
-        if (!name && !phone) {
-            showToast('⚠️ أدخل اسم زبون الجملة أو رقم هاتفه', 'warning');
-            return;
-        }
-
-        wholesaleCustomer = {
-            name: name || 'زبون جملة',
-            phone: phone,
-            extraDiscount: extraDiscount
-        };
-
-        saveWholesaleCustomerRecord(wholesaleCustomer);
-
+    // خصم الزبون ورقمو بيجوا ويروحوا معو، حتى ما يضل شي من زبون لزبون
+    function swapWholesale(next) {
+        const prev = wholesaleCustomer, disc = document.getElementById('discount-val'), phone = document.getElementById('customer-phone');
+        const nextPct = next ? Number(next.extraDiscount) || 0 : 0, prevPct = prev ? Number(prev.extraDiscount) || 0 : 0;
+        if (nextPct > 0) disc.value = nextPct;
+        else if (prevPct > 0 && (parseFloat(disc.value) || 0) === prevPct) disc.value = 0;
         if (phone) {
-            const phoneInput = document.getElementById('customer-phone');
-            if (phoneInput) phoneInput.value = phone;
-            refreshCustomerLoyaltyPreview();
+            if (next && next.phone) phone.value = next.phone;
+            else if (prev && prev.phone && phone.value.trim() === prev.phone) phone.value = '';
         }
-
-        if (extraDiscount > 0) {
-            const discInput = document.getElementById('discount-val');
-            if (discInput && (parseFloat(discInput.value) || 0) === 0) {
-                discInput.value = extraDiscount;
-            }
-        }
-
+        wholesaleCustomer = next;
+        cart.forEach(it => { delete it.keep; delete it.noOffer; });
         applyWholesalePricesToCart();
         updateWholesaleUI();
         closeWholesaleModal();
+        try { refreshCustomerLoyaltyPreview(); } catch (e) {}
         renderCart();
-        showToast(`📦 تم تفعيل تسجيل زبون الجملة: ${wholesaleCustomer.name}`, 'success');
+    }
+
+    function activateWholesale(c) {
+        setSavedWholesaleCustomers(getSavedWholesaleCustomers().map(x => x.id === c.id ? { ...x, usedAt: Date.now() } : x));
+        swapWholesale({ name: c.name, phone: c.phone || '', extraDiscount: Number(c.extraDiscount) || 0 });
+        showToast(`📦 فاتورة جملة لـ ${c.name}${c.extraDiscount > 0 ? ` — خصم ${+Number(c.extraDiscount).toFixed(2)}%` : ''}`, 'success');
     }
 
     function cancelWholesaleMode() {
-        wholesaleCustomer = null;
-        applyWholesalePricesToCart();
-        updateWholesaleUI();
-        closeWholesaleModal();
-        renderCart();
-        showToast('تم إلغاء وضع زبون الجملة والعودة للبيع العادي', 'info');
+        if (!wholesaleCustomer) { closeWholesaleModal(); return; }
+        swapWholesale(null);
+        showToast('رجعت فاتورة عادية', 'info');
+    }
+
+    // إذا انعمل تحديث للصفحة بنص فاتورة جملة، الزبون بيرجع معها
+    const WS_NOW_KEY = 'stopshop_wholesale_now_v1';
+    function restoreWholesaleNow() {
+        try {
+            const c = JSON.parse(sessionStorage.getItem(WS_NOW_KEY) || 'null');
+            if (!c || !c.name || wholesaleCustomer) return;
+            if (cart.length) swapWholesale(c); else sessionStorage.removeItem(WS_NOW_KEY);
+        } catch (e) { console.warn('wholesale restore', e); }
     }
 
     function updateWholesaleUI() {
@@ -4581,12 +4613,15 @@
         const banner = document.getElementById('wholesale-banner');
         const summary = document.getElementById('wholesale-customer-summary');
 
+        try { wholesaleCustomer ? sessionStorage.setItem(WS_NOW_KEY, JSON.stringify(wholesaleCustomer)) : sessionStorage.removeItem(WS_NOW_KEY); } catch (e) {}
+        const label = document.getElementById('btn-wholesale-label');
+        if (label) label.innerText = wholesaleCustomer ? wholesaleCustomer.name : 'زبائن الجملة';
         if (wholesaleCustomer) {
             btn?.classList.add('active');
             badge?.classList.add('active');
             banner?.classList.add('active');
             if (summary) {
-                summary.innerText = `📦 زبون جملة: ${wholesaleCustomer.name}${wholesaleCustomer.phone ? ' (' + wholesaleCustomer.phone + ')' : ''}`;
+                summary.innerText = `📦 جملة: ${wholesaleCustomer.name}${wholesaleCustomer.extraDiscount > 0 ? ` — خصم ${+Number(wholesaleCustomer.extraDiscount).toFixed(2)}%` : ''}`;
             }
         } else {
             btn?.classList.remove('active');
@@ -7077,6 +7112,7 @@
         renderRecentPhones();
         renderSavedWholesaleCustomersUI();
         startEmployeeCartSyncListener();
+        restoreWholesaleNow();
         if (navigator.onLine) {
             syncWholesaleCustomersFromCloud().then(() => renderSavedWholesaleCustomersUI());
             syncOfflineQueueAndProducts(false);

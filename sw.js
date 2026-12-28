@@ -1,4 +1,4 @@
-const cacheName = 'stop-shop-v139';
+const cacheName = 'stop-shop-v140';
 // ملفات الزبون: هيدول بس بينحفظوا على كل تلفون
 const staticAssets = [
   './',

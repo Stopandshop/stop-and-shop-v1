@@ -1301,6 +1301,23 @@ function isPendingWebOrder(o) {
     return !s || s === 'pending' || s === 'new';
 }
 
+// استلام الطلب = "قبول" أو "تأكيد وخصم" من لوحة الإدارة. (القبول لحالو ما بيخصم المخزون)
+function webOrderReceived(o) {
+    const step = (o.delivery && o.delivery.status) || '';
+    return String(o.status || '').toLowerCase() === 'confirmed' || (!!step && step !== 'cancelled');
+}
+function webOrderCancelled(o) {
+    return (o.delivery && o.delivery.status === 'cancelled') || String(o.status || '').toLowerCase() === 'cancelled';
+}
+const isNewWebOrder = o => isPendingWebOrder(o) && !webOrderReceived(o) && !webOrderCancelled(o);
+// بيبيّن باللائحة: الجديد، واللي ما انخصم مخزونو، والمستلَم لحد ما يوصل للزبون (12 ساعة بالكتير)
+function showsInWebOrders(o) {
+    if (webOrderCancelled(o)) return false;
+    if (isPendingWebOrder(o)) return true;
+    const at = o.timestamp && o.timestamp.toMillis ? o.timestamp.toMillis() : Date.now();
+    return webOrderReceived(o) && !(o.delivery && o.delivery.status === 'delivered') && Date.now() - at < 12 * 3600000;
+}
+
 function startWebOrdersWatcher() {
     if (webOrdersUnsub || typeof db === 'undefined') return;
     if (!navigator.onLine) {
@@ -1311,7 +1328,7 @@ function startWebOrdersWatcher() {
     webOrdersUnsub = db.collection('orders').orderBy('timestamp', 'desc').limit(20).onSnapshot(snap => {
         const allRecent = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
         window.webRecentOrders = allRecent;
-        webPendingOrders = allRecent.filter(isPendingWebOrder);
+        webPendingOrders = allRecent.filter(showsInWebOrders);
         updateWebOrdersBadge();
         if (document.getElementById('cashierDeliveries')) renderCashierDeliveries();
         // منتذكّر شو شفنا: بعد انقطاع ورجعة، الطلبات القديمة ما بترنّ كأنها جديدة
@@ -1322,8 +1339,10 @@ function startWebOrdersWatcher() {
             const d = ch.doc.data();
             const ts = d.timestamp && d.timestamp.toMillis ? d.timestamp.toMillis() : Date.now();
             const fresh = Date.now() - ts < 2 * 3600000; // طلب قديم رجع للائحة (لأنو انمسح واحد) ما منرنّ عليه
-            if (!webOrdersFirst && !seen && fresh && !ch.doc.metadata.hasPendingWrites && isPendingWebOrder(d)) notifyWebOrder(d);
+            if (!webOrdersFirst && !seen && fresh && !ch.doc.metadata.hasPendingWrites && isNewWebOrder(d)) notifyWebOrder(d);
         });
+        // حدا استلم الطلب من جهاز تاني: الرنّة بتوقف لحالها
+        if (document.getElementById('x-order-alarm') && !allRecent.some(isNewWebOrder)) stopOrderAlarm();
         webOrdersFirst = false;
         if (document.getElementById('webOrdersModal')) renderWebOrders();
     }, err => {
@@ -1337,8 +1356,9 @@ function startWebOrdersWatcher() {
 function updateWebOrdersBadge() {
     const b = document.getElementById('web-orders-badge');
     if (!b) return;
-    b.textContent = webPendingOrders.length;
-    b.style.display = webPendingOrders.length ? 'inline-block' : 'none';
+    const n = webPendingOrders.filter(isNewWebOrder).length;
+    b.textContent = n;
+    b.style.display = n ? 'inline-block' : 'none';
 }
 
 function playOrderDing() {
@@ -1453,7 +1473,7 @@ function renderCashierDeliveries() {
 function openWebOrdersModal() {
     stopOrderAlarm();
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
-    xModal('webOrdersModal', '🌐 طلبات الموقع (لسا ما تأكدت)', `
+    xModal('webOrdersModal', '🌐 طلبات الموقع', `
         <button type="button" onclick="xCloseModal('webOrdersModal');openCashierDeliveries()" style="${X_BTN}background:#2563eb;width:100%;margin-bottom:10px;padding:10px;">🛵 التوصيل الجاري (قبول، تجهيز، بالطريق، وصل)</button>
         <div id="web-orders-list"></div>`, 820);
     if (!webOrdersUnsub) startWebOrdersWatcher();
@@ -1473,7 +1493,11 @@ function renderWebOrders() {
         const loc = String(o.customerLocation || '');
         const locOk = /^https:\/\/[^\s"'<>]+$/.test(loc);
         const t = o.timestamp && o.timestamp.toDate ? o.timestamp.toDate() : (o.date && o.date.toDate ? o.date.toDate() : null);
-        return `<div style="border:1px solid #bfdbfe;background:#f8fbff;border-radius:10px;padding:10px;margin-bottom:10px;">
+        const got = webOrderReceived(o), deducted = !isPendingWebOrder(o);
+        const step = o.delivery && o.delivery.status, info = step && step !== 'accepted' && window.OrderStatus && OrderStatus.STEPS[step];
+        const banner = !got ? '' : `<div class="web-order-got" style="background:#dcfce7;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:800;">✅ تم استلام الطلب${info ? ` · ${info.icon} ${info.label}` : ''}${deducted ? '' : '<br><small style="color:#92400e;">⚠️ لسا ما انخصم من المخزون: اكبس «تأكيد وخصم» بلوحة الإدارة</small>'}</div>`;
+        return `<div style="border:1px solid ${got ? '#86efac' : '#bfdbfe'};background:${got ? '#f7fef9' : '#f8fbff'};border-radius:10px;padding:10px;margin-bottom:10px;">
+            ${banner}
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
                 <b>🧾 ${xEsc(o.orderId || o.docId)} — <span style="color:#2563eb;">$${total.toFixed(2)}</span> <small>(${xLBP(total).toLocaleString()} ل.ل)</small></b>
                 <span style="color:#64748b;font-size:.85rem;">${t ? xFmtDate(t) : ''}</span>
@@ -1491,7 +1515,7 @@ function renderWebOrders() {
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 ${o.customerPhone ? `<a href="${xEsc(xWhatsAppUrl(o.customerPhone, `مرحبا 👋 وصلنا طلبك ${o.orderId ? '#' + o.orderId : ''} من Stop & Shop 🛒 وعم نجهّزو.`))}" target="_blank" rel="noopener" style="${X_BTN}background:#25D366;text-decoration:none;">📲 واتساب الزبون</a>` : ''}
                 ${locOk ? `<a href="${xEsc(loc)}" target="_blank" rel="noopener noreferrer" style="${X_BTN}background:#0ea5e9;text-decoration:none;">🗺️ الموقع</a>` : ''}
-                <a href="index.html" target="_blank" style="${X_BTN}background:#1e293b;text-decoration:none;">✅ أكّد الطلب من لوحة الإدارة</a>
+                ${deducted ? '' : `<a href="index.html" target="_blank" style="${X_BTN}background:#1e293b;text-decoration:none;">${got ? '📦 خصم المخزون من لوحة الإدارة' : '✅ أكّد الطلب من لوحة الإدارة'}</a>`}
             </div>
         </div>`;
     }).join('') + '<p style="font-size:.8rem;color:#64748b;">💡 التأكيد من لوحة الإدارة بيخصم المخزون وبيحسب النقاط. ما تبيعو كمان مرة عالكاشير حتى ما ينخصم مرتين.</p>';

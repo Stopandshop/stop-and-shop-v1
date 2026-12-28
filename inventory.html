@@ -113,6 +113,15 @@
     .progress-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--ok), #4ade80); width: 0; transition: width .3s; }
     .progress-text { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); font-weight: 700; margin-top: 4px; }
 
+    #section-box { margin-top: 14px; border: 2px solid #e2e8f0; border-radius: 14px; padding: 10px 12px; }
+    .sec-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-weight: 800; }
+    .sec-head select { flex: 1; min-width: 180px; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 10px; font: 800 .95rem inherit; font-family: inherit; background: #fff; }
+    #section-body .progress-bar { margin-top: 10px; }
+    #section-label { font-size: .86rem; font-weight: 800; color: #334155; margin: 6px 0; }
+    #section-list { max-height: 300px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
+    .sec-row { text-align: right; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 10px; cursor: pointer; font-family: inherit; color: #0f172a; min-width: 0; }
+    .sec-row:hover { border-color: var(--info); }
+    .sec-row b { display: block; font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sec-row small { color: var(--muted); font-weight: 700; }
     .recent { margin-top: 16px; }
     .recent h3, .panel h3 { margin: 0 0 8px; font-size: 1rem; }
 
@@ -267,6 +276,19 @@
         <div class="progress-wrap">
             <div class="progress-bar"><i id="progress-fill"></i></div>
             <div class="progress-text"><span id="progress-label">تم جرد 0 من 0 صنف</span><span id="progress-pct">0%</span></div>
+        </div>
+
+        <div id="section-box">
+            <div class="sec-head">
+                <label for="section-pick">📂 القسم:</label>
+                <select id="section-pick" onchange="pickSection(this.value)"><option value="">كل الأقسام</option></select>
+                <button type="button" id="section-done" class="btn btn-ok" style="display:none" onclick="finishSection()">✓ خلّصت الرف</button>
+            </div>
+            <div id="section-body" style="display:none">
+                <div class="progress-bar"><i id="section-fill"></i></div>
+                <div id="section-label"></div>
+                <div id="section-list"></div>
+            </div>
         </div>
 
         <div class="recent">
@@ -693,14 +715,104 @@ function startSharedSession() {
     const ref = db.collection('sync_meta').doc('inventory_session');
     ref.onSnapshot(s => {
         const d = s.exists ? s.data() : null, mine = Date.parse(session.startedAt) || Date.now(), cloud = d ? Number(d.startedAt) || 0 : 0;
+        closedCats = { ...((d && d.closed) || {}) };
         // جلسة جديدة بالزر = بداية جديدة للكل. غير هيك: أقدم جهاز بلّش هو البداية
         sharedStart = !cloud ? mine : session.explicit ? Math.max(cloud, mine) : d.explicit ? cloud : Math.min(cloud, mine);
         if (sharedStart !== cloud && !s.metadata?.fromCache) {
             countWrites(1);
-            ref.set({ startedAt: sharedStart, explicit: !!session.explicit, by: employee }).catch(e => console.warn('inventory session', e));
+            ref.set({ startedAt: sharedStart, explicit: !!session.explicit, by: employee, ...(session.explicit ? {} : { closed: closedCats }) }).catch(e => console.warn('inventory session', e));
         }
         scheduleRefreshAll();
     }, e => console.warn('inventory session', e));
+}
+
+// ================== 📂 جردة قسم قسم ==================
+// كل موظف بيختار قسم. لما يخلص الرف، اللي ما انمسح بينحسب "مش عالرف": بمستند واحد، بلا ما نكتب على كل صنف.
+// ما منحطلهم صفر بالقوة، فإذا طلع واحد منهم بعدين الكاشير بيضل يبيعو عادي
+const NO_CAT = '(بلا قسم)', SECTION_KEY = 'stopshop_inventory_section_v1', SECTION_ROWS = 80;
+let closedCats = {};            // القسم ← { at, by, left }
+let section = localStorage.getItem(SECTION_KEY) || '', sectionStats = new Map(), sectionShown = SECTION_ROWS;
+const catOf = p => { const c = String(p.category || '').trim(); return !c || c === 'undefined' ? NO_CAT : c; };
+const isClosed = c => !!closedCats[c] && Number(closedCats[c].at) >= sharedStart;
+// بعدو ناطر العدّ: لا انعدّ ولا قسمو خلص
+const isWaiting = p => !mergedItems[p.id] && !isClosed(catOf(p));
+
+function countSections() {
+    sectionStats = new Map();
+    products.forEach(p => {
+        const c = catOf(p), s = sectionStats.get(c) || { total: 0, done: 0 };
+        s.total++;
+        if (mergedItems[p.id]) s.done++;
+        sectionStats.set(c, s);
+    });
+}
+function sectionLeft() {
+    const n = v => Number(v) || 0;
+    return products.filter(p => catOf(p) === section && !mergedItems[p.id])
+        .sort((a, b) => (n(b.stock) > 0) - (n(a.stock) > 0) || n(b.soldCount) - n(a.soldCount) || String(a.name || '').localeCompare(String(b.name || '')));
+}
+function renderSection() {
+    const sel = document.getElementById('section-pick'), body = document.getElementById('section-body');
+    if (document.activeElement !== sel) {
+        const html = '<option value="">كل الأقسام</option>' + [...sectionStats].sort((a, b) => a[0].localeCompare(b[0])).map(([c, s]) =>
+            `<option value="${esc(c)}">${isClosed(c) || s.done === s.total ? '✅ ' : ''}${esc(c)} (${s.done} من ${s.total})</option>`).join('');
+        if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+        sel.value = section;
+        if (section && sel.value !== section && products.length) { section = ''; sel.value = ''; }
+    }
+    const s = sectionStats.get(section), done = document.getElementById('section-done');
+    body.style.display = s ? 'block' : 'none';
+    done.style.display = s && s.done < s.total ? '' : 'none';
+    if (!s) return;
+    const closed = isClosed(section), left = sectionLeft();
+    done.textContent = closed ? '↩️ افتح القسم من جديد' : '✓ خلّصت الرف';
+    done.className = 'btn ' + (closed ? 'btn-light' : 'btn-ok');
+    document.getElementById('section-fill').style.width = (closed ? 100 : Math.round(s.done / s.total * 100)) + '%';
+    document.getElementById('section-label').textContent = !left.length ? `🎉 خلص القسم: ${s.done} صنف`
+        : closed ? `✅ خلص القسم: ${s.done} انعدّوا، و${left.length} مش عالرف (${closedCats[section].by || ''})`
+        : `انعدّ ${s.done} من ${s.total} — باقي ${left.length}، الأكتر مبيعاً أول شي`;
+    document.getElementById('section-list').innerHTML = left.slice(0, sectionShown).map(p => `<button type="button" class="sec-row" data-id="${esc(p.id)}" onclick="pickProduct(this.dataset.id)">
+        <b>${esc(p.name || '(بلا اسم)')}</b><small><bdi>${esc(p.barcode || 'بلا باركود')}</bdi>${Number(p.stock) > 0 ? ` · <span style="color:#c2410c">بالنظام ${Number(p.stock)}</span>` : ''}${Number(p.soldCount) > 0 ? ` · انباع ${Math.round(Number(p.soldCount) * 100) / 100}` : ''}</small></button>`).join('')
+        + (left.length > sectionShown ? `<button type="button" class="sec-row" style="text-align:center;color:var(--info);font-weight:800;" onclick="sectionShown += 200; renderSection()">بيّن كمان (${left.length - sectionShown})</button>` : '');
+}
+function pickSection(c) {
+    section = c;
+    sectionShown = SECTION_ROWS;
+    try { localStorage.setItem(SECTION_KEY, c); } catch (e) {}
+    document.getElementById('section-pick').blur();
+    document.getElementById('section-list').scrollTop = 0;
+    renderSection();
+    focusScan();
+}
+function saveClosed(cat, value) {
+    const ref = db.collection('sync_meta').doc('inventory_session');
+    countWrites(1);
+    return ref.set({ closed: { [cat]: value || firebase.firestore.FieldValue.delete() } }, { merge: true });
+}
+let sectionBusy = false;
+async function finishSection() {
+    if (!section || sectionBusy) return;
+    const cat = section, s = sectionStats.get(cat), left = sectionLeft(), was = isClosed(cat);
+    if (!s || !left.length) return;
+    if (!navigator.onLine) { toast('📴 بدها نت، حتى يبيّن على كل الأجهزة. العدّ نفسو محفوظ', 'warning'); return; }
+    if (!was) {
+        const check = left.filter(p => Number(p.stock) > 0 || Number(p.soldCount) > 0);
+        if (!confirm(`✓ خلّصت قسم "${cat}"؟\n\nانعدّ: ${s.done}\nما انمسح: ${left.length}، وبينحسبوا مش موجودين عالرف.` +
+            (check.length ? `\n\n⚠️ ${check.length} منهم انباعوا قبل أو إلهم كمية بالنظام. تأكد إنهم مش عالرف أو بالمستودع:\n${check.slice(0, 8).map(p => '• ' + p.name).join('\n')}${check.length > 8 ? `\n... و${check.length - 8} غيرهم` : ''}` : '') +
+            '\n\nفيك ترجع تفتح القسم أي وقت.')) return;
+    }
+    const old = closedCats[cat];
+    sectionBusy = true;
+    if (was) delete closedCats[cat]; else closedCats[cat] = { at: Date.now(), by: employee, left: left.length };
+    refreshAll();
+    try {
+        await saveClosed(cat, closedCats[cat]);
+        toast(was ? `↩️ انفتح قسم ${cat}` : `✅ خلص قسم ${cat}`, 'success');
+    } catch (e) {
+        if (old) closedCats[cat] = old; else delete closedCats[cat];
+        refreshAll();
+        if (isQuotaError(e)) hitQuota(); else toast('⚠️ ما انحفظ: ' + (e.message || e), 'error');
+    } finally { sectionBusy = false; focusScan(); }
 }
 
 async function startNewSession() {
@@ -714,6 +826,7 @@ async function startNewSession() {
     session.items = {};
     session.explicit = true;
     sharedStart = Date.parse(session.startedAt);
+    closedCats = {};
     db.collection('sync_meta').doc('inventory_session').set({ startedAt: sharedStart, explicit: true, by: employee }).catch(e => console.warn('inventory session', e));
     countWrites(1);
     invItemsOp(s => s.clear()).catch(() => {});
@@ -1723,6 +1836,8 @@ async function saveNewProduct() {
 // ================== العرض ==================
 function refreshAll() {
     mergeCounts();
+    countSections();
+    renderSection();
     renderRecent();
     renderProgress();
     renderAlertsBadge();
@@ -1798,7 +1913,10 @@ function liveStockCell(i) {
 }
 
 function renderProgress() {
-    const total = products.length;
+    // الأصناف اللي خلص قسمها وما كانت عالرف ما بقى تنحسب
+    let away = 0;
+    sectionStats.forEach((s, c) => { if (isClosed(c)) away += s.total - s.done; });
+    const total = products.length - away;
     const done = Object.keys(mergedItems).length;
     const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
     document.getElementById('progress-fill').style.width = pct + '%';
@@ -1885,7 +2003,7 @@ function renderUncounted() {
     const cat = document.getElementById('unc-category').value;
     const q = document.getElementById('unc-search').value.trim().toLowerCase();
     const rows = products
-        .filter(p => !mergedItems[p.id])
+        .filter(isWaiting)
         .filter(p => !cat || String(p.category || '').trim() === cat)
         .filter(p => !q || String(p.name || '').toLowerCase().includes(q) || compact(p.barcode).includes(q))
         .sort((a, b) => String(a.category || '').localeCompare(String(b.category || '')) || String(a.name || '').localeCompare(String(b.name || '')));

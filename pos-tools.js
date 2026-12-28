@@ -21,12 +21,114 @@ function tId(prefix) { return prefix + '-' + Date.now().toString(36).toUpperCase
 function tFindProduct(id) { return (products || []).find(p => String(p.id) === String(id)) || null; }
 
 // ============================================================
-// ✖️ كمية سريعة: 12*باركود
+// ⚖️ بيع فلت بلا ميزان باركود (كاجو، لوز...): بالغرام أو بالمبلغ
+// looseGrams عالصنف = السعر هو لكم غرام. إذا محطوط، النافذة بتفتح لحالها لما ينكبس رقم الصنف
+// ============================================================
+const LOOSE_SIZES = [[100, 'نص وقية'], [200, 'وقية'], [300, 'وقية ونص'], [400, 'وقيتين'], [500, 'نص كيلو'], [1000, 'كيلو']];
+const qtyText = it => it && it.grams > 0 ? `${it.grams} غ` : String(Math.round((Number(it && it.qty) || 0) * 1000) / 1000);
+let looseNow = null; // { p, index, base, src }
+
+function guessGrams(name) {
+    const n = String(name || '').replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x660));
+    if (/نصف? *كيلو/.test(n)) return 500;
+    if (/وقي[ةه]/.test(n)) return 200;
+    const g = n.match(/(\d+)\s*(غ|غرام|جرام|gr?)(?![\u0621-\u064Aa-z])/i);
+    if (g) return Number(g[1]);
+    const k = n.match(/(\d*)\s*(كيلو|كلغ|كغ|كيلغ|kg|ك)(?![\u0621-\u064Aa-z])/i);
+    return k ? (Number(k[1]) || 1) * 1000 : 0;
+}
+// أصناف رقمها قصير (من عنا، مش باركود معمل) وإلها وزن: بيطلع حدها زر ⚖️
+function canBeLoose(p) {
+    return !!p && !p.isManual && (p.looseGrams > 0 || (/^\d{1,4}$/.test(String(p.barcode || '').trim()) && (guessGrams(p.name) > 0 || p.category === 'مكسرات')));
+}
+function looseMath(price, base, grams, lbp) {
+    const qty = Math.round((lbp > 0 ? lbp / xRate() / price : grams / base) * 10000) / 10000;
+    return { qty, grams: lbp > 0 ? Math.round(qty * base) : Math.round(grams), lbp: Math.round(qty * price * xRate() / 500) * 500 };
+}
+function putLoose(p, m, index = -1, price = 0) {
+    const old = cart[index], line = { ...p, price: price || resolveUnitPriceForCurrentMode(p), retailPrice: parseFloat(p.price) || 0, qty: m.qty, grams: m.grams, isWeighed: true, scaleLabel: m.grams + ' غ' };
+    if (old && old.grams) cart[index] = { ...old, qty: m.qty, grams: m.grams, scaleLabel: m.grams + ' غ' };
+    else if (old && old.qty <= 1) cart[index] = line;
+    else { if (old) old.qty--; cart.push(line); index = cart.length - 1; }
+    lastAddedIndex = index;
+    const left = p.stock !== undefined ? getTotalAvailablePieces(p) : Infinity;
+    if (m.qty > left) showToast(`⚠️ ${p.name}: بالنظام باقي ${Math.round(left * 100) / 100} بس`, 'warning');
+    renderCart();
+    clearBarcodeInput();
+    focusBarcodeInput();
+}
+
+function openLoose(p, index = -1) {
+    const line = cart[index], price = (line && Number(line.price)) || resolveUnitPriceForCurrentMode(p);
+    if (!(price > 0)) { showToast(`⚠️ ${p.name}: ما إلو سعر`, 'error'); return; }
+    looseNow = { p, index, price, base: Number(p.looseGrams) || guessGrams(p.name) || 200, src: 'g' };
+    const input = 'width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font:900 1.5rem Cairo,sans-serif;text-align:center;';
+    xModal('looseModal', `⚖️ ${xEsc(p.name)}`, `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <label style="font-weight:800;">كم غرام؟<input id="loose-g" inputmode="decimal" autocomplete="off" oninput="looseTyped('g')" onkeydown="looseKey(event)" style="${input}"></label>
+            <label style="font-weight:800;">أو بكم ليرة؟<input id="loose-l" inputmode="decimal" autocomplete="off" placeholder="100 = 100 ألف" oninput="looseTyped('l')" onkeydown="looseKey(event)" style="${input}"></label>
+        </div>
+        <div id="loose-out" style="text-align:center;font-weight:900;font-size:1.2rem;color:#0f766e;min-height:1.8em;margin:8px 0;"></div>
+        <div id="loose-sizes" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;"></div>
+        <button type="button" onclick="saveLoose()" style="${X_BTN}background:#0f766e;width:100%;margin-top:10px;padding:12px;font-size:1.05rem;">✓ ${line && line.grams ? 'عدّل' : 'حطها عالفاتورة'} (Enter)</button>
+        <div style="margin-top:10px;font-size:.84rem;color:#475569;font-weight:700;display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+            <label><input type="checkbox" id="loose-auto" checked> افتح هالنافذة لحالها لهالصنف</label>
+            <label>السعر هو لـ <input id="loose-base" type="number" min="1" value="${looseNow.base}" oninput="looseTyped()" style="width:70px;padding:3px;border:1px solid #cbd5e1;border-radius:8px;text-align:center;font-weight:800;"> غرام</label>
+        </div>`, 480);
+    const g = document.getElementById('loose-g');
+    if (line && line.grams) g.value = line.grams;
+    looseTyped(line && line.grams ? 'g' : '');
+    setTimeout(() => { g.focus(); g.select(); }, 30);
+}
+const looseVal = id => { const v = parseReviewAmount(document.getElementById(id).value); return v ? v.n : 0; };
+function looseResult() {
+    const s = looseNow, base = Number(document.getElementById('loose-base').value) || s.base;
+    let lbp = s.src === 'l' ? looseVal('loose-l') : 0;
+    if (lbp > 0 && lbp < 5000) lbp *= 1000; // 100 = 100 ألف
+    const grams = s.src === 'l' ? 0 : looseVal('loose-g');
+    return { base, empty: !(lbp > 0 || grams > 0), ...looseMath(s.price, base, grams, lbp) };
+}
+function looseTyped(src) {
+    if (src) looseNow.src = src;
+    const r = looseResult(), out = document.getElementById('loose-out');
+    if (looseNow.src === 'l') document.getElementById('loose-g').value = r.empty ? '' : r.grams;
+    else document.getElementById('loose-l').value = r.empty ? '' : r.lbp.toLocaleString('en-US');
+    out.textContent = r.empty ? 'Enter = ' + (r.base === 200 ? 'وقية' : r.base + ' غ') : looseNow.src === 'l' ? `زين ${r.grams} غرام بـ ${r.lbp.toLocaleString()} ل.ل` : `${r.grams} غرام = ${r.lbp.toLocaleString()} ل.ل`;
+    if (src && document.getElementById('loose-sizes').childElementCount) return;
+    document.getElementById('loose-sizes').innerHTML = LOOSE_SIZES.map(([g, t]) => `<button type="button" onclick="saveLoose(${g})" style="background:#f0fdfa;border:2px solid #99f6e4;border-radius:12px;padding:8px;cursor:pointer;font-family:inherit;font-weight:900;color:#134e4a;">${t}<br><small style="color:#64748b;">${looseMath(looseNow.price, r.base, g).lbp.toLocaleString()} ل.ل</small></button>`).join('');
+}
+function looseKey(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) saveLoose();
+}
+function saveLoose(grams = 0) {
+    const s = looseNow;
+    if (!s) return;
+    let r = looseResult();
+    if (grams || r.empty) r = { base: r.base, ...looseMath(s.price, r.base, grams || r.base) };
+    if (!(r.qty > 0) || r.qty > 9999) { showToast('⚠️ الوزن مش صحيح', 'warning'); return; }
+    const keep = document.getElementById('loose-auto').checked ? r.base : 0;
+    looseNow = null;
+    xCloseModal('looseModal');
+    putLoose(s.p, r, s.index, s.index >= 0 ? s.price : 0);
+    if (s.p.id && (Number(s.p.looseGrams) || 0) !== keep) saveProductFields(s.p.id, { looseGrams: keep });
+}
+function editLoose(i) { if (cart[i]) openLoose(liveOf(cart[i]), i); }
+
+// ============================================================
+// ✖️ كمية سريعة: 12*باركود (وللفلت: 0.5*170 = نص، و100000*170 = بـ 100 ألف)
 // ============================================================
 function addProductWithQty(code, n) {
+    const p = findMatchingProduct(code), price = p ? resolveUnitPriceForCurrentMode(p) : 0;
+    if (canBeLoose(p) && price > 0 && n > 0 && (n >= 5000 || n % 1 || p.looseGrams > 0)) {
+        const base = Number(p.looseGrams) || guessGrams(p.name) || 200;
+        putLoose(p, looseMath(price, base, n * base, n >= 5000 ? n : 0));
+        return;
+    }
     n = Math.round(Number(n));
     if (!(n > 0) || n > 9999) { showToast('⚠️ الكمية مش صحيحة', 'warning'); return; }
-    const p = findMatchingProduct(code);
     if (!p) {
         if (!tryAddScaleBarcode(code)) notifyUnknownBarcode(normalizeBarcodeValue(code));
         return;
@@ -490,7 +592,7 @@ async function cancelInvoice(i) {
         const cash = Math.max(0, usd - debt);
         const today = localDateKey(new Date()), sameDay = !!entry && localDateKey(entry.date) === today;
         const wishBack = sameDay ? Number(entry.wishChangeUSD) || 0 : 0; // الفاتورة الملغاة ما بتنحسب أبداً، فالباقي لازم يرجع عالصندوق
-        const names = (s.items || []).slice(0, 8).map(it => `• ${it.name || 'صنف'} × ${it.qty}`).join('\n') + ((s.items || []).length > 8 ? `\n... و${s.items.length - 8} أصناف كمان` : '');
+        const names = (s.items || []).slice(0, 8).map(it => `• ${it.name || 'صنف'} × ${qtyText(it)}`).join('\n') + ((s.items || []).length > 8 ? `\n... و${s.items.length - 8} أصناف كمان` : '');
         if (!confirm(`🗑️ إلغاء الفاتورة #${inv} كلها؟\n${names}\n\nالمجموع: $${usd.toFixed(2)} (${lbp.toLocaleString()} ل.ل)\n` +
             (debt > 0 ? `منها دين بينشال عن الزبون: $${debt.toFixed(2)}\n` : '') +
             (wishBack > 0 ? `الزبون حوّل $${(cash + wishBack).toFixed(2)} Wish وأخد $${wishBack.toFixed(2)} باقي كاش: خود منو الكاش ورجّعلو كل المبلغ Wish\n`
@@ -623,7 +725,7 @@ async function commitVoidMove(move) {
 // ============================================================
 let refundBusy = false, rfToday = null, rfAll = null, rfSale = null, rfPick = {}, rfRun = 0, rfTimer = null, rfFetchedAt = 0;
 const rfQty = it => Number(it.qty) || 1;
-const rfRound = n => Math.round(n * 1000) / 1000;
+const rfRound = n => Math.round(n * 10000) / 10000;
 const rfSame = (a, b) => !!a && !!b && String(a.barcode || '') === String(b.barcode || '') && String(a.name || '') === String(b.name || '');
 
 // فواتير + شو انرجع من كل وحدة
@@ -797,7 +899,7 @@ function renderRefundSale() {
         <div class="rf-lines">${items.map((it, i) => {
             const left = st.left[i], sold = rfQty(it);
             return `<div class="rf-line${left > 0 ? '' : ' done'}"><span class="rf-name"><b>${xEsc(it.name || 'صنف')}</b>
-                <small>$${(Number(it.price) || 0).toFixed(2)} × ${sold}${left < sold ? ` — باقي ${left}` : ''}</small></span>
+                <small>$${(Number(it.price) || 0).toFixed(2)} × ${it.grams > 0 ? `${sold} (${it.grams} غ)` : sold}${left < sold ? ` — باقي ${left}` : ''}</small></span>
                 ${left > 0 ? `<button type="button" onclick="stepRefundQty(${i},-1)" aria-label="نقّص">−</button>
                 <input type="number" id="rq-${i}" value="${rfPick[i] || 0}" min="0" max="${left}" step="any" onfocus="this.select()" oninput="setRefundQty(${i}, this.value)" onblur="this.value = rfPick[${i}] || 0">
                 <button type="button" onclick="stepRefundQty(${i},1)" aria-label="زيد">+</button>` : `<em>${st.voided ? 'ملغاة' : 'انرجع'}</em>`}</div>`;
@@ -1446,7 +1548,7 @@ function posToolsReceiptRows() {
     const t = getCurrentInvoiceTotals();
     let html = '';
     if (t.redeemDiscountUSD > 0) html += `<div class="info-row" style="font-weight:bold;"><span>🎁 صرف ${t.redeemPoints} نقطة:</span> <span>-$${t.redeemDiscountUSD.toFixed(2)}</span></div>`;
-    const weighed = (cart || []).filter(i => i.isWeighed);
+    const weighed = (cart || []).filter(i => i.isWeighed && !i.grams);
     if (weighed.length) html += `<div class="info-row"><span>⚖️ أصناف بالوزن:</span> <span>${weighed.map(i => xEsc(i.scaleLabel || i.qty)).join('، ')}</span></div>`;
     return html;
 }

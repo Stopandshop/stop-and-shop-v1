@@ -118,7 +118,7 @@ function refreshDebtCache() {
         const p = r && r.invoicePayload, debt = p && p.debt, key = debt && String(debt.key || debt.phone || ''), inv = String((r && r.id) || (p && p.invoiceNumber) || '');
         if (!key || !(Number(debt.amountUSD) > 0) || (map.get(key)?.entries || []).some(e => e.type === 'sale' && e.invoice === inv)) return;
         add(key, debt, { type: 'sale', invoice: inv, amountUSD: Number(debt.amountUSD), totalUSD: Number(p.totalUSD) || 0, at: p.date, employee: p.employee || '',
-            note: (p.items || []).map(i => `${i.name || 'صنف'} × ${i.qty}`).join('، ').slice(0, 200) });
+            note: (p.items || []).map(i => `${i.name || 'صنف'} × ${qtyText(i)}`).join('، ').slice(0, 200) });
     });
     getDebtOps().forEach(o => {
         if ((map.get(o.key)?.entries || []).some(e => e.op === o.id)) return;
@@ -566,7 +566,7 @@ async function saveAddDebt(whatsapp) {
 // تفاصيل الحركة: شو أخد بالفاتورة، أو الملاحظة المكتوبة
 function debtEntryDetails(e, sales) {
     const inv = e.type === 'sale' && sales.get(e.invoice);
-    const items = inv && (inv.items || []).length ? inv.items.map(it => `${it.name || 'صنف'} × ${it.qty}`).join('، ') : (e.note || '');
+    const items = inv && (inv.items || []).length ? inv.items.map(it => `${it.name || 'صنف'} × ${qtyText(it)}`).join('، ') : (e.note || '');
     return [items && `<b>${xEsc(items)}</b>`, e.lbp > 0 && `${Number(e.lbp).toLocaleString()} ل.ل`,
         e.type === 'sale' && Number(e.totalUSD) > Number(e.amountUSD) + 0.009 && `الفاتورة $${Number(e.totalUSD).toFixed(2)}، دفع منها $${(e.totalUSD - e.amountUSD).toFixed(2)}`,
         [e.invoice && '#' + xEsc(e.invoice), e.employee && xEsc(e.employee), e.pending && '⏳ بعد ما انرفعت'].filter(Boolean).join(' — ')].filter(Boolean).join('<br>');
@@ -1602,7 +1602,7 @@ function recordLocalSale(p) {
         items: (p.items || []).map(i => ({
             name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0,
             cost: Number(i.cost) || 0, productId: i.productId || i.id || '', barcode: i.barcode || '',
-            isManual: !!i.isManual, ...(i.line >= 0 ? { line: i.line } : {})
+            isManual: !!i.isManual, ...(i.grams > 0 ? { grams: i.grams } : {}), ...(i.line >= 0 ? { line: i.line } : {})
         }))
     };
     InvoiceStore.put([compact]);
@@ -1685,7 +1685,7 @@ const InvoiceStore = (() => {
             isRefund: !!d.isRefund, refundOf: d.refundOf || '', addOnTo: d.addOnTo || '', date: dt.toISOString(), cloud: true,
             ...(d.refunded || d.returnedQty ? { refunded: !!d.refunded, returnedQty: d.returnedQty || {}, refundedUSD: Number(d.refundedUSD) || 0 } : {}),
             items: (d.items || []).map(i => ({ name: i.name || '', qty: Number(i.qty) || 1, price: Number(i.price) || 0, barcode: i.barcode || '',
-                productId: i.productId || i.id || '', cost: Number(i.cost) || 0, isManual: !!i.isManual, ...(i.line >= 0 ? { line: i.line } : {}) }))
+                productId: i.productId || i.id || '', cost: Number(i.cost) || 0, isManual: !!i.isManual, ...(i.grams > 0 ? { grams: Number(i.grams) } : {}), ...(i.line >= 0 ? { line: i.line } : {}) }))
         };
     }
     async function start() {

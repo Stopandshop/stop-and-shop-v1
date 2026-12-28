@@ -695,6 +695,7 @@
             width: 90%; max-width: 400px; text-align: center;
             box-shadow: 0 10px 25px rgba(0,0,0,0.2);
         }
+        .loose-btn { background: #f0fdfa; color: #0f766e; border: 2px solid #99f6e4; border-radius: 10px; padding: 6px 10px; font: 900 .95rem 'Cairo', sans-serif; cursor: pointer; white-space: nowrap; margin-inline-end: 6px; }
         .rf-box { width: 96vw; max-width: 1040px; height: 90vh; box-sizing: border-box; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; text-align: right; font-family: 'Cairo', sans-serif; }
         #refund-search-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 2px solid #cbd5e1; border-radius: 10px; font: 700 .95rem 'Cairo', sans-serif; }
         #refund-search-input:focus { outline: none; border-color: #be123c; }
@@ -1715,6 +1716,7 @@
                     piecesPerBox: item.piecesPerBox ? Number(item.piecesPerBox) : 0,
                     image: item.image || '',
                     isManual: Boolean(item.isManual),
+                    ...(item.grams > 0 ? { grams: item.grams, isWeighed: true, scaleLabel: item.grams + ' غ', looseGrams: Number(item.looseGrams) || 0 } : {}),
                     ...(item.keep ? { keep: item.keep } : {}),
                     ...(item.noOffer ? { noOffer: true } : {})
                 })),
@@ -2370,7 +2372,7 @@
                         <div style="font-weight:800;color:#1e293b;font-size:1rem;overflow-wrap:anywhere;">${escapeQuickHtml(it.name || 'صنف')}</div>
                         <div style="font-size:.8rem;color:#64748b;">${it.barcode ? `<bdi>${escapeQuickHtml(it.barcode)}</bdi> · ` : ''}الواحدة <bdi>$${price.toFixed(2)}</bdi></div>
                     </div>
-                    <div style="background:#f1f5f9;border-radius:10px;padding:5px 11px;font-weight:900;color:#1e293b;flex:none;"><bdi>× ${qty}</bdi></div>
+                    <div style="background:#f1f5f9;border-radius:10px;padding:5px 11px;font-weight:900;color:#1e293b;flex:none;"><bdi>× ${qtyText(it)}</bdi></div>
                     <div style="text-align:left;flex:none;min-width:84px;"><b style="color:${color};font-size:1.05rem;"><bdi>$${(price * qty).toFixed(2)}</bdi></b><div style="font-size:.76rem;color:#64748b;">${lbp(price * qty)}</div></div>
                 </div>`;
             }).join('') : '<p style="text-align:center;color:#64748b;padding:20px;">ما في أصناف مسجّلة بهالفاتورة</p>'}</div>
@@ -2731,7 +2733,7 @@
             pct: el('discount-val').value, fix: el('fixed-discount-val').value, cur: el('fixed-discount-currency').value };
         try {
             isApplyingRemoteCart = true;
-            cart = (d.items || []).map(it => ({ name: it.name || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0, barcode: it.barcode || '', isManual: true }));
+            cart = (d.items || []).map(it => ({ name: it.name || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0, barcode: it.barcode || '', isManual: true, ...(it.grams > 0 ? { grams: it.grams } : {}) }));
             const subtotal = cart.reduce((s, it) => s + it.price * it.qty, 0);
             window.computeOfferDiscount = () => ({ total: 0, lines: [] });
             window.pendingPointsRedeem = null;
@@ -3114,12 +3116,12 @@
             lastExportableReport = {
                 filename: 'top_selling_items.csv',
                 headers: ['الصنف', 'الكمية المباعة', 'الإيرادات ($)'],
-                rows: topList.map(i => [i.name, i.qty, i.revUSD.toFixed(2)])
+                rows: topList.map(i => [i.name, qtyText(i), i.revUSD.toFixed(2)])
             };
             area.innerHTML = `<table class="report-table">
                 <thead><tr><th>#</th><th>الصنف</th><th>الكمية المباعة</th><th>الإيرادات ($)</th></tr></thead>
                 <tbody>${topList.length ? topList.map((i, idx) => `
-                    <tr><td>${idx + 1}</td><td><b>${i.name}</b></td><td>${i.qty}</td><td style="color:#0f766e;font-weight:bold;">$${i.revUSD.toFixed(2)}</td></tr>
+                    <tr><td>${idx + 1}</td><td><b>${i.name}</b></td><td>${qtyText(i)}</td><td style="color:#0f766e;font-weight:bold;">$${i.revUSD.toFixed(2)}</td></tr>
                 `).join('') : '<tr><td colspan="4" style="text-align:center;">لا توجد مبيعات أصناف مسجلة</td></tr>'}</tbody>
             </table>`;
             return;
@@ -3893,6 +3895,7 @@
             const data = snap.data() || {};
             const currentStock = Math.max(0, Number(data.stock) || 0);
             const remaining = currentStock - item.qty;
+            const round4 = n => Math.round(n * 10000) / 10000; // الفلت بيترك كسور
             let nextPieceStock = Math.max(0, remaining);
             let boxUpdate = null;
             let availableAtSync = currentStock;
@@ -3937,15 +3940,16 @@
                 });
                 writtenStocks.push({ id: String(boxUpdate.ref.id), stock: boxUpdate.stock, isOutOfStock: boxUpdate.stock <= 0 });
             }
+            nextPieceStock = round4(nextPieceStock);
             transaction.update(ref, {
                 stock: nextPieceStock,
                 isOutOfStock: nextPieceStock <= 0 && data.trackStock !== false,
-                soldCount: (Number(data.soldCount) || 0) + item.qty,
+                soldCount: round4((Number(data.soldCount) || 0) + item.qty),
                 ...ProductSync.stamp()
             });
             writtenStocks.push({ id: String(ref.id), stock: nextPieceStock,
                 isOutOfStock: nextPieceStock <= 0 && data.trackStock !== false,
-                soldCount: (Number(data.soldCount) || 0) + item.qty });
+                soldCount: round4((Number(data.soldCount) || 0) + item.qty) });
         }
 
         if (inventoryConflicts.length) {
@@ -3974,7 +3978,7 @@
             const nextBal = Math.round(((Number(dd.balanceUSD) || 0) + amt) * 100) / 100;
             const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
             entries.push({ type: 'sale', invoice: recordId, amountUSD: amt, totalUSD: Number(invoicePayload.totalUSD) || 0,
-                note: (invoicePayload.items || []).map(i => `${i.name || 'صنف'} × ${i.qty}`).join('، ').slice(0, 200), // شو أخد، حتى يبيّن عكل الأجهزة
+                note: (invoicePayload.items || []).map(i => `${i.name || 'صنف'} × ${qtyText(i)}`).join('، ').slice(0, 200), // شو أخد، حتى يبيّن عكل الأجهزة
                 at: invoicePayload.date || new Date().toISOString(), employee: invoicePayload.employee || '' });
             savedDebt = {
                 phone: String(debtInfo.phone || dd.phone || ''),
@@ -4974,6 +4978,7 @@
     function addQuickCatalogProduct(productId) {
         const p = (Array.isArray(products) ? products : []).find(x => String(x.id) === String(productId));
         if (!p) { showToast('لم يتم العثور على المنتج؛ انتظر تحديث قائمة المنتجات.', 'warning'); return; }
+        if (p.looseGrams > 0) { closeQuickItemModal(); openLoose(p); return; } // ⚖️ فلت
         const available = quickAvailable(p);
         const existing = cart.find(c => String(c.id) === String(p.id) && !c.isManual);
         if (available <= 0 || (existing && existing.qty >= available)) {
@@ -5448,13 +5453,16 @@
         // ⏰ تنبيه إذا الصنف خالص أو قرّب يخلص تاريخ صلاحيتو
         if (typeof warnIfExpiring === 'function') { try { warnIfExpiring(p); } catch (e) {} }
 
+        // ⚖️ صنف فلت: بالغرام أو بالمبلغ
+        if (p.looseGrams > 0) { clearBarcodeInput(); openLoose(p); return; }
+
         const unitPrice = resolveUnitPriceForCurrentMode(p);
         const retailPrice = parseFloat(p.price) || 0;
         const totalAvailable = p.stock !== undefined ? getTotalAvailablePieces(p) : Infinity;
 
         const exist = cart.find(
             c =>
-                !c.isManual &&
+                !c.isManual && !c.grams &&
                 (c.id === p.id ||
                     (c.barcode && p.barcode && normalizeBarcodeValue(c.barcode) === normalizeBarcodeValue(p.barcode)))
         );
@@ -5834,7 +5842,7 @@
                 const liveProd = (item.id && productIdIndex.get(String(item.id).trim())) ||
                     (item.barcode && productBarcodeIndex.get(normalizeBarcodeValue(item.barcode).replace(/\s+/g, '').toLowerCase())) || item;
                 const totalAvailable = getTotalAvailablePieces(liveProd);
-                const remainingStock = totalAvailable - item.qty;
+                const remainingStock = Math.round((totalAvailable - item.qty) * 1000) / 1000;
                 const linkedBox = findLinkedBoxForPiece(liveProd);
                 const boxNote = linkedBox ? ` <span style="color:#0284c7; font-size:0.74rem; font-weight:700;">[إجمالي المتاح مع الصندوق: ${totalAvailable}]</span>` : '';
 
@@ -5893,14 +5901,15 @@
                             </div>
                         </div>
                     </div>
-                    <div class="qty-box">
+                    ${item.grams > 0 ? `<div class="qty-box"><button type="button" class="qty-btn" aria-label="شيلو" onclick="updateQty(${index}, -1)">✕</button>
+                        <button type="button" class="loose-btn" onclick="editLoose(${index})">⚖️ ${item.grams} غ</button></div>` : `${canBeLoose(item) ? `<button type="button" class="loose-btn" title="بالغرام أو بالمبلغ" onclick="editLoose(${index})">⚖️</button>` : ''}<div class="qty-box">
                         <button type="button" class="qty-btn" onclick="updateQty(${index}, -1)">-</button>
                         <input type="number" class="qty-input-manual" value="${item.qty}" min="1"
                                onfocus="lastAddedIndex = ${index};"
                                onchange="updateQtyManual(${index}, this.value)"
                                onkeydown="handleQtyShortcuts(event, ${index})">
                         <button type="button" class="qty-btn" onclick="updateQty(${index}, 1)">+</button>
-                    </div>
+                    </div>`}
                     <div style="width: 105px; text-align: left; font-weight: 900; color: var(--dark); line-height: 1.25;">
                         <div>${discountedItemTotal.toFixed(2)} $</div>
                         <div style="font-size: 0.76rem; color: #7f8c8d; font-weight: normal;">${cartNumber.format(discountedItemTotalLBP)} ل.ل</div>
@@ -6000,6 +6009,10 @@
 
     function updateQty(i, d, keepQtyFocus = false) {
         if (!cart[i]) return;
+        if (cart[i].grams) { // ⚖️ فلت: الزيادة = تعديل الوزن، والتنقيص = شيلو
+            if (d > 0) { editLoose(i); return; }
+            d = -cart[i].qty;
+        }
 
         if (d > 0 && !cart[i].isManual && cart[i].stock !== undefined) {
             const maxAvailable = getTotalAvailablePieces(cart[i]);
@@ -6075,7 +6088,7 @@
             return `
                 <tr>
                     <td style="padding:6px;border-bottom:1px solid #ddd;text-align:right;">${item.name}</td>
-                    <td style="padding:6px;border-bottom:1px solid #ddd;text-align:center;">${item.qty}</td>
+                    <td style="padding:6px;border-bottom:1px solid #ddd;text-align:center;">${qtyText(item)}</td>
                     <td style="padding:6px;border-bottom:1px solid #ddd;text-align:left;">$${lineTotal.toFixed(2)}</td>
                 </tr>`;
         }).join('');
@@ -6257,6 +6270,7 @@
                 productId: i.id || i.firestoreDocId || '',
                 barcode: i.barcode || '',
                 cost: Number(i.cost) || 0, // 💹 سعر الكلفة وقت البيع (لتقرير الأرباح)
+                ...(i.grams > 0 ? { grams: i.grams } : {}),
                 isManual: Boolean(i.isManual)
             })),
             employee: currentEmpName,
@@ -6818,7 +6832,7 @@
             itemsHtml += `
                 <div style="display: flex; justify-content: space-between; margin-bottom: 6px; border-bottom: 1px dotted #000; padding-bottom: 4px; font-size: 13px; color: #000;">
                     <span style="flex: 2; text-align: right; font-weight: bold;">${item.name}</span>
-                    <span style="flex: 1; text-align: center; font-weight: bold;">x ${item.qty}</span>
+                    <span style="flex: 1; text-align: center; font-weight: bold;">x ${qtyText(item)}</span>
                     <span style="flex: 1.5; text-align: left;">
                         <b style="display: block;">$${itemTotalUSD.toFixed(2)}</b>
                         <span style="font-size: 11px;">(${itemTotalLBP.toLocaleString()} ل.ل)</span>
@@ -6850,7 +6864,7 @@
         const addOnRoot = reprint ? reprint.addOnTo : (addOn && addOn.root);
         const addOnHeadHtml = addOnRoot ? `<div class="info-row" style="font-weight:bold;"><span>➕ زيادة على الفاتورة:</span> <span>#${escapeQuickHtml(addOnRoot)}</span></div>` : '';
         const addOnOldHtml = addOn ? `<div style="font-size:12px;font-weight:bold;margin-bottom:3px;">من الفاتورة السابقة:</div>
-            ${addOn.items.map(it => `<div class="info-row"><span>${escapeQuickHtml(it.name)} x ${it.qty}</span><span>$${(it.price * it.qty).toFixed(2)}</span></div>`).join('')}
+            ${addOn.items.map(it => `<div class="info-row"><span>${escapeQuickHtml(it.name)} x ${qtyText(it)}</span><span>$${(it.price * it.qty).toFixed(2)}</span></div>`).join('')}
             ${addOn.refundUSD > 0.004 ? `<div class="info-row"><span>↩️ مرتجع:</span><span>-$${addOn.refundUSD.toFixed(2)}</span></div>` : ''}
             <div class="info-row" style="font-weight:bold;"><span>مجموع السابق:</span><span>$${addOn.prevUSD.toFixed(2)} (${addOn.prevLBP.toLocaleString()} ل.ل)</span></div>
             <div class="line"></div>

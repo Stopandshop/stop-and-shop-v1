@@ -483,7 +483,7 @@ function offerIsActive(o) {
 }
 
 function findOfferFor(item) {
-    if (!item || item.isManual) return null;
+    if (!item || item.isManual || item.noOffer) return null;
     const id = String(item.id || item.productId || '');
     const bc = (typeof normalizeBarcodeValue === 'function') ? normalizeBarcodeValue(item.barcode || '') : String(item.barcode || '');
     return posOffers.find(o => offerIsActive(o) && (

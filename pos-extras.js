@@ -1318,6 +1318,29 @@ function showsInWebOrders(o) {
     return webOrderReceived(o) && !(o.delivery && o.delivery.status === 'delivered') && Date.now() - at < 12 * 3600000;
 }
 
+// الاتصال ممكن ينام (اللابتوب نام، النت بدّل): منفتحو من جديد حتى تبيّن آخر حالة من السيرفر. مرة بالدقيقة بالكتير
+let webOrdersStarted = 0, webOrdersLive = false, webOrdersAt = 0;
+function refreshWebOrders() {
+    if (webOrdersUnsub) {
+        if (Date.now() - webOrdersStarted < 60000) return;
+        webOrdersUnsub();
+        webOrdersUnsub = null;
+        webOrdersLive = false;
+    }
+    startWebOrdersWatcher();
+}
+window.addEventListener('online', refreshWebOrders);
+window.addEventListener('offline', () => { webOrdersLive = false; renderWebOrdersState(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && webOrdersUnsub && Date.now() - webOrdersStarted > 30 * 60000) refreshWebOrders(); });
+function renderWebOrdersState() {
+    const el = document.getElementById('web-orders-state');
+    if (!el) return;
+    el.style.color = webOrdersLive ? '#15803d' : '#b45309';
+    el.textContent = webOrdersLive
+        ? '🟢 متصل: أي استلام من التلفون أو من جهاز تاني بيبيّن هون لحالو'
+        : `🟠 عم نتصل بالسيرفر... ${webOrdersAt ? 'هيدي اللائحة من الساعة ' + new Date(webOrdersAt).toLocaleTimeString('ar-LB', { hour: 'numeric', minute: '2-digit' }) : 'ممكن اللائحة تكون قديمة'}`;
+}
+
 function startWebOrdersWatcher() {
     if (webOrdersUnsub || typeof db === 'undefined') return;
     if (!navigator.onLine) {
@@ -1325,7 +1348,10 @@ function startWebOrdersWatcher() {
         return;
     }
     // آخر 20 طلب بس: ~20 قراءة عند فتح الكاشير، وبعدها قراءة وحدة لكل طلب جديد
-    webOrdersUnsub = db.collection('orders').orderBy('timestamp', 'desc').limit(20).onSnapshot(snap => {
+    webOrdersStarted = Date.now();
+    webOrdersUnsub = db.collection('orders').orderBy('timestamp', 'desc').limit(20).onSnapshot({ includeMetadataChanges: true }, snap => {
+        webOrdersLive = !snap.metadata.fromCache;
+        if (webOrdersLive) webOrdersAt = Date.now();
         const allRecent = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
         window.webRecentOrders = allRecent;
         webPendingOrders = allRecent.filter(showsInWebOrders);
@@ -1348,6 +1374,8 @@ function startWebOrdersWatcher() {
     }, err => {
         console.warn('web orders watcher', err);
         webOrdersUnsub = null;
+        webOrdersLive = false;
+        renderWebOrdersState();
         // كان يوقف للأبد بعد أي خطأ — هلق بيرجع يحاول لحالو
         setTimeout(startWebOrdersWatcher, 30000);
     });
@@ -1461,7 +1489,7 @@ function openCashierDeliveries() {
     xModal('cashierDeliveries', '🛵 التوصيل الجاري', `
         <div id="cashier-deliveries-list"><p style="text-align:center;">⏳...</p></div>
         <p style="font-size:.8rem;color:#64748b;">💡 كل كبسة بتوصّل إشعار للزبون وبتتغيّر صفحة "تتبّع طلبي" عندو. مشاركة موقع السائق من تلفون السائق (من الموقع).</p>`, 680);
-    if (!webOrdersUnsub) startWebOrdersWatcher();
+    refreshWebOrders();
     renderCashierDeliveries();
 }
 function renderCashierDeliveries() {
@@ -1475,14 +1503,16 @@ function openWebOrdersModal() {
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
     xModal('webOrdersModal', '🌐 طلبات الموقع', `
         <button type="button" onclick="xCloseModal('webOrdersModal');openCashierDeliveries()" style="${X_BTN}background:#2563eb;width:100%;margin-bottom:10px;padding:10px;">🛵 التوصيل الجاري (قبول، تجهيز، بالطريق، وصل)</button>
+        <div id="web-orders-state" style="font-size:.82rem;font-weight:700;margin-bottom:8px;"></div>
         <div id="web-orders-list"></div>`, 820);
-    if (!webOrdersUnsub) startWebOrdersWatcher();
+    refreshWebOrders();
     renderWebOrders();
 }
 
 function renderWebOrders() {
     const box = document.getElementById('web-orders-list');
     if (!box) return;
+    renderWebOrdersState();
     if (!webPendingOrders.length) {
         box.innerHTML = '<p style="text-align:center;color:#64748b;padding:20px;">✓ ما في طلبات جديدة</p>';
         return;

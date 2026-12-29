@@ -1716,7 +1716,7 @@
                     piecesPerBox: item.piecesPerBox ? Number(item.piecesPerBox) : 0,
                     image: item.image || '',
                     isManual: Boolean(item.isManual),
-                    ...(item.grams > 0 ? { grams: item.grams, isWeighed: true, scaleLabel: item.grams + ' غ', looseGrams: Number(item.looseGrams) || 0 } : {}),
+                    ...(item.grams > 0 ? { grams: item.grams, isWeighed: true, scaleLabel: item.grams + ' غ', looseGrams: Number(item.looseGrams) || 0, ...(item.looseTier ? { looseTier: item.looseTier } : {}) } : {}),
                     ...(item.keep ? { keep: item.keep } : {}),
                     ...(item.noOffer ? { noOffer: true } : {})
                 })),

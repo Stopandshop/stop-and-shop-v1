@@ -41,13 +41,23 @@ function guessGrams(name) {
 function canBeLoose(p) {
     return !!p && !p.isManual && (ProductSync.looseGrams(p) > 0 || (/^\d{1,4}$/.test(String(p.barcode || '').trim()) && (guessGrams(p.name) > 0 || p.category === 'مكسرات')));
 }
-function looseMath(price, base, grams, lbp) {
+// سعر الوقية المكتوب لحالو (دولار لـ 200 غ). ما بيمشي عالجملة ولا إذا تغيّر السعر باليد
+const ozOf = (p, price) => price === (parseFloat(p.price) || 0) ? Number(p.ouncePrice) || 0 : 0;
+function looseMath(price, base, grams, lbp, oz = 0) {
+    const kg = price * 1000 / base;
+    if (oz * 5 > kg * 1.001) { // تحت الكيلو بسعر الوقية، وما بتتخطى سعر الكيلو
+        let usd = lbp / xRate();
+        if (lbp > 0) grams = usd >= kg ? usd / kg * 1000 : Math.min(1000, usd / oz * 200);
+        else usd = grams >= 1000 ? kg * grams / 1000 : Math.min(kg, oz * grams / 200);
+        const qty = Math.round(grams / base * 10000) / 10000;
+        return { qty, grams: Math.round(grams), lbp: Math.round(usd * xRate() / 500) * 500, price: qty > 0 ? usd / qty : price };
+    }
     const qty = Math.round((lbp > 0 ? lbp / xRate() / price : grams / base) * 10000) / 10000;
-    return { qty, grams: lbp > 0 ? Math.round(qty * base) : Math.round(grams), lbp: Math.round(qty * price * xRate() / 500) * 500 };
+    return { price, qty, grams: lbp > 0 ? Math.round(qty * base) : Math.round(grams), lbp: Math.round(qty * price * xRate() / 500) * 500 };
 }
-function putLoose(p, m, index = -1, price = 0) {
-    const old = cart[index], line = { ...p, price: price || resolveUnitPriceForCurrentMode(p), retailPrice: parseFloat(p.price) || 0, qty: m.qty, grams: m.grams, isWeighed: true, scaleLabel: m.grams + ' غ' };
-    if (old && old.grams) cart[index] = { ...old, qty: m.qty, grams: m.grams, scaleLabel: m.grams + ' غ' };
+function putLoose(p, m, index = -1) {
+    const old = cart[index], line = { ...p, price: m.price, looseTier: m.price, retailPrice: parseFloat(p.price) || 0, qty: m.qty, grams: m.grams, isWeighed: true, scaleLabel: m.grams + ' غ' };
+    if (old && old.grams) cart[index] = { ...old, price: m.price, looseTier: m.price, qty: m.qty, grams: m.grams, scaleLabel: m.grams + ' غ' };
     else if (old && old.qty <= 1) cart[index] = line;
     else { if (old) old.qty--; cart.push(line); index = cart.length - 1; }
     lastAddedIndex = index;
@@ -59,9 +69,11 @@ function putLoose(p, m, index = -1, price = 0) {
 }
 
 function openLoose(p, index = -1) {
-    const line = cart[index], price = (line && Number(line.price)) || resolveUnitPriceForCurrentMode(p);
+    const line = cart[index], normal = resolveUnitPriceForCurrentMode(p);
+    // سعر مغيّر باليد عالفاتورة بيضل متل ما هو
+    const price = line && Number(line.price) > 0 && line.price !== line.looseTier ? Number(line.price) : normal;
     if (!(price > 0)) { showToast(`⚠️ ${p.name}: ما إلو سعر`, 'error'); return; }
-    looseNow = { p, index, price, base: ProductSync.looseGrams(p) || guessGrams(p.name) || 200, src: 'g' };
+    looseNow = { p, index, price, oz: ozOf(p, price), base: ProductSync.looseGrams(p) || guessGrams(p.name) || 200, src: 'g' };
     const input = 'width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font:900 1.5rem Cairo,sans-serif;text-align:center;';
     xModal('looseModal', `⚖️ ${xEsc(p.name)}`, `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -74,6 +86,7 @@ function openLoose(p, index = -1) {
         <div style="margin-top:10px;font-size:.84rem;color:#475569;font-weight:700;display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
             <label><input type="checkbox" id="loose-auto" checked> افتح هالنافذة لحالها لهالصنف</label>
             <label>السعر هو لـ <input id="loose-base" type="number" min="1" value="${looseNow.base}" oninput="looseTyped()" style="width:70px;padding:3px;border:1px solid #cbd5e1;border-radius:8px;text-align:center;font-weight:800;"> غرام</label>
+            ${looseNow.base === 1000 && p.id ? `<a href="#" onclick="editOunce();return false;" style="color:#0f766e;">✎ سعر الوقية: ${p.ouncePrice > 0 ? xLBP(p.ouncePrice).toLocaleString() : 'الكيلو ÷ 5'}</a>` : ''}
         </div>`, 480);
     const g = document.getElementById('loose-g');
     if (line && line.grams) g.value = line.grams;
@@ -86,7 +99,7 @@ function looseResult() {
     let lbp = s.src === 'l' ? looseVal('loose-l') : 0;
     if (lbp > 0 && lbp < 5000) lbp *= 1000; // 100 = 100 ألف
     const grams = s.src === 'l' ? 0 : looseVal('loose-g');
-    return { base, empty: !(lbp > 0 || grams > 0), ...looseMath(s.price, base, grams, lbp) };
+    return { base, empty: !(lbp > 0 || grams > 0), ...looseMath(s.price, base, grams, lbp, s.oz) };
 }
 function looseTyped(src) {
     if (src) looseNow.src = src;
@@ -95,7 +108,7 @@ function looseTyped(src) {
     else document.getElementById('loose-l').value = r.empty ? '' : r.lbp.toLocaleString('en-US');
     out.textContent = r.empty ? 'Enter = ' + (r.base === 200 ? 'وقية' : r.base + ' غ') : looseNow.src === 'l' ? `زين ${r.grams} غرام بـ ${r.lbp.toLocaleString()} ل.ل` : `${r.grams} غرام = ${r.lbp.toLocaleString()} ل.ل`;
     if (src && document.getElementById('loose-sizes').childElementCount) return;
-    document.getElementById('loose-sizes').innerHTML = LOOSE_SIZES.map(([g, t]) => `<button type="button" onclick="saveLoose(${g})" style="background:#f0fdfa;border:2px solid #99f6e4;border-radius:12px;padding:8px;cursor:pointer;font-family:inherit;font-weight:900;color:#134e4a;">${t}<br><small style="color:#64748b;">${looseMath(looseNow.price, r.base, g).lbp.toLocaleString()} ل.ل</small></button>`).join('');
+    document.getElementById('loose-sizes').innerHTML = LOOSE_SIZES.map(([g, t]) => `<button type="button" onclick="saveLoose(${g})" style="background:#f0fdfa;border:2px solid #99f6e4;border-radius:12px;padding:8px;cursor:pointer;font-family:inherit;font-weight:900;color:#134e4a;">${t}<br><small style="color:#64748b;">${looseMath(looseNow.price, r.base, g, 0, looseNow.oz).lbp.toLocaleString()} ل.ل</small></button>`).join('');
 }
 function looseKey(e) {
     if (e.key !== 'Enter') return;
@@ -107,14 +120,66 @@ function saveLoose(grams = 0) {
     const s = looseNow;
     if (!s) return;
     let r = looseResult();
-    if (grams || r.empty) r = { base: r.base, ...looseMath(s.price, r.base, grams || r.base) };
+    if (grams || r.empty) r = { base: r.base, ...looseMath(s.price, r.base, grams || r.base, 0, s.oz) };
     if (!(r.qty > 0) || r.qty > 9999) { showToast('⚠️ الوزن مش صحيح', 'warning'); return; }
     const keep = ProductSync.isKilo(s.p) ? 1000 : document.getElementById('loose-auto').checked ? r.base : 0;
     looseNow = null;
     xCloseModal('looseModal');
-    putLoose(s.p, r, s.index, s.index >= 0 ? s.price : 0);
+    putLoose(s.p, r, s.index);
     if (s.p.id && s.p.looseGrams !== keep && (keep || ProductSync.looseGrams(s.p))) saveProductFields(s.p.id, { looseGrams: keep });
 }
+async function editOunce() {
+    const s = looseNow;
+    if (!s || !(await verifyReportsArchivePin('أدخل الرمز السري لتعديل سعر الوقية:'))) return;
+    const typed = prompt(`سعر الوقية بالليرة لـ "${s.p.name}"\n(0 = الكيلو ÷ 5)`, s.p.ouncePrice > 0 ? xLBP(s.p.ouncePrice) : '');
+    if (typed === null) return;
+    const v = parseReviewAmount(typed);
+    let lbp = v ? v.n : Number(typed) === 0 ? 0 : -1;
+    if (lbp > 0 && lbp < 5000) lbp *= 1000;
+    if (lbp < 0 || lbp > 5e6) { showToast('⚠️ الرقم مش صحيح', 'warning'); return; }
+    const f = { ouncePrice: Math.round(lbp / xRate() * 10000) / 10000 };
+    Object.assign(s.p, f);
+    saveProductFields(s.p.id, f);
+    openLoose(s.p, s.index);
+}
+
+// ============================================================
+// 📋 أسعار ورقة الميزان (29/12/2026): مرة وحدة، والبطاقة بتختفي لما تنحفظ
+// [الكود، سعر النظام بالألف حسب الورقة، سعر الوقية بالألف إذا مش الكيلو ÷ 5]
+// ============================================================
+const SHEET = [['0113', 1200], ['0114', 900], ['0117', 500, 110], ['0131', 325], ['0141', 380, 80], ['0142', 390, 80], ['098', 380, 80], ['099', 380, 80],
+    ['182', 420, 90], ['068', 290, 70], ['0159', 280, 60], ['29', 1300], ['5', 1400], ['3', 800], ['6', 675], ['16', 1440], ['17', 1440], ['175', 485, 0, true]];
+function sheetRows() {
+    return SHEET.map(([code, k, oz, down]) => {
+        const p = findMatchingProduct(code);
+        if (!p || !(p.price > 0)) return null;
+        const now = p.price * xRate(), to = k * 1000, usd = v => Math.round(v / xRate() * 10000) / 10000, f = {};
+        // النظام أغلى من الورقة: منتركو (إلا 175 اللي انطلب بالاسم)
+        if (now < to - 1000 || (down && now > to + 1000)) Object.assign(f, { price: usd(to), priceLBP: to });
+        if (oz && Math.abs((Number(p.ouncePrice) || 0) * xRate() - oz * 1000) > 500) f.ouncePrice = usd(oz * 1000);
+        return Object.keys(f).length ? { p, code, f, now: xLBP(p.price), to, oz, down } : null;
+    }).filter(Boolean);
+}
+async function openSheetPrices() {
+    if (!(await verifyReportsArchivePin('أدخل الرمز السري لتعديل الأسعار:'))) return;
+    const n = v => v.toLocaleString('en-US');
+    xModal('sheetModal', '📋 أسعار ورقة الميزان', `
+        <p style="margin-top:0;font-weight:700;color:#475569;">شيل الصح عن أي سعر ما بدك ياه. الأسعار اللي النظام فيها أغلى من الورقة متروكة.</p>
+        ${sheetRows().map(r => `<label style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #e2e8f0;font-weight:700;">
+            <input type="checkbox" data-sheet="${r.code}" ${r.down ? '' : 'checked'} style="width:20px;height:20px;">
+            <span style="width:46px;color:#64748b;">${r.code}</span><span style="flex:1;">${xEsc(r.p.name)}</span>
+            <span style="text-align:left;">${r.f.price ? `<s style="color:#94a3b8;">${n(r.now)}</s> ← <b style="color:${r.down ? '#dc2626' : '#0f766e'};">${n(r.to)}</b>${r.now * 1.5 < r.to ? ' <span style="color:#dc2626;">⚠️ فرق كبير</span>' : ''}` : ''}${r.f.ouncePrice ? `<div>الوقية: ${n(r.oz * 1000)}</div>` : ''}</span></label>`).join('')}
+        <button type="button" onclick="saveSheetPrices()" style="${X_BTN}background:#0f766e;width:100%;margin-top:10px;padding:12px;font-size:1.05rem;">💾 احفظ اللي عليهم صح</button>`, 620);
+}
+function saveSheetPrices() {
+    const on = new Set([...document.querySelectorAll('[data-sheet]:checked')].map(x => x.dataset.sheet));
+    const rows = sheetRows().filter(r => on.has(r.code));
+    rows.forEach(r => { const f = { ...r.f, updatedAt: Date.now() }; Object.assign(r.p, f); saveProductFields(r.p.id, f); });
+    localStorage.setItem('stopshop_sheet_prices_done', '1');
+    xCloseModal('sheetModal');
+    showToast(`✅ انحفظت أسعار ${rows.length} صنف`, 'success');
+}
+
 function editLoose(i) { if (cart[i]) openLoose(liveOf(cart[i]), i); }
 
 // ============================================================
@@ -273,7 +338,7 @@ function addProductWithQty(code, n) {
     const p = findMatchingProduct(code), price = p ? resolveUnitPriceForCurrentMode(p) : 0;
     if (canBeLoose(p) && price > 0 && n > 0 && (n >= 5000 || n % 1 || ProductSync.looseGrams(p) > 0)) {
         const base = ProductSync.looseGrams(p) || guessGrams(p.name) || 200;
-        putLoose(p, looseMath(price, base, n * base, n >= 5000 ? n : 0));
+        putLoose(p, looseMath(price, base, n * base, n >= 5000 ? n : 0, ozOf(p, price)));
         return;
     }
     n = Math.round(Number(n));
@@ -1775,6 +1840,7 @@ function openToolsHub() {
             ${card('🔔', 'إشعارات الزبائن', 'صنف جديد أو سعر تغيّر = إشعار عتلفونات الزبائن (حتى لو التطبيق مسكّر)', "xCloseModal('toolsHub');openPushSettings()", '', '#e11d48')}
             ${card('🖥️', 'شاشة الزبون', 'افتحها عالشاشة التانية: الزبون بيشوف الأصناف والمجموع', "xCloseModal('toolsHub');openCustomerDisplay()")}
             ${card('🧀', 'أسعار الجبنة بالكيلو', 'سعر واحد لكل نوع، والوزن من الملصق', "xCloseModal('toolsHub');openKiloList()", '', '#0f766e')}
+            ${!localStorage.getItem('stopshop_sheet_prices_done') && sheetRows().length ? card('📋', 'أسعار ورقة الميزان', 'حط أسعار الورقة عالأصناف الأرخص منها', "xCloseModal('toolsHub');openSheetPrices()", sheetRows().length, '#0f766e') : ''}
             ${card('⚖️', 'إعدادات الميزان', 'ملصقات الوزن/السعر (2x...)', "xCloseModal('toolsHub');openScaleSettings()")}
             ${card('🎁', 'إعداد نقاط الولاء', `هلق: كل ${getPointsRate()} نقطة = $1`, "setPointsRate()")}
             ${card('🖨️', 'الطباعة المباشرة', 'الإيصال بيطلع بلا نافذة الطباعة', "showSilentPrintHelp()")}

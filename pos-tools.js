@@ -52,7 +52,7 @@ function putLoose(p, m, index = -1, price = 0) {
     else { if (old) old.qty--; cart.push(line); index = cart.length - 1; }
     lastAddedIndex = index;
     const left = p.stock !== undefined ? getTotalAvailablePieces(p) : Infinity;
-    if (m.qty > left) showToast(`⚠️ ${p.name}: بالنظام باقي ${Math.round(left * 100) / 100} بس`, 'warning');
+    if (m.qty > left && !(left <= 0 && ProductSync.isKilo(p))) showToast(`⚠️ ${p.name}: بالنظام باقي ${Math.round(left * 100) / 100} بس`, 'warning');
     renderCart();
     clearBarcodeInput();
     focusBarcodeInput();
@@ -109,7 +109,7 @@ function saveLoose(grams = 0) {
     let r = looseResult();
     if (grams || r.empty) r = { base: r.base, ...looseMath(s.price, r.base, grams || r.base) };
     if (!(r.qty > 0) || r.qty > 9999) { showToast('⚠️ الوزن مش صحيح', 'warning'); return; }
-    const keep = document.getElementById('loose-auto').checked ? r.base : 0;
+    const keep = ProductSync.isKilo(s.p) ? 1000 : document.getElementById('loose-auto').checked ? r.base : 0;
     looseNow = null;
     xCloseModal('looseModal');
     putLoose(s.p, r, s.index, s.index >= 0 ? s.price : 0);
@@ -118,9 +118,158 @@ function saveLoose(grams = 0) {
 function editLoose(i) { if (cart[i]) openLoose(liveOf(cart[i]), i); }
 
 // ============================================================
+// 🧀 ملصق جبنة فيه الوزن: سعر كيلو واحد لكل نوع بدل صنف لكل قطعة
+// ============================================================
+let kiloNow = null; // { l: الملصق, n: العدد, p: صنف موجود, key, guess, back }
+const kiloLBP = (kg, grams) => looseMath(kg, 1000, grams).lbp;
+
+// بترجّع true إذا الملصق انحسب بالكيلو (أو انفتحت نافذة إلو). false = كمّل متل العادي
+function tryKiloLabel(raw, n = 1) {
+    const l = ProductSync.kiloLabel(raw);
+    if (!l || !Array.isArray(products) || !products.length) return false;
+    const g = ProductSync.kiloGroups(products, l.key)[0] || { kilos: [], todo: [] };
+    if (!g.kilos.length && findMatchingProduct(l.code)) return false; // القطعة مسجّلة، ولسا ما في سعر كيلو
+    clearBarcodeInput();
+    if (g.kilos.length + g.todo.length > 1 && g.kilos.length) askKilo(l, n, g);
+    else if (g.kilos.length) putKilo(g.kilos[0], l.grams * n);
+    else openKilo({ l, n, key: l.key, todo: g.todo, guess: g.todo[0] });
+    return true;
+}
+function putKilo(p, grams) {
+    putLoose(p, looseMath(resolveUnitPriceForCurrentMode(p), 1000, grams));
+    showToast(`⚖️ ${p.name}: ${grams} غ`, 'success');
+}
+
+// نفس الرقم عند مورّدين: الموظف بيختار حسب المكتوب عالملصق
+function askKilo(l, n, g) {
+    const btn = (fn, name, sub) => `<button type="button" onclick="${fn}" style="display:block;width:100%;text-align:right;background:#f0fdfa;border:2px solid #99f6e4;border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer;font:900 1.05rem Cairo,sans-serif;color:#134e4a;">${name}<br><small style="color:#64748b;">${sub}</small></button>`;
+    xModal('kiloAsk', '🧀 أي جبنة هيدي؟', `<p style="margin-top:0;font-weight:700;color:#475569;">في مورّدين بيستعملوا نفس الرقم. اختار اللي مجموعها قريب من «Total» عالملصق.</p>` +
+        g.kilos.map((p, i) => btn(`pickKilo(${i})`, xEsc(p.name), `${l.grams} غ = ${kiloLBP(resolveUnitPriceForCurrentMode(p), l.grams).toLocaleString()} ل.ل · $${(resolveUnitPriceForCurrentMode(p) * l.grams / 1000).toFixed(2)}`)).join('') +
+        g.todo.map((t, i) => btn(`pickKilo(${i}, true)`, xEsc(t.name), 'لسا بلا سعر كيلو — كبوس لتحطو')).join(''), 460);
+    kiloNow = { l, n, g };
+}
+function pickKilo(i, todo) {
+    const { l, n, g } = kiloNow;
+    xCloseModal('kiloAsk');
+    if (todo) openKilo({ l, n, key: l.key, todo: [g.todo[i]], guess: g.todo[i] });
+    else putKilo(g.kilos[i], l.grams * n);
+}
+
+// أول مرة بينمسح هالنوع: اسم + سعر الكيلو
+function openKilo(k) {
+    kiloNow = k;
+    const input = 'width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font:900 1.15rem Cairo,sans-serif;';
+    xModal('kiloModal', '🧀 جبنة بالوزن — مرة وحدة بس', `
+        <p style="margin-top:0;font-weight:700;color:#475569;">حط سعر الكيلو، ومن هلق ورايح كل قطعة من هالنوع بتنحسب لحالها من وزنها.</p>
+        ${k.todo.length > 1 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${k.todo.map((t, i) => `<button type="button" onclick="kiloFill(${i})" style="${X_BTN}background:#0f766e;">${xEsc(t.name)}</button>`).join('')}</div>` : ''}
+        <label style="font-weight:800;">اسم الجبنة<input id="kilo-name" autocomplete="off" style="${input}"></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+            <label style="font-weight:800;">سعر البيع للكيلو $<input id="kilo-price" inputmode="decimal" autocomplete="off" oninput="kiloTyped()" style="${input}"></label>
+            <label style="font-weight:800;">كلفة الكيلو $ (إذا بتعرفها)<input id="kilo-cost" inputmode="decimal" autocomplete="off" style="${input}"></label>
+        </div>
+        <div id="kilo-out" style="text-align:center;font-weight:900;font-size:1.1rem;color:#0f766e;min-height:1.8em;margin:10px 0;"></div>
+        <button type="button" onclick="saveKiloFromLabel()" style="${X_BTN}background:#0f766e;width:100%;padding:12px;font-size:1.05rem;">✓ احفظ وحطها عالفاتورة (Enter)</button>
+        <button type="button" onclick="kiloAsPiece()" style="background:none;border:0;color:#64748b;text-decoration:underline;cursor:pointer;margin-top:8px;font-family:inherit;">مش بالوزن؟ سجّل هالقطعة لحالها</button>`, 480);
+    document.getElementById('kiloModal').addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) saveKiloFromLabel();
+    });
+    kiloFill(0);
+    setTimeout(() => { const i = document.getElementById(k.guess ? 'kilo-price' : 'kilo-name'); if (i) { i.focus(); i.select(); } }, 30);
+}
+function kiloFill(i) {
+    const t = kiloNow.guess = kiloNow.todo[i];
+    document.getElementById('kilo-name').value = t ? t.name : '';
+    document.getElementById('kilo-price').value = t ? t.price : '';
+    kiloTyped();
+}
+const kiloNum = v => { const m = String(v || '').replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/[٫,]/g, '.').trim(); return /^\d+(\.\d+)?$/.test(m) ? Math.round(m * 100) / 100 : 0; };
+function kiloTyped() {
+    const kg = kiloNum(document.getElementById('kilo-price').value), g = kiloNow.l.grams;
+    document.getElementById('kilo-out').innerHTML = kg > 0 ? `هالقطعة ${g} غ = ${kiloLBP(kg, g).toLocaleString()} ل.ل · <span dir="ltr">$${(kg * g / 1000).toFixed(2)}</span><br><small style="color:#64748b;">قارنها بـ «Total» عالملصق</small>` : '';
+}
+function kiloAsPiece() {
+    const code = kiloNow.l.code;
+    xCloseModal('kiloModal');
+    openNewProductModal(code);
+}
+async function saveKiloFromLabel() {
+    const k = kiloNow, val = id => document.getElementById(id).value;
+    if (!k || k.busy) return;
+    k.busy = true;
+    const p = await saveKilo({ key: k.key, name: val('kilo-name'), price: kiloNum(val('kilo-price')), cost: kiloNum(val('kilo-cost')), category: k.guess && k.guess.category });
+    k.busy = false;
+    if (!p) return;
+    xCloseModal('kiloModal');
+    putKilo(p, k.l.grams * k.n);
+}
+
+// بتحفظ صنف كيلو جديد أو بتعدّل سعر واحد موجود. بترجّع الصنف، أو null إذا في غلط
+async function saveKilo({ p, key, name, price, cost, category }) {
+    name = String(name || '').trim();
+    const wrong = !name ? 'اكتب اسم الجبنة' : !(price > 0) ? 'اكتب سعر الكيلو بالدولار' : price > 100 ? 'سعر الكيلو طالع أكتر من 100 دولار' : ProductSync.entryProblem(name, price);
+    if (wrong) { showToast('⚠️ ' + wrong, 'warning'); return null; }
+    if (!/كيلو/.test(name)) name += ' (بالكيلو)';
+    const f = { name, price, priceLBP: xLBP(price), looseGrams: 1000, ...(cost > 0 ? { cost } : {}) };
+    if (p) {
+        saveProductFields(p.id, { ...f, updatedAt: Date.now() });
+        return Object.assign(p, f);
+    }
+    // رقم فاضي: 2701380 وبعدو 2701380-2...
+    let id = key;
+    for (let i = 2; findMatchingProduct(id) && i < 10; i++) id = key + '-' + i;
+    if (findMatchingProduct(id)) { showToast('⚠️ هالرقم مستعمل كتير', 'error'); return null; }
+    const ref = db.collection('products').doc(id);
+    if (navigator.onLine) {
+        const there = await Promise.race([ref.get({ source: 'server' }).catch(() => null), new Promise(r => setTimeout(() => r(null), 4000))]);
+        if (there && there.exists) { showToast('⚠️ انضاف من جهاز تاني — استنّى شوي وامسح مرة تانية', 'warning'); return null; }
+    }
+    const data = { id, barcode: id, cost: 0, category: category || 'أجبان وألبان', stock: 0, isOutOfStock: true, unitType: 'piece', linkedPieceId: '', piecesPerBox: 0,
+        soldCount: 0, image: '', oldPrice: null, createdAt: Date.now(), updatedAt: Date.now(), createdBy: currentEmployee || '', ...f };
+    ref.set({ ...data, ...ProductSync.stamp() }).catch(e => showToast('❌ ما انرفع «' + name + '» عالسحابة: ' + (e.message || e), 'error'));
+    const local = { ...data, syncAt: Date.now() };
+    if (!products.some(x => x.id === id)) products.push(local);
+    if (Array.isArray(productsBase) && productsBase !== products && !productsBase.some(x => x.id === id)) productsBase.push(local);
+    rebuildProductIndexes();
+    ProductSync.putLocal(local);
+    return local;
+}
+
+// كل الأنواع بشاشة وحدة: أول تعبئة، وكل مرة بيتغيّر سعر
+let kiloRows = [];
+async function openKiloList() {
+    if (!(await verifyReportsArchivePin('أدخل الرمز السري لتعديل أسعار الجبنة:'))) return;
+    kiloRows = ProductSync.kiloGroups(products).flatMap(g => [...g.kilos.map(p => ({ key: g.key, p, name: p.name, price: p.price })),
+        ...g.todo.map(t => ({ ...t, key: g.key, two: g.todo.length + g.kilos.length > 1 }))]).sort((a, b) => !!a.p - !!b.p || (b.count || 0) - (a.count || 0) || a.key.localeCompare(b.key));
+    xModal('kiloList', '🧀 أسعار الجبنة بالكيلو', `
+        <p style="margin-top:0;font-weight:700;color:#475569;">السعر المقترح محسوب من القطع اللي سعّرتها قبل. طابقو مع «Price $/kg» عالملصق، وEnter بيحفظ وبينزل عاللي بعدو.</p>
+        ${kiloRows.map((r, i) => `<div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #e2e8f0;flex-wrap:wrap;">
+            <span style="width:72px;color:#64748b;font-size:.8rem;">${r.key}</span>
+            <input id="kl-n${i}" value="${xEsc(r.name)}" style="${X_INPUT}flex:1;min-width:190px;">
+            <label style="font-weight:800;">$/كيلو <input id="kl-p${i}" value="${r.price}" inputmode="decimal" onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();if(!event.repeat)saveKiloRow(${i},true);}" style="${X_INPUT}width:78px;text-align:center;font-weight:900;"></label>
+            <button type="button" id="kl-b${i}" onclick="saveKiloRow(${i})" style="${X_BTN}background:${r.p ? '#0f766e' : '#ea580c'};width:92px;">${r.p ? '✓ محفوظ' : '💾 احفظ'}</button>
+            <small style="flex-basis:100%;color:#b45309;font-weight:700;">${r.mixed ? `⚠️ القطع القديمة كانت بأسعار مختلفة: من ${r.mixed[0].toFixed(1)} لـ ${r.mixed[1].toFixed(1)} $ للكيلو. ` : ''}${r.two ? '👥 نفس الرقم عند مورّدين' : ''}</small></div>`).join('') || '<p>ما في ملصقات جبنة بعد. امسح أول قطعة عالكاشير.</p>'}`, 760);
+}
+async function saveKiloRow(i, next) {
+    const r = kiloRows[i], b = document.getElementById('kl-b' + i);
+    if (!r || r.busy) return;
+    r.busy = true;
+    const p = await saveKilo({ p: r.p, key: r.key, category: r.category, name: document.getElementById('kl-n' + i).value, price: kiloNum(document.getElementById('kl-p' + i).value) });
+    r.busy = false;
+    if (!p) return;
+    r.p = p;
+    if (b) { b.textContent = '✓ محفوظ'; b.style.background = '#0f766e'; }
+    const n = next && document.getElementById('kl-p' + (i + 1));
+    if (n) { n.focus(); n.select(); }
+}
+
+// ============================================================
 // ✖️ كمية سريعة: 12*باركود (وللفلت: 0.5*170 = نص، و100000*170 = بـ 100 ألف)
 // ============================================================
 function addProductWithQty(code, n) {
+    if (n >= 1 && n <= 99 && n % 1 === 0 && tryKiloLabel(code, n)) return;
     const p = findMatchingProduct(code), price = p ? resolveUnitPriceForCurrentMode(p) : 0;
     if (canBeLoose(p) && price > 0 && n > 0 && (n >= 5000 || n % 1 || p.looseGrams > 0)) {
         const base = Number(p.looseGrams) || guessGrams(p.name) || 200;
@@ -165,6 +314,8 @@ function parseScaleBarcode(raw) {
 }
 
 function tryAddScaleBarcode(raw) {
+    if (tryKiloLabel(raw)) return true;
+    if (!tRead(T_LS.scale, null)) return false; // ما في ميزان بالمحل: باركود معمل بيبلّش بـ 2 هو صنف عادي
     const parsed = parseScaleBarcode(raw);
     if (!parsed) return false;
     const { item, value, settings } = parsed;
@@ -415,8 +566,8 @@ function openReceiveModal() {
 function recvAddProduct(p, qty = 1) {
     if (!p) return;
     const ex = recvLines.find(l => String(l.productId) === String(p.id));
-    if (ex) ex.qty += qty;
-    else recvLines.push({ productId: String(p.id), name: p.name || '', barcode: p.barcode || '', qty, cost: Number(p.cost) || 0, expiry: '', oldStock: Number(p.stock) || 0 });
+    if (ex) ex.qty = Math.round((ex.qty + qty) * 1000) / 1000;
+    else recvLines.push({ ...(p.looseGrams > 0 ? { loose: true } : {}), productId: String(p.id), name: p.name || '', barcode: p.barcode || '', qty, cost: Number(p.cost) || 0, expiry: '', oldStock: Number(p.stock) || 0 });
     recvRender();
 }
 function recvAddFromSearch() {
@@ -424,7 +575,10 @@ function recvAddFromSearch() {
     let q = (input.value || '').trim(), qty = 1;
     const m = q.match(/^(\d+)\s*[*xX×]\s*(.+)$/);
     if (m) { qty = parseInt(m[1], 10) || 1; q = m[2].trim(); }
-    const res = xSearchProducts(q);
+    // 🧀 ملصق جبنة: الوزن بيزيد عمخزون صنف الكيلو
+    const l = ProductSync.kiloLabel(q), kilos = l ? (ProductSync.kiloGroups(products, l.key)[0] || { kilos: [] }).kilos : [];
+    const res = kilos.length ? kilos : xSearchProducts(q);
+    if (kilos.length) qty = qty * l.grams / 1000;
     const box = document.getElementById('recv-results');
     if (res.length === 1) { recvAddProduct(res[0], qty); input.value = ''; box.innerHTML = ''; input.focus(); return; }
     window.__recvPendingQty = qty;
@@ -444,7 +598,7 @@ function recvRender(full = true) {
         <thead><tr><th>الصنف</th><th>المخزون هلق</th><th>الكمية</th><th>الكلفة للحبة $</th><th>الصلاحية</th><th>المجموع</th><th></th></tr></thead>
         <tbody>${recvLines.map((l, i) => `<tr>
             <td><b>${xEsc(l.name)}</b></td><td>${l.oldStock}</td>
-            <td><input type="number" min="1" value="${l.qty}" style="${X_INPUT}width:70px;" onchange="recvLines[${i}].qty=Math.max(1,parseInt(this.value,10)||1);recvRender();"></td>
+            <td><input type="number" ${l.loose ? 'min="0" step="any"' : 'min="1"'} value="${l.qty}" style="${X_INPUT}width:70px;" onchange="recvLines[${i}].qty=${l.loose ? 'Math.round((parseFloat(this.value)||1)*1000)/1000' : 'Math.max(1,parseInt(this.value,10)||1)'};recvRender();"></td>
             <td><input type="number" min="0" step="any" value="${l.cost || ''}" style="${X_INPUT}width:80px;" onchange="recvLines[${i}].cost=Math.max(0,parseFloat(this.value)||0);recvRender();"></td>
             <td><input type="date" value="${xEsc(l.expiry)}" style="${X_INPUT}" onchange="recvLines[${i}].expiry=this.value;"></td>
             <td>$${((Number(l.cost) || 0) * l.qty).toFixed(2)}</td>
@@ -459,7 +613,7 @@ function saveReceive() {
     const paid = Math.min(total, Math.max(0, parseFloat(document.getElementById('recv-paid').value) || 0));
     const fromDrawer = document.getElementById('recv-drawer').checked;
     if (total - paid > 0.009 && !supplier) { alert('اكتب اسم المورّد حتى ينسجّل الدين عليه'); return; }
-    const pieces = recvLines.reduce((s, l) => s + l.qty, 0);
+    const pieces = Math.round(recvLines.reduce((s, l) => s + l.qty, 0) * 1000) / 1000;
     if (!confirm(`استلام ${recvLines.length} صنف (${pieces} قطعة)${supplier ? ' من ' + supplier : ''}\nالمجموع $${total.toFixed(2)} — دفعت $${paid.toFixed(2)}${total - paid > 0.009 ? `\nدين للمورّد: $${(total - paid).toFixed(2)}` : ''}\n\nمتأكد؟`)) return;
     const deltas = {};
     recvLines.forEach(l => { deltas[l.productId] = (deltas[l.productId] || 0) + l.qty; });
@@ -1058,7 +1212,7 @@ async function commitStockMove(move) {
             if (!s.exists) return;
             const d = s.data() || {};
             const l = lines[i];
-            const next = Math.max(0, Number(d.stock) || 0) + l.qty;
+            const next = rfRound(Math.max(0, Number(d.stock) || 0) + l.qty);
             const upd = { stock: next, isOutOfStock: false, ...ProductSync.stamp() };
             if (move.type === 'receive') {
                 upd.lastReceivedAt = Date.now();
@@ -1620,6 +1774,7 @@ function openToolsHub() {
             ${card('🛵', 'التوصيل الجاري', 'طلبات الموقع: قبول ← تجهيز ← بالطريق ← وصل (الزبون بيتابع لحظة بلحظة)', "xCloseModal('toolsHub');openCashierDeliveries()", window.OrderStatus ? (OrderStatus.countActive(window.webRecentOrders) || '') : '', '#2563eb')}
             ${card('🔔', 'إشعارات الزبائن', 'صنف جديد أو سعر تغيّر = إشعار عتلفونات الزبائن (حتى لو التطبيق مسكّر)', "xCloseModal('toolsHub');openPushSettings()", '', '#e11d48')}
             ${card('🖥️', 'شاشة الزبون', 'افتحها عالشاشة التانية: الزبون بيشوف الأصناف والمجموع', "xCloseModal('toolsHub');openCustomerDisplay()")}
+            ${card('🧀', 'أسعار الجبنة بالكيلو', 'سعر واحد لكل نوع، والوزن من الملصق', "xCloseModal('toolsHub');openKiloList()", '', '#0f766e')}
             ${card('⚖️', 'إعدادات الميزان', 'ملصقات الوزن/السعر (2x...)', "xCloseModal('toolsHub');openScaleSettings()")}
             ${card('🎁', 'إعداد نقاط الولاء', `هلق: كل ${getPointsRate()} نقطة = $1`, "setPointsRate()")}
             ${card('🖨️', 'الطباعة المباشرة', 'الإيصال بيطلع بلا نافذة الطباعة', "showSilentPrintHelp()")}

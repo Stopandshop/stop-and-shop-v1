@@ -612,6 +612,9 @@
         function findProductInLocalCache(query) {
             const clean = normalizeCode(query);
             if (!clean) return null;
+            // 🧀 ملصق جبنة فيه الوزن: نفس حساب الكاشير
+            const l = ProductSync.kiloLabel(clean), g = l && ProductSync.kiloGroups(cachedProducts, l.key)[0];
+            if (g && g.kilos.length === 1 && !g.todo.length) return { ...g.kilos[0], name: g.kilos[0].name + ' — ' + l.grams + ' غرام', price: g.kilos[0].price * l.grams / 1000 };
             const code = p => String(p.barcode || '').trim();
             const exact = cachedProducts.find(p => code(p) === clean) || cachedProducts.find(p => String(p.id || '').trim() === clean);
             if (exact) return exact;

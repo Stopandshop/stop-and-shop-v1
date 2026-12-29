@@ -5449,6 +5449,7 @@
     function addProduct(query) {
         const cleanQuery = normalizeBarcodeValue(query);
         if (!cleanQuery) return;
+        if (typeof tryKiloLabel === 'function' && tryKiloLabel(cleanQuery)) return; // 🧀 ملصق جبنة فيه الوزن
 
         const p = findMatchingProduct(cleanQuery);
         if (!p) {

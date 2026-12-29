@@ -929,7 +929,30 @@ function pickProduct(id) {
     if (p) showProduct(p, false);
 }
 
+// 🧀 ملصق جبنة: كل مسحة بتزيد وزن القطعة عالصنف
+const isLoose = p => !!p && Number(p.looseGrams) > 0;
+const readQty = (raw, p) => isLoose(p) ? Math.round(parseFloat(raw) * 1000) / 1000 : parseInt(raw, 10);
+function countKiloLabel(code) {
+    const l = ProductSync.kiloLabel(code);
+    if (!l) return false;
+    const kilos = (ProductSync.kiloGroups(products, l.key)[0] || { kilos: [] }).kilos;
+    if (!kilos.length) { toast('🧀 حط سعر الكيلو لهالجبنة أول من الكاشير (أدوات ← أسعار الجبنة بالكيلو)، وبعدين عدّها هون بالوزن', 'warning', 6000); return false; }
+    const p = kilos.length === 1 ? kilos[0] : kilos.find(k => confirm(`هالقطعة (${l.grams} غرام) هي:\n${k.name}؟`));
+    if (!p) return true;
+    const item = session.items[p.id];
+    // إذا انعتمد قبل: منكمّل من المخزون الحالي حتى ما نرجّع نحسب اللي انباع
+    const base = !item ? 0 : item.committed ? Number(p.stock) || 0 : Number(item.counted) || 0;
+    const total = Math.round(base * 1000 + l.grams) / 1000;
+    beep(true);
+    showProduct(p, true, total);
+    recordCount(total, false);
+    setTimeout(focusScan, 50);
+    toast(`⚖️ ${p.name}: +${l.grams} غ = ${total} كيلو`, 'success', 2500);
+    return true;
+}
+
 function handleCode(code) {
+    if (countKiloLabel(code)) return;
     const p = findByCode(code);
     if (!p) {
         if (!looksLikeBarcode(code)) {
@@ -994,7 +1017,7 @@ function updateDiff() {
     const raw = document.getElementById('qty-input').value;
     const el = document.getElementById('pc-diff');
     if (raw === '') { el.className = 'diff-badge diff-zero'; el.textContent = 'اكتب الكمية'; return; }
-    const diff = (parseInt(raw, 10) || 0) - (Number(current.stock) || 0);
+    const diff = Math.round(((readQty(raw, current) || 0) - (Number(current.stock) || 0)) * 1000) / 1000;
     el.className = 'diff-badge ' + (diff === 0 ? 'diff-zero' : diff > 0 ? 'diff-plus' : 'diff-minus');
     el.textContent = diff === 0 ? '✓ مطابق' : `الفرق: ${diff > 0 ? '+' : ''}${diff}`;
 }
@@ -1007,7 +1030,7 @@ qtyInputEl.addEventListener('keydown', e => {
 });
 
 function bumpQty(d) {
-    const v = Math.max(0, (parseInt(qtyInputEl.value, 10) || 0) + d);
+    const v = Math.max(0, Math.round(((readQty(qtyInputEl.value, current) || 0) + d) * 1000) / 1000);
     qtyInputEl.value = v;
     qtyTyped = true;
     updateDiff();
@@ -1023,10 +1046,10 @@ function clearCurrent() {
 function confirmCount() {
     if (!current) return;
     const raw = qtyInputEl.value;
-    if (raw === '' || isNaN(parseInt(raw, 10)) || parseInt(raw, 10) < 0) { toast('اكتب كمية صحيحة (صفر أو أكثر)', 'warning'); qtyInputEl.focus(); return; }
-    const n = parseInt(raw, 10);
+    if (raw === '' || isNaN(parseInt(raw, 10)) || parseFloat(raw) < 0) { toast('اكتب كمية صحيحة (صفر أو أكثر)', 'warning'); qtyInputEl.focus(); return; }
+    const n = readQty(raw, current);
     // 🛡️ باركود انمسح بخانة الكمية بالغلط (متل 5281028433024)
-    if (String(raw).trim().length >= 7 || n > 99999) {
+    if (String(raw).trim().split('.')[0].length >= 7 || n > 99999) {
         toast('⚠️ هيدا شكلو باركود مش كمية! انمسح بخانة الكمية بالغلط', 'error', 4000);
         beep(false);
         qtyInputEl.value = '';
@@ -1250,7 +1273,7 @@ async function commitItemNow(id, opts) {
             return false;
         }
     }
-    const target = Math.max(0, item.counted - soldAfter);
+    const target = Math.max(0, Math.round((item.counted - soldAfter) * 10000) / 10000);
     const finalStock = target + compensation;
 
     // ✓ مطابق للنظام: الكمية ما بتنكتب، بس منعلّم الصنف "انجرد" حتى يبيّن على باقي الأجهزة

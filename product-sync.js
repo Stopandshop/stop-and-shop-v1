@@ -523,6 +523,17 @@
         return { count: prog.ids.length };
     }
 
+    // اسم وسعر كيلو مقترحين من القطع القديمة (الأحدث بيغلب)
+    function kiloGuess(set) {
+        const top = f => { const m = {}; set.forEach(o => { const v = f(o.p); if (v) m[v] = (m[v] || 0) + 1; }); return Object.keys(m).sort((a, b) => m[b] - m[a])[0] || ''; };
+        const mid = a => a.map(o => o.kg).sort((x, y) => x - y)[a.length >> 1];
+        const kg = mid([...set].sort((a, b) => b.at - a.at).slice(0, 5));
+        const step = [.5, .25, .1, .05, .01].find(s => Math.abs(Math.round(kg / s) * s - kg) <= kg * .01) || .01;
+        const all = set.map(o => o.kg).sort((a, b) => a - b), lo = all[Math.floor(all.length * .1)], hi = all[Math.floor((all.length - 1) * .9)];
+        return { name: top(p => String(p.name || '').trim()).replace(/\s+حبة$/, ''), category: top(p => p.category === 'undefined' || p.category === 'عام' ? '' : p.category) || 'أجبان وألبان',
+            by: ProductSync.kiloMaker(top(p => ProductSync.kiloMaker(p.name))), price: Math.round(Math.round(kg / step) * step * 100) / 100, count: set.length, mixed: hi > lo * 1.06 ? [lo, hi] : null };
+    }
+
     const ProductSync = {
         hideAutoImage,
         /**
@@ -568,6 +579,44 @@
         /** حقول يجب إضافتها لكل كتابة على مستند منتج */
         stamp() {
             return { syncAt: firebase.firestore.FieldValue.serverTimestamp(), lastUpdated: Date.now() };
+        },
+
+        // ---------- 🧀 ملصقات الجبنة: 27 + رقم الصنف (5) + الوزن بالغرام (5) + رقم التحقق ----------
+        // صنف الكيلو = منتج عادي باركودو أول 7 أرقام من الملصق، وسعرو للكيلو (looseGrams = 1000).
+        // إذا مورّدين بيستعملوا نفس الرقم، التاني بيصير 2701380-2
+        kiloLabel(raw) {
+            const c = String(raw || '').replace(/\s+/g, '');
+            if (!/^27\d{11}$/.test(c)) return null;
+            let s = 0;
+            for (let i = 0; i < 12; i++) s += c[i] * (i % 2 ? 3 : 1);
+            const grams = Number(c.slice(7, 12));
+            return (10 - s % 10) % 10 === Number(c[12]) && grams > 0 && grams <= 30000 ? { code: c, key: c.slice(0, 7), grams } : null;
+        },
+        isKilo: p => !!p && Number(p.looseGrams) === 1000 && /^27\d{5}(-\d)?$/.test(String(p.barcode || '')),
+        kiloMaker: name => { const m = /طيب|جنوب|غنام|عنام/.exec(String(name || '')); return m ? m[0].replace('عنام', 'غنام') : ''; },
+        /** كل أرقام الجبنة: أصناف الكيلو + القطع القديمة اللي لسا بلا سعر كيلو (مجموعة لكل مورّد) */
+        kiloGroups(list, onlyKey = '') {
+            const map = new Map();
+            (list || []).forEach(p => {
+                const b = String((p && p.barcode) || '');
+                if (b[0] !== '2' || b[1] !== '7' || (onlyKey && !b.startsWith(onlyKey))) return;
+                const kilo = ProductSync.isKilo(p), l = kilo ? null : ProductSync.kiloLabel(b);
+                if (!kilo && !l) return;
+                const key = b.slice(0, 7);
+                if (!map.has(key)) map.set(key, { key, kilos: [], old: [] });
+                if (kilo) map.get(key).kilos.push(p);
+                else if (Number(p.price) > 0) map.get(key).old.push({ p, kg: p.price * 1000 / l.grams, by: ProductSync.kiloMaker(p.name), at: Number(p.updatedAt) || Number(p.createdAt) || 0 });
+            });
+            return [...map.values()].map(g => {
+                const by = new Map();
+                g.old.forEach(o => { if (o.by) by.set(o.by, [...(by.get(o.by) || []), o]); });
+                // اسم مورّد مكتوب مرة أو مرتين بس = غلطة كتابة مش جبنة تانية
+                let sets = [...by.values()].filter(s => s.length >= 3).sort((a, b) => b.length - a.length);
+                if (sets.length < 2) sets = g.old.length ? [g.old] : [];
+                const made = g.kilos.map(p => ProductSync.kiloMaker(p.name));
+                if (made.length) sets = made.includes('') || sets.length < 2 ? [] : sets.filter(s => !made.includes(s[0].by));
+                return { key: g.key, kilos: g.kilos.sort((a, b) => String(a.barcode).localeCompare(String(b.barcode))), todo: sets.map(kiloGuess) };
+            });
         },
 
         /** غلطات الإدخال الشائعة: ليرة بخانة الدولار، أو باركود انمسح بخانة السعر أو الاسم. بترجّع نص المشكلة أو '' */

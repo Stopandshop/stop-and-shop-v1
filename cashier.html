@@ -1478,7 +1478,7 @@
         </div>
 
         <label style="display:block;margin-top:12px;font-weight:bold;">كم حوّل الزبون؟ $
-            <input type="number" id="wish-received" step="0.01" min="0" inputmode="decimal" oninput="updateWishChange()" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('wish-confirm').focus();}" style="width:130px;padding:8px;border:2px solid #6c5ce7;border-radius:10px;font-family:'Cairo';font-weight:900;font-size:1.15rem;text-align:center;">
+            <input type="number" id="wish-received" step="0.01" min="0" inputmode="decimal" oninput="updateWishChange();pushCustomerDisplay()" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('wish-confirm').focus();}" style="width:130px;padding:8px;border:2px solid #6c5ce7;border-radius:10px;font-family:'Cairo';font-weight:900;font-size:1.15rem;text-align:center;">
         </label>
         <div id="wish-change" style="margin-top:8px;border-radius:12px;padding:8px 10px;font-weight:bold;"></div>
 
@@ -2230,7 +2230,8 @@
     function reviewPaymentHtml(s) {
         if (s.isRefund) return '';
         const m = s.paymentMeta || {}, line = (c, t) => `<div style="font-size:.8rem;font-weight:bold;color:${c};">${t}</div>`;
-        if (/wish/i.test(m.method || '')) return (m.groupCount > 1 ? line('#5b21b6', `🧾 فاتورة ${m.groupNo} من ${m.groupCount}، اندفعو سوا: ${Number(m.groupLBP).toLocaleString()} ل.ل`) : '') + line('#6c5ce7', '💳 Wish Money' + (m.changeLBP > 0 ? `: حوّل $${Number(m.receivedUSD).toFixed(2)}` : ''))
+        if (/wish/i.test(m.method || '')) return (m.groupCount > 1 ? line('#5b21b6', `🧾 فاتورة ${m.groupNo} من ${m.groupCount}، اندفعو سوا: ${Number(m.groupLBP).toLocaleString()} ل.ل`) : '') + line('#6c5ce7', '💳 Wish Money' + (m.changeLBP > 0 || m.cashPaidLBP > 0 ? `: حوّل $${Number(m.receivedUSD).toFixed(2)}` : ''))
+            + (m.cashPaidLBP > 0 ? line('#15803d', `💵 والباقي كاش: ${Number(m.cashPaidLBP).toLocaleString()} ل.ل`) : '')
             + (m.changeLBP > 0 ? line('#c2410c', `🔄 رجعلو كاش: ${changeText(m)}`) : '');
         const paid = [];
         if (m.receivedCashUSD > 0) paid.push('$' + Number(m.receivedCashUSD).toFixed(2));
@@ -2499,6 +2500,10 @@
         // الدين: المدفوع بيغطّي الفواتير الأولى، والباقي بيقعد عالأخيرات
         const owes = list.map(() => 0);
         let left = debt ? debt.amountUSD : 0;
+        // جزء Wish وجزء كاش: الكاش بيقعد عالفواتير الأخيرة
+        const cashIn = list.map(() => 0);
+        let restCash = debt ? 0 : Number(meta.cashPartUSD) || 0;
+        for (let i = n - 1; i >= 0 && restCash > 0.004; i--) { cashIn[i] = r2(Math.min(restCash, list[i].totalUSD)); restCash = r2(restCash - cashIn[i]); }
         for (let i = n - 1; i >= 0 && left > 0.004; i--) { owes[i] = r2(Math.min(left, list[i].totalUSD)); left = r2(left - owes[i]); }
         let balance = debt ? Number(meta.debtOldBalanceUSD) || 0 : 0;
         const group = { groupId: 'G' + Date.now().toString(36).toUpperCase(), groupCount: n, groupUSD: usd, groupLBP: lbp };
@@ -2513,7 +2518,7 @@
                 const r = list[i], who = r.phone || (r.wholesaleCustomer && r.wholesaleCustomer.phone) || '';
                 loadInvoice(r);
                 if (who in points) cachedCustomerLoyalty = { phone: who, points: points[who] };
-                const m = { method: (r.wholesaleCustomer ? 'Wholesale ' : '') + (debt && !owes[i] ? 'Cash' : kind), ...group, groupNo: i + 1 };
+                const m = { method: (r.wholesaleCustomer ? 'Wholesale ' : '') + (debt && !owes[i] ? 'Cash' : kind), ...group, groupNo: i + 1, ...(cashIn[i] > 0 ? { cashPartUSD: cashIn[i] } : {}) };
                 window.pendingDebtSale = null;
                 if (owes[i] > 0) {
                     const rest = owes[i] >= r.totalUSD - 0.004 ? r.totalLBP : Math.round(owes[i] * rate / 500) * 500;
@@ -2525,7 +2530,7 @@
                     });
                     balance += owes[i];
                 } else if (!debt && i === n - 1) { // شو دفع وشو رجعلو: عن الكل، ومكتوب عالأخيرة
-                    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP'].forEach(k => { if (meta[k] !== undefined) m[k] = meta[k]; });
+                    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'cashPaidLBP'].forEach(k => { if (meta[k] !== undefined) m[k] = meta[k]; });
                 }
                 lastPaymentMeta = m;
                 const earned = parseInt(document.getElementById('points-earned')?.innerText || '0', 10) || 0;
@@ -2569,7 +2574,7 @@
             ${list.map((r, i) => row(`فاتورة ${i + 1} <small>(${r.items.length} أصناف)</small>`, `${r.totalLBP.toLocaleString()} ل.ل`)).join('')}
             <div style="border:1px solid #000;padding:8px;text-align:center;margin-top:8px;"><div>المجموع</div>
             <div style="font-size:20px;font-weight:bold;">${g.lbp.toLocaleString()} L.L</div><div>$${g.usd.toFixed(2)}</div></div>
-            <div style="margin-top:6px;">${g.kind === 'Wish Money' ? row('💳 الدفع:', 'Wish Money', true) : paid ? row('💵 دفع:', paid) : ''}
+            <div style="margin-top:6px;">${g.kind === 'Wish Money' ? row('💳 الدفع:', 'Wish Money' + (m.cashPaidLBP > 0 ? ` $${Number(m.receivedUSD).toFixed(2)}` : ''), true) + (m.cashPaidLBP > 0 ? row('💵 كاش:', `${Number(m.cashPaidLBP).toLocaleString()} ل.ل`, true) : '') : paid ? row('💵 دفع:', paid) : ''}
             ${!g.debt && m.changeLBP > 0 ? row('🔄 الباقي للزبون:', changeText(m), true) : ''}
             ${g.debt ? row('📒 دين عالحساب:', `${Number(m.debtLBP || 0).toLocaleString()} ل.ل ($${g.debt.amountUSD.toFixed(2)})`, true) + row('🧾 مجموع الحساب:', `$${Number(m.debtNewBalanceUSD || 0).toFixed(2)}`) : ''}</div>
             <p style="text-align:center;font-weight:bold;">شكراً لزيارتكم ❤️</p></div>
@@ -2788,6 +2793,8 @@
         const typed = parseFloat(document.getElementById('wish-received')?.value) || 0, received = typed > 0 ? typed : due;
         const changeLBP = Math.max(0, Math.round((received - due) * r / 500) * 500);
         const s = { rate: r, due, received, usdIn: received, lbpIn: 0, dueLBP: t.totalLBP, changeLBP, changeUSD: Math.round(changeLBP / r * 100) / 100, short: Math.max(0, Math.round((due - received) * 100) / 100) };
+        // حوّل أقل من الفاتورة: الباقي بيدفعو كاش
+        s.cashLBP = s.short > 0 ? Math.max(0, t.totalLBP - Math.round(received * r / 500) * 500) : 0;
         s.split = splitChange(s);
         return s;
     }
@@ -2800,23 +2807,28 @@
         const box = document.getElementById('wish-change');
         if (!box) return;
         const s = getWishState(), paint = (bg, color, html) => { box.style.background = bg; box.style.color = color; box.innerHTML = html; };
-        if (s.short > 0) return paint('#fef2f2', '#dc2626', `⚠️ ناقص $${s.short.toFixed(2)}`);
+        document.getElementById('wish-confirm').textContent = s.short > 0 ? '✅ وصلوا التنين: Wish + كاش (طباعة)' : '✅ تم استلام الدفع (طباعة الإيصال)';
+        if (s.short > 0) return paint('#fff7ed', '#c2410c', `💵 خود الباقي كاش: <span style="font-size:1.3rem;font-weight:900;">${s.cashLBP.toLocaleString()} ل.ل</span> <bdi>($${s.short.toFixed(2)})</bdi>`);
         if (!s.changeLBP) return paint('#f1f5f9', '#475569', 'حوّل المبلغ بالضبط، ما في باقي');
         paint('#ecfdf5', '#059669', `✅ رجّعلو كاش من الصندوق: <span style="font-size:1.3rem;font-weight:900;">${changeText({ changeLBP: s.changeLBP, changeCashUSD: s.split.usd, changeCashLBP: s.split.lbp })}</span>`
             + (s.split.options.length > 1 ? `<div style="display:flex;gap:6px;margin-top:6px;">${s.split.options.map(u => `<button type="button" onclick="pickWishChange(${u})" style="flex:1;border:2px solid #059669;border-radius:8px;padding:4px 6px;cursor:pointer;font-family:Cairo;font-weight:bold;font-size:.8rem;${u === s.split.usd ? 'background:#059669;color:#fff;' : 'background:#fff;color:#059669;'}">${u ? (s.changeLBP - u * s.rate >= 250 ? `$${u} + ل.ل` : `$${u}`) : 'كلو ل.ل'}</button>`).join('')}</div>` : ''));
     }
+    // جزء الفاتورة اللي اندفع كاش مع الـ Wish (بيدخل الصندوق)
+    const wishCashOf = m => m && /wish/i.test(m.method || '') ? Number(m.cashPartUSD) || 0 : 0;
     // كم طلع كاش من الصندوق باقي لزبون دفع Wish
     const wishChangeOf = m => m && /wish/i.test(m.method || '') ? Number(m.changeUSD) || 0 : 0;
 
     async function confirmWishPayment() {
         const { prevUSD, prevLBP } = dueTotals(), w = getWishState();
-        if (w.short > 0 || w.received > w.due + 500) {
+        if (w.received > w.due + 500) {
             const el = document.getElementById('wish-received');
-            showToast(w.short > 0 ? `⚠️ المبلغ المحوّل ناقص $${w.short.toFixed(2)} عن الفاتورة` : '⚠️ المبلغ المحوّل كبير كتير عن الفاتورة، تأكد منو', 'warning');
+            showToast('⚠️ المبلغ المحوّل كبير كتير عن الفاتورة، تأكد منو', 'warning');
             el.focus(); el.select();
             return;
         }
-        if (addOnSale && prevUSD > 0 && !confirm(`الفاتورة السابقة ($${prevUSD.toFixed(2)}) مسجّلة بالوردية كاش، وهلق عم تندفع Wish.\nالصندوق رح يبيّن ناقص بهالمبلغ آخر النهار. ماشي؟`)) return;
+        // السابقة مسجّلة كاش من قبل: الكاش اللي وصل هلق بيغطّيها أول
+        const cents = v => Math.round(v * 100) / 100, before = addOnSale && prevUSD > 0 ? prevUSD : 0, gap = cents(Math.max(0, before - w.short));
+        if (gap > 0 && !confirm(`الفاتورة السابقة ($${prevUSD.toFixed(2)}) مسجّلة بالوردية كاش، وهلق عم تندفع Wish.\nالصندوق رح يبيّن ناقص $${gap.toFixed(2)} آخر النهار. ماشي؟`)) return;
         lastPaymentMeta = {
             method: wholesaleCustomer ? 'Wholesale Wish Money' : 'Wish Money',
             receivedUSD: w.received,
@@ -2824,6 +2836,7 @@
             changeLBP: w.changeLBP,
             changeCashUSD: w.split.usd,
             changeCashLBP: w.split.lbp,
+            ...(w.cashLBP > 0 || w.short > 0 ? { cashPartUSD: cents(Math.max(0, w.short - before)), cashPaidLBP: w.cashLBP } : {}),
             withPrevUSD: prevUSD, withPrevLBP: prevLBP
         };
         closeWishModal();
@@ -3011,7 +3024,7 @@
                 const debt = Math.min(usd, Math.max(0, Number(s.debt?.amountUSD) || 0));
                 debtUSD += debt;
                 if (s.saleType === 'wholesale' || method.includes('wholesale')) wsUSD += usd - debt;
-                else if (method.includes('wish')) wishUSD += usd;
+                else if (method.includes('wish')) { const part = Math.min(usd, wishCashOf(s.paymentMeta)); wishUSD += usd - part; cashUSD += part; }
                 else cashUSD += usd - debt;
             });
             const netUSD = (cashUSD + wishUSD + wsUSD + debtUSD) - refundsUSD;
@@ -3346,7 +3359,7 @@
                 invoiceNumber: id, employee: s.employee, saleType: s.saleType, method: (s.paymentMeta && s.paymentMeta.method) || 'Cash',
                 totalUSD: s.totalUSD, totalLBP: s.totalLBP, discountUSD: s.discountUSD, date: s.date,
                 debtUSD: Number((s.debt && s.debt.amountUSD) || (s.paymentMeta && s.paymentMeta.debtUSD)) || 0,
-                wishChangeUSD: wishChangeOf(s.paymentMeta),
+                wishChangeUSD: wishChangeOf(s.paymentMeta), wishCashUSD: wishCashOf(s.paymentMeta),
                 itemsCount: (s.items || []).reduce((n, i) => n + (Number(i.qty) || 1), 0)
             };
             if (voided.has(id)) e.voided = true;
@@ -3360,7 +3373,7 @@
             if (isVoid(s) && sales.has(of)) return; // انلغت بنفس اليوم: الفاتورة نفسها ما بتنحسب، فما منطرحها مرة تانية
             const orig = sales.get(of);
             out.push(own || {
-                invoiceNumber: id, employee: s.employee, isRefund: true, totalUSD: s.totalUSD, totalLBP: s.totalLBP, date: s.date, debtReducedUSD: debt,
+                invoiceNumber: id, employee: s.employee, isRefund: true, totalUSD: s.totalUSD, totalLBP: s.totalLBP, date: s.date, debtReducedUSD: debt, wishCashUSD: wishCashOf(s.paymentMeta),
                 method: (s.paymentMeta && s.paymentMeta.method) || (orig && orig.paymentMeta && orig.paymentMeta.method) || 'Cash'
             });
         });
@@ -3416,7 +3429,7 @@
                 s.refundsUSD += Math.abs(usd);
                 s.refundsLBP += Math.abs(Number(e.totalLBP) || Math.round(usd * rate / 500) * 500);
                 const cashOut = Math.max(0, Math.abs(usd) - (Number(e.debtReducedUSD) || 0));
-                if (!method.includes('wish')) s.cashRefundsUSD += cashOut;
+                s.cashRefundsUSD += method.includes('wish') ? Math.min(cashOut, Number(e.wishCashUSD) || 0) : cashOut;
                 return;
             }
             s.invoices++;
@@ -3427,7 +3440,9 @@
             const debt = Math.min(usd, Math.max(0, Number(e.debtUSD) || 0));
             s.debtUSD += debt;
             if (method.includes('wish')) {
-                s.wishUSD += usd;
+                const part = Math.min(usd, Number(e.wishCashUSD) || 0); // دفع جزء Wish وجزء كاش
+                s.wishUSD += usd - part;
+                s.cashUSD += part;
                 // حوّل زيادة وأخد الباقي كاش: المبيع ما بيتغيّر، بس الصندوق نقص
                 const back = Number(e.wishChangeUSD) || 0;
                 if (back > 0) { s.wishChangeUSD += back; s.wishChangeCount++; }
@@ -6331,7 +6346,7 @@
             totalLBP,
             discountUSD: totalDiscountUSD,
             debtUSD: debtInfo ? debtInfo.amountUSD : 0,
-            wishChangeUSD: wishChangeOf(paymentMetaObj),
+            wishChangeUSD: wishChangeOf(paymentMetaObj), wishCashUSD: wishCashOf(paymentMetaObj),
             itemsCount: currentCartCopy.reduce((s, i) => s + (Number(i.qty) || 1), 0),
             date: new Date().toISOString()
         });
@@ -6886,7 +6901,9 @@
                     <div class="info-row" style="font-weight:bold;">
                         <span>💳 طريقة الدفع:</span>
                         <span>Wish Money</span>
-                    </div>${lastPaymentMeta.changeLBP > 0 ? `
+                    </div>${lastPaymentMeta.cashPaidLBP > 0 ? `
+                    <div class="info-row"><span>📲 المبلغ المحوّل:</span> <span>$${Number(lastPaymentMeta.receivedUSD).toFixed(2)}</span></div>
+                    <div class="info-row"><span>💵 والباقي كاش:</span> <span>${Number(lastPaymentMeta.cashPaidLBP).toLocaleString()} ل.ل</span></div>` : ''}${lastPaymentMeta.changeLBP > 0 ? `
                     <div class="info-row"><span>📲 المبلغ المحوّل:</span> <span>$${Number(lastPaymentMeta.receivedUSD).toFixed(2)}</span></div>
                     <div class="info-row" style="font-weight:bold;"><span>🔄 الباقي للزبون كاش:</span> <span>${changeText(lastPaymentMeta)}</span></div>` : ''}`;
             } else if (lastPaymentMeta.receivedUSD > 0 && !(lastPaymentMeta.debtUSD > 0)) {

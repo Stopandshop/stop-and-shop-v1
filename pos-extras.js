@@ -1584,7 +1584,7 @@ function getLocalSalesJournal() {
 function compactPayment(m) {
     if (!m) return null;
     const o = { method: m.method || '' };
-    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'debtUSD', 'debtLBP', 'withPrevUSD', 'withPrevLBP', 'groupNo', 'groupCount', 'groupUSD', 'groupLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
+    ['receivedUSD', 'receivedCashUSD', 'receivedLBP', 'changeUSD', 'changeLBP', 'changeCashUSD', 'changeCashLBP', 'cashPartUSD', 'cashPaidLBP', 'debtUSD', 'debtLBP', 'withPrevUSD', 'withPrevLBP', 'groupNo', 'groupCount', 'groupUSD', 'groupLBP'].forEach(k => { if (Number(m[k]) > 0) o[k] = Number(m[k]); });
     return o;
 }
 

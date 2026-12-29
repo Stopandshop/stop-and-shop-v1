@@ -870,20 +870,20 @@ async function cancelInvoice(i) {
         const entry = shift.find(e => !e.isRefund && !e.kind && String(e.invoiceNumber) === inv);
         const debt = Math.min(usd, Math.max(0, Number(entry?.debtUSD ?? (cloud || s).debt?.amountUSD) || 0));
         const method = String((s.paymentMeta && s.paymentMeta.method) || entry?.method || 'Cash');
-        const cash = Math.max(0, usd - debt);
+        const cash = Math.max(0, usd - debt), cashPart = wishCashBack(s, cash);
         const today = localDateKey(new Date()), sameDay = !!entry && localDateKey(entry.date) === today;
         const wishBack = sameDay ? Number(entry.wishChangeUSD) || 0 : 0; // الفاتورة الملغاة ما بتنحسب أبداً، فالباقي لازم يرجع عالصندوق
         const names = (s.items || []).slice(0, 8).map(it => `• ${it.name || 'صنف'} × ${qtyText(it)}`).join('\n') + ((s.items || []).length > 8 ? `\n... و${s.items.length - 8} أصناف كمان` : '');
         if (!confirm(`🗑️ إلغاء الفاتورة #${inv} كلها؟\n${names}\n\nالمجموع: $${usd.toFixed(2)} (${lbp.toLocaleString()} ل.ل)\n` +
             (debt > 0 ? `منها دين بينشال عن الزبون: $${debt.toFixed(2)}\n` : '') +
             (wishBack > 0 ? `الزبون حوّل $${(cash + wishBack).toFixed(2)} Wish وأخد $${wishBack.toFixed(2)} باقي كاش: خود منو الكاش ورجّعلو كل المبلغ Wish\n`
-                : cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${/wish/i.test(method) ? ' (Wish)' : ''}\n` : '') +
+                : cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${/wish/i.test(method) ? wishBackText(cash, cashPart) : ''}\n` : '') +
             `\n${sameDay ? 'بتنقص من الوردية' : 'هالفاتورة مش من وردية اليوم على هالجهاز: بتنطرح من وردية اليوم كمرتجع'}، والكميات بترجع للمخزون.`)) return;
 
         const at = new Date().toISOString(), deltas = {};
         const items = (s.items || []).map(it => ({ productId: it.productId || '', name: it.name || '', barcode: it.barcode || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0, cost: Number(it.cost) || 0, isManual: !!it.isManual }));
         items.forEach(it => { const p = it.isManual ? null : voidLocalProduct(it); if (p) deltas[p.id] = (deltas[p.id] || 0) + it.qty; });
-        const move = { id: voidId(inv), uid: tId('V'), type: 'void', invoice: inv, employee: currentEmployee, at, valueUSD: usd, valueLBP: lbp, localDeltas: deltas };
+        const move = { id: voidId(inv), uid: tId('V'), type: 'void', invoice: inv, employee: currentEmployee, at, valueUSD: usd, valueLBP: lbp, cashPartUSD: cashPart, localDeltas: deltas };
         if (!setStockMoves([...getStockMoves(), move])) return;
 
         if (sameDay) {
@@ -894,11 +894,11 @@ async function cancelInvoice(i) {
                 return;
             }
         } else {
-            recordShiftSale({ invoiceNumber: move.id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -usd, totalLBP: -lbp, debtReducedUSD: debt, date: at });
+            recordShiftSale({ invoiceNumber: move.id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -usd, totalLBP: -lbp, debtReducedUSD: debt, wishCashUSD: cashPart, date: at });
         }
-        recordLocalSale({ invoiceNumber: move.id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method }, items, totalUSD: -usd, totalLBP: -lbp, date: at });
+        recordLocalSale({ invoiceNumber: move.id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method, cashPartUSD: cashPart }, items, totalUSD: -usd, totalLBP: -lbp, date: at });
         if (addOnSale && addOnSale.root === inv) clearAddOn();
-        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${(cash + wishBack).toFixed(2)}${wishBack > 0 ? ` Wish وخود منو $${wishBack.toFixed(2)} كاش` : ''}` : ''), 'success');
+        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${(cash + wishBack).toFixed(2)}${wishBack > 0 ? ` Wish وخود منو $${wishBack.toFixed(2)} كاش` : cashPart > 0 ? wishBackText(cash, cashPart) : ''}` : ''), 'success');
         await new Promise(r => setTimeout(r, 60));
         await renderReviewInvoices();
         processStockMoves();
@@ -991,7 +991,7 @@ async function commitVoidMove(move) {
         (fd.items || []).forEach((it, i) => { returnedQty[i] = Number(it.qty) || 1; });
         tx.update(saleRef, { returnedQty, refundedUSD: Number(fd.totalUSD) || 0, pointsReturned: uSnap && uSnap.exists ? earned : 0, debtRefundedUSD: debtCut,
             refunded: true, refundedAt: now(), voided: true, voidedBy: move.employee || '', voidedAt: move.at });
-        tx.set(voidRef, { invoiceNumber: move.id, voidUid: move.uid, refundOf: move.invoice, isRefund: true, isVoid: true, items: fd.items || [], employee: move.employee || '',
+        tx.set(voidRef, { invoiceNumber: move.id, voidUid: move.uid, refundOf: move.invoice, isRefund: true, isVoid: true, items: fd.items || [], employee: move.employee || '', paymentMeta: { method: (fd.paymentMeta && fd.paymentMeta.method) || 'Cash', ...(move.cashPartUSD > 0 ? { cashPartUSD: move.cashPartUSD } : {}) },
             totalUSD: -(Number(fd.totalUSD) || 0), totalLBP: -(Number(fd.totalLBP) || 0), date: move.at, time: now() });
         return true;
     });
@@ -1032,6 +1032,9 @@ function rfState(s, back) {
     const backUSD = Math.max(recUSD, Number(s.refundedUSD) || 0);
     return { left, voided, backUSD, backLBP: backUSD > recUSD + 0.01 ? -1 : recLBP, some: !voided && items.some((it, i) => left[i] < rfQty(it)), done: !left.some(q => q > 0) };
 }
+// فاتورة اندفعت Wish وكاش: المرتجع بيرجع من الكاش أول، وبعدو Wish
+const wishCashBack = (s, usd, before = 0) => xRound2(Math.min(usd, Math.max(0, wishCashOf(s.paymentMeta) - before)));
+const wishBackText = (usd, cash) => cash > 0 ? ` (كاش $${cash.toFixed(2)}${usd - cash > 0.004 ? ` + Wish $${(usd - cash).toFixed(2)}` : ''})` : ' (Wish)';
 // قيمة المرتجع: سعر الصنف × الكمية بنفس نسبة خصم الفاتورة. وإذا رجع كل الباقي، بيرجع الباقي من المبلغ بالظبط
 function rfMoney(s, st, pick) {
     const items = s.items || [], usdAll = Number(s.totalUSD) || 0, lbpAll = Number(s.totalLBP) || 0;
@@ -1229,21 +1232,22 @@ async function submitRefund() {
         if (picks.some(([i, q]) => q > st.left[i])) { showToast('⚠️ انرجع من هالفاتورة من قبل — شوف الباقي', 'warning'); await reloadRefunds(); return; }
         const m = rfMoney(s, st, want), items = s.items || [];
         const method = String((s.paymentMeta && s.paymentMeta.method) || getShiftEntries().find(e => !e.isRefund && !e.kind && String(e.invoiceNumber) === inv)?.method || 'Cash');
+        const cashPart = wishCashBack(s, m.cash, st.backUSD);
         const names = picks.slice(0, 10).map(([i, q]) => `• ${items[i].name || 'صنف'} × ${q}`).join('\n') + (picks.length > 10 ? `\n... و${picks.length - 10} أصناف كمان` : '');
         if (!confirm(`↩️ إرجاع من الفاتورة #${inv}:\n${names}\n\nقيمة المرتجع: $${m.usd.toFixed(2)} (${m.lbp.toLocaleString()} ل.ل)\n` +
-            (m.debtCut > 0 ? `بينقص من دينه: $${m.debtCut.toFixed(2)}\n` : '') + (m.cash > 0 ? `رجّع للزبون: $${m.cash.toFixed(2)}${/wish/i.test(method) ? ' (Wish)' : ''}\n` : '') +
+            (m.debtCut > 0 ? `بينقص من دينه: $${m.debtCut.toFixed(2)}\n` : '') + (m.cash > 0 ? `رجّع للزبون: $${m.cash.toFixed(2)}${/wish/i.test(method) ? wishBackText(m.cash, cashPart) : ''}\n` : '') +
             '\nبينطرح من وردية اليوم، والكميات بترجع للمخزون.')) return;
 
         const at = new Date().toISOString(), id = `RET-${inv}-R${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase().padEnd(3, '0')}`, deltas = {};
         const lines = picks.map(([i, q]) => { const it = items[i]; return { line: Number(i), productId: it.productId || '', name: it.name || '', barcode: it.barcode || '', qty: q, price: Number(it.price) || 0, cost: Number(it.cost) || 0, isManual: !!it.isManual }; });
         lines.forEach(it => { const p = it.isManual ? null : voidLocalProduct(it); if (p) deltas[p.id] = (deltas[p.id] || 0) + it.qty; });
-        const move = { id, uid: id, type: 'refund', invoice: inv, employee: currentEmployee, at, lines, valueUSD: m.usd, valueLBP: m.lbp, debtCut: m.debtCut, debtKey: m.debtKey,
+        const move = { id, uid: id, type: 'refund', invoice: inv, employee: currentEmployee, at, lines, valueUSD: m.usd, valueLBP: m.lbp, cashPartUSD: cashPart, debtCut: m.debtCut, debtKey: m.debtKey,
             debtName: (s.debt && s.debt.name) || '', debtPhone: (s.debt && s.debt.phone) || '', localDeltas: deltas };
         if (!setStockMoves([...getStockMoves(), move])) return;
-        recordShiftSale({ invoiceNumber: id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -m.usd, totalLBP: -m.lbp, debtReducedUSD: m.debtCut, date: at });
-        recordLocalSale({ invoiceNumber: id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method }, items: lines, totalUSD: -m.usd, totalLBP: -m.lbp, date: at });
+        recordShiftSale({ invoiceNumber: id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -m.usd, totalLBP: -m.lbp, debtReducedUSD: m.debtCut, wishCashUSD: cashPart, date: at });
+        recordLocalSale({ invoiceNumber: id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method, cashPartUSD: cashPart }, items: lines, totalUSD: -m.usd, totalLBP: -m.lbp, date: at });
         if (m.debtCut > 0) debtsChanged();
-        showToast(`↩️ تم الإرجاع` + (m.cash > 0 ? ` — رجّع للزبون ${m.debtCut > 0 ? '$' + m.cash.toFixed(2) : m.lbp.toLocaleString() + ' ل.ل'}` : '') + (m.debtCut > 0 ? ` — نقص دينه $${m.debtCut.toFixed(2)}` : ''), 'success');
+        showToast(`↩️ تم الإرجاع` + (m.cash > 0 ? ` — رجّع للزبون ${m.debtCut > 0 ? '$' + m.cash.toFixed(2) : m.lbp.toLocaleString() + ' ل.ل'}${cashPart > 0 ? wishBackText(m.cash, cashPart) : ''}` : '') + (m.debtCut > 0 ? ` — نقص دينه $${m.debtCut.toFixed(2)}` : ''), 'success');
         rfPick = {};
         await reloadRefunds();
         processStockMoves();
@@ -1310,7 +1314,7 @@ async function commitRefundMove(move) {
         tx.update(saleRef, { returnedQty, refundedUSD: xRound2(prevUSD + move.valueUSD), pointsReturned: already + ptsBack,
             debtRefundedUSD: xRound2((Number(fd.debtRefundedUSD) || 0) + debtCut), refunded: full, refundedAt: now() });
         tx.set(backRef, { invoiceNumber: move.id, refundOf: move.invoice, isRefund: true, isPartial: !full || Object.keys(before).length > 0, items: lines,
-            employee: move.employee || '', saleType: fd.saleType || 'retail', paymentMeta: { method: (fd.paymentMeta && fd.paymentMeta.method) || 'Cash' },
+            employee: move.employee || '', saleType: fd.saleType || 'retail', paymentMeta: { method: (fd.paymentMeta && fd.paymentMeta.method) || 'Cash', ...(move.cashPartUSD > 0 ? { cashPartUSD: move.cashPartUSD } : {}) },
             totalUSD: -move.valueUSD, totalLBP: -move.valueLBP, date: move.at, time: now() });
         return true;
     });
@@ -1852,7 +1856,7 @@ function pushCustomerDisplay(force) {
     cdTimer = setTimeout(() => {
         const t = getCurrentInvoiceTotals(), d = dueTotals();
         tWrite(T_LS.cdData, {
-            type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex',
+            type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex', ...(w => w && w.short > 0 ? { wishUSD: w.received, wishCashLBP: w.cashLBP } : {})(document.getElementById('wishPayModal')?.style.display === 'flex' && getWishState()),
             items: (d.prevUSD && (cart.length || billGroup.length) ? [{ name: billGroup.length ? `فواتير قبل (${billGroup.length})` : 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
             subtotalUSD: t.subtotal + d.prevUSD, discountUSD: t.totalDiscountUSD, totalUSD: d.totalUSD, totalLBP: d.totalLBP,
             offers: (t.offerLines || []).map(o => `${o.name}: ${o.label}`)

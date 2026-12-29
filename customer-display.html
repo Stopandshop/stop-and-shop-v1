@@ -152,8 +152,8 @@
         if (!items.length) { show('idle'); return; }
 
         if (d.wish) {
-            document.getElementById('wish-usd').textContent = usd(d.totalUSD);
-            document.getElementById('wish-lbp').textContent = lbp(d.totalLBP);
+            document.getElementById('wish-usd').textContent = usd(d.wishUSD || d.totalUSD);
+            document.getElementById('wish-lbp').textContent = d.wishUSD ? 'والباقي كاش: ' + lbp(d.wishCashLBP) : lbp(d.totalLBP);
             show('wish');
             return;
         }

@@ -187,6 +187,61 @@ function saveSheetPrices() {
     showToast(`✅ انحفظت أسعار ${rows.length} صنف`, 'success');
 }
 
+// ============================================================
+// 🖨️ ورقة الميزان: كل أصناف الفلت بأسعار النظام، جاهزة للطباعة A4
+// ============================================================
+const SHEET_HIDE = 'stopshop_sheet_hidden';
+const SHEET_GROUPS = ['مكسرات وبزورات', 'أجبان ولحوم باردة', 'أصناف تانية'];
+function scaleSheetItems() {
+    const clean = n => String(n || '').replace(/\(بالكيلو\)/, '').replace(/^\s*وقي[ةه]\s*/, '').replace(/(\s+|\s*1\s*)(كيلو|كلغ|كلغم|ك)\s*$/, '').replace(/\s*200\s*[غع]\s*$/, '').trim();
+    return products.map(p => {
+        const base = ProductSync.looseGrams(p), price = parseFloat(p.price) || 0;
+        if ((base !== 200 && base !== 1000) || !(price > 0)) return null;
+        const label = ProductSync.isKilo(p), oz = Number(p.ouncePrice) || 0, at = g => looseMath(price, base, g, 0, oz).lbp;
+        const cat = String(p.category || '');
+        return { id: String(p.id), code: label ? 'ملصق' : String(p.barcode), name: clean(p.name) || p.name, kilo: at(1000),
+            ounce: label || /حبوب|مخبوزات/.test(cat) || /^ورق /.test(p.name) ? 0 : at(200),
+            group: /مكسرات/.test(cat) || /^ذرة/.test(p.name) ? 0 : /أجبان|مجمدات/.test(cat) || /ماز[و]?ريلا|موز/.test(p.name) || label ? 1 : 2, label };
+    }).filter(Boolean).sort((a, b) => a.group - b.group || a.label - b.label || a.name.localeCompare(b.name, 'ar'));
+}
+function openScaleSheet() {
+    const hidden = new Set(tRead(SHEET_HIDE, [])), items = scaleSheetItems(), wait = sheetRows().filter(r => !r.down).length;
+    const n = v => v ? v.toLocaleString('en-US') : '—';
+    xModal('scaleSheet', '🖨️ ورقة الميزان', `
+        ${wait ? `<div style="background:#fff7ed;border:2px solid #fdba74;border-radius:12px;padding:10px;margin-bottom:10px;font-weight:800;color:#9a3412;">⚠️ في ${wait} سعر بالنظام بعدو أرخص من الورقة القديمة، ورح ينطبع هيك. <a href="#" onclick="xCloseModal('scaleSheet');openSheetPrices();return false;">صلّحهم أول</a></div>` : ''}
+        <button type="button" onclick="printScaleSheet()" style="${X_BTN}background:#0f766e;width:100%;padding:12px;font-size:1.05rem;">🖨️ افتح الورقة للطباعة</button>
+        <p style="font-weight:700;color:#475569;margin:10px 0 4px;">شيل الصح عن أي صنف ما بدك ياه عالورقة (بينحفظ للمرة الجاية).</p>
+        ${items.map((x, i) => `${!i || items[i - 1].group !== x.group ? `<h4 style="margin:12px 0 2px;color:#0f766e;">${SHEET_GROUPS[x.group]}</h4>` : ''}<label style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid #e2e8f0;font-weight:700;">
+            <input type="checkbox" data-print="${xEsc(x.id)}" ${hidden.has(x.id) ? '' : 'checked'} style="width:19px;height:19px;"><span style="width:48px;color:#64748b;">${xEsc(x.code)}</span><span style="flex:1;">${xEsc(x.name)}</span><span>${n(x.kilo)}</span><span style="width:80px;text-align:left;color:#0f766e;">${n(x.ounce)}</span></label>`).join('')}`, 620);
+}
+function printScaleSheet() {
+    const boxes = [...document.querySelectorAll('[data-print]')], off = boxes.filter(b => !b.checked).map(b => b.dataset.print), hide = new Set(off);
+    tWrite(SHEET_HIDE, off);
+    const items = scaleSheetItems().filter(x => !hide.has(x.id));
+    if (!items.length) { showToast('⚠️ ما في أصناف عالورقة', 'warning'); return; }
+    const win = window.open('', '_blank', 'width=900,height=900');
+    if (!win) { alert('المتصفح منع النافذة — اسمح بالنوافذ المنبثقة'); return; }
+    win.document.write(scaleSheetHTML(items));
+    win.document.close();
+    xCloseModal('scaleSheet');
+}
+function scaleSheetHTML(items) {
+    const n = v => v ? v.toLocaleString('en-US') : '—', day = new Date().toLocaleDateString('en-GB');
+    const page = g => {
+        const list = items.filter(x => x.group === g);
+        return list.length ? `<section><h1><span>STOP &amp; SHOP</span>${SHEET_GROUPS[g]}<small>${day}</small></h1><table><thead><tr><th class="c">الكود</th><th>الصنف</th><th class="p">سعر الكيلو</th><th class="p">سعر الوقية</th></tr></thead><tbody>${list.map(x =>
+            `<tr><td class="c">${xEsc(x.code)}</td><td>${xEsc(x.name)}</td><td class="p">${n(x.kilo)}</td><td class="p">${n(x.ounce)}</td></tr>`).join('')}</tbody></table></section>` : '';
+    };
+    return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ورقة الميزان ${day}</title><style>
+        @page{size:A4;margin:10mm}*{box-sizing:border-box}body{font-family:Cairo,Tahoma,Arial,sans-serif;margin:0 auto;max-width:190mm;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        section{break-after:page;padding-top:4mm}section:last-of-type{break-after:auto}h1{font-size:20pt;margin:0 0 4mm;display:flex;justify-content:space-between;align-items:center}h1 span{font-size:13pt}h1 small{font-size:11pt;color:#555}
+        table{width:100%;border-collapse:collapse;font-size:15pt;font-weight:700}th{background:#4d9a2a;color:#fff;padding:2mm}td{border:1px solid #bbb;padding:1.7mm 3mm}tr{break-inside:avoid}tbody tr:nth-child(even){background:#ececec}
+        .c,.p{text-align:center;white-space:nowrap}.c{width:24mm}td.c{font-size:17pt;font-weight:900}.p{width:40mm}td.p{direction:ltr}
+        .bar{text-align:center;padding:12px;background:#f1f5f9}.bar button{font:900 17px Cairo,Tahoma;padding:10px 26px;border:0;border-radius:10px;background:#0f766e;color:#fff;cursor:pointer}.bar p{margin:6px 0 0;font-size:13px}
+        @media print{.bar{display:none}}</style></head><body>
+        <div class="bar"><button onclick="window.print()">🖨️ اطبع</button><p>اختار طابعة A4. إذا طلعت عطابعة الإيصالات لحالها، اكبس Ctrl + Shift + P واختار الطابعة.</p></div>${[0, 1, 2].map(page).join('')}</body></html>`;
+}
+
 function editLoose(i) { if (cart[i]) openLoose(liveOf(cart[i]), i); }
 
 // ============================================================
@@ -1848,6 +1903,7 @@ function openToolsHub() {
             ${card('🖥️', 'شاشة الزبون', 'افتحها عالشاشة التانية: الزبون بيشوف الأصناف والمجموع', "xCloseModal('toolsHub');openCustomerDisplay()")}
             ${card('🧀', 'أسعار الجبنة بالكيلو', 'سعر واحد لكل نوع، والوزن من الملصق', "xCloseModal('toolsHub');openKiloList()", '', '#0f766e')}
             ${!localStorage.getItem('stopshop_sheet_prices_done') && sheetRows().length ? card('📋', 'أسعار ورقة الميزان', 'حط أسعار الورقة عالأصناف الأرخص منها', "xCloseModal('toolsHub');openSheetPrices()", sheetRows().length, '#0f766e') : ''}
+            ${card('🖨️', 'ورقة الميزان', 'اطبع أسعار الفلت (كيلو ووقية) من النظام', "xCloseModal('toolsHub');openScaleSheet()", '', '#0f766e')}
             ${card('⚖️', 'إعدادات الميزان', 'ملصقات الوزن/السعر (2x...)', "xCloseModal('toolsHub');openScaleSettings()")}
             ${card('🎁', 'إعداد نقاط الولاء', `هلق: كل ${getPointsRate()} نقطة = $1`, "setPointsRate()")}
             ${card('🖨️', 'الطباعة المباشرة', 'الإيصال بيطلع بلا نافذة الطباعة', "showSilentPrintHelp()")}

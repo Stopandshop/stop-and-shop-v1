@@ -39,7 +39,7 @@ function guessGrams(name) {
 }
 // أصناف رقمها قصير (من عنا، مش باركود معمل) وإلها وزن: بيطلع حدها زر ⚖️
 function canBeLoose(p) {
-    return !!p && !p.isManual && (p.looseGrams > 0 || (/^\d{1,4}$/.test(String(p.barcode || '').trim()) && (guessGrams(p.name) > 0 || p.category === 'مكسرات')));
+    return !!p && !p.isManual && (ProductSync.looseGrams(p) > 0 || (/^\d{1,4}$/.test(String(p.barcode || '').trim()) && (guessGrams(p.name) > 0 || p.category === 'مكسرات')));
 }
 function looseMath(price, base, grams, lbp) {
     const qty = Math.round((lbp > 0 ? lbp / xRate() / price : grams / base) * 10000) / 10000;
@@ -61,7 +61,7 @@ function putLoose(p, m, index = -1, price = 0) {
 function openLoose(p, index = -1) {
     const line = cart[index], price = (line && Number(line.price)) || resolveUnitPriceForCurrentMode(p);
     if (!(price > 0)) { showToast(`⚠️ ${p.name}: ما إلو سعر`, 'error'); return; }
-    looseNow = { p, index, price, base: Number(p.looseGrams) || guessGrams(p.name) || 200, src: 'g' };
+    looseNow = { p, index, price, base: ProductSync.looseGrams(p) || guessGrams(p.name) || 200, src: 'g' };
     const input = 'width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font:900 1.5rem Cairo,sans-serif;text-align:center;';
     xModal('looseModal', `⚖️ ${xEsc(p.name)}`, `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -113,7 +113,7 @@ function saveLoose(grams = 0) {
     looseNow = null;
     xCloseModal('looseModal');
     putLoose(s.p, r, s.index, s.index >= 0 ? s.price : 0);
-    if (s.p.id && (Number(s.p.looseGrams) || 0) !== keep) saveProductFields(s.p.id, { looseGrams: keep });
+    if (s.p.id && s.p.looseGrams !== keep && (keep || ProductSync.looseGrams(s.p))) saveProductFields(s.p.id, { looseGrams: keep });
 }
 function editLoose(i) { if (cart[i]) openLoose(liveOf(cart[i]), i); }
 
@@ -271,8 +271,8 @@ async function saveKiloRow(i, next) {
 function addProductWithQty(code, n) {
     if (n >= 1 && n <= 99 && n % 1 === 0 && tryKiloLabel(code, n)) return;
     const p = findMatchingProduct(code), price = p ? resolveUnitPriceForCurrentMode(p) : 0;
-    if (canBeLoose(p) && price > 0 && n > 0 && (n >= 5000 || n % 1 || p.looseGrams > 0)) {
-        const base = Number(p.looseGrams) || guessGrams(p.name) || 200;
+    if (canBeLoose(p) && price > 0 && n > 0 && (n >= 5000 || n % 1 || ProductSync.looseGrams(p) > 0)) {
+        const base = ProductSync.looseGrams(p) || guessGrams(p.name) || 200;
         putLoose(p, looseMath(price, base, n * base, n >= 5000 ? n : 0));
         return;
     }
@@ -567,7 +567,7 @@ function recvAddProduct(p, qty = 1) {
     if (!p) return;
     const ex = recvLines.find(l => String(l.productId) === String(p.id));
     if (ex) ex.qty = Math.round((ex.qty + qty) * 1000) / 1000;
-    else recvLines.push({ ...(p.looseGrams > 0 ? { loose: true } : {}), productId: String(p.id), name: p.name || '', barcode: p.barcode || '', qty, cost: Number(p.cost) || 0, expiry: '', oldStock: Number(p.stock) || 0 });
+    else recvLines.push({ ...(ProductSync.looseGrams(p) > 0 ? { loose: true } : {}), productId: String(p.id), name: p.name || '', barcode: p.barcode || '', qty, cost: Number(p.cost) || 0, expiry: '', oldStock: Number(p.stock) || 0 });
     recvRender();
 }
 function recvAddFromSearch() {

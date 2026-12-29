@@ -523,6 +523,11 @@
         return { count: prog.ids.length };
     }
 
+    // أكواد الفلت المعلّقة حد الميزان (29/12/2026): بتفتح نافذة الوزن لحالها. الأصفار بتفرق: 0172 غير 172
+    const LOOSE_CODES = {};
+    [[1000, '0101 0113 0114 0117 0118 0141 0142 0131 097 098 099 0172 182 068 0159 29 30 163 164 3 4 5 6 7 16 17'],
+        [200, '170 171 172 173 174 175 0100 024 178 54 55 180 188 11 53 0127 0147']].forEach(([g, l]) => l.split(' ').forEach(c => { LOOSE_CODES[c] = g; }));
+
     // اسم وسعر كيلو مقترحين من القطع القديمة (الأحدث بيغلب)
     function kiloGuess(set) {
         const top = f => { const m = {}; set.forEach(o => { const v = f(o.p); if (v) m[v] = (m[v] || 0) + 1; }); return Object.keys(m).sort((a, b) => m[b] - m[a])[0] || ''; };
@@ -579,6 +584,13 @@
         /** حقول يجب إضافتها لكل كتابة على مستند منتج */
         stamp() {
             return { syncAt: firebase.firestore.FieldValue.serverTimestamp(), lastUpdated: Date.now() };
+        },
+
+        /** ⚖️ السعر لكم غرام (0 = مش فلت). اللي انحفظ عالصنف بيغلب، وإلا لائحة أكواد المحل */
+        looseGrams(p) {
+            if (!p || p.isManual) return 0;
+            if (p.looseGrams !== undefined && p.looseGrams !== null) return Number(p.looseGrams) || 0;
+            return LOOSE_CODES[String(p.barcode || '').trim()] || 0;
         },
 
         // ---------- 🧀 ملصقات الجبنة: 27 + رقم الصنف (5) + الوزن بالغرام (5) + رقم التحقق ----------

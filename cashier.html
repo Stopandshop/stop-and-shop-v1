@@ -4983,7 +4983,7 @@
     function addQuickCatalogProduct(productId) {
         const p = (Array.isArray(products) ? products : []).find(x => String(x.id) === String(productId));
         if (!p) { showToast('لم يتم العثور على المنتج؛ انتظر تحديث قائمة المنتجات.', 'warning'); return; }
-        if (p.looseGrams > 0) { closeQuickItemModal(); openLoose(p); return; } // ⚖️ فلت
+        if (ProductSync.looseGrams(p) > 0) { closeQuickItemModal(); openLoose(p); return; } // ⚖️ فلت
         const available = quickAvailable(p);
         const existing = cart.find(c => String(c.id) === String(p.id) && !c.isManual);
         if (available <= 0 || (existing && existing.qty >= available)) {
@@ -5460,7 +5460,7 @@
         if (typeof warnIfExpiring === 'function') { try { warnIfExpiring(p); } catch (e) {} }
 
         // ⚖️ صنف فلت: بالغرام أو بالمبلغ
-        if (p.looseGrams > 0) { clearBarcodeInput(); openLoose(p); return; }
+        if (ProductSync.looseGrams(p) > 0) { clearBarcodeInput(); openLoose(p); return; }
 
         const unitPrice = resolveUnitPriceForCurrentMode(p);
         const retailPrice = parseFloat(p.price) || 0;

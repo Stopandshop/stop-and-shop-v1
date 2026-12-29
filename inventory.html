@@ -930,7 +930,7 @@ function pickProduct(id) {
 }
 
 // 🧀 ملصق جبنة: كل مسحة بتزيد وزن القطعة عالصنف
-const isLoose = p => !!p && Number(p.looseGrams) > 0;
+const isLoose = p => ProductSync.looseGrams(p) > 0;
 const readQty = (raw, p) => isLoose(p) ? Math.round(parseFloat(raw) * 1000) / 1000 : parseInt(raw, 10);
 function countKiloLabel(code) {
     const l = ProductSync.kiloLabel(code);

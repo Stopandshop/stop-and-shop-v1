@@ -155,16 +155,16 @@ async function editOunce() {
 // [الكود، سعر النظام بالألف حسب الورقة، سعر الوقية بالألف إذا مش الكيلو ÷ 5]
 // ============================================================
 const SHEET = [['0113', 1200], ['0114', 900], ['0117', 500, 110], ['0131', 325], ['0141', 380, 80], ['0142', 390, 80], ['098', 380, 80], ['099', 380, 80],
-    ['182', 420, 90], ['068', 290, 70], ['0159', 280, 60], ['29', 1300], ['5', 1400], ['3', 800], ['6', 675], ['16', 1440], ['17', 1440], ['175', 485, 0, true]];
+    ['182', 420, 90], ['068', 290, 70], ['0159', 280, 60], ['29', 1300], ['5', 1400], ['3', 800], ['6', 675], ['16', 1440], ['17', 1440], ['175', 600, 0, true]];
 function sheetRows() {
-    return SHEET.map(([code, k, oz, down]) => {
+    return SHEET.map(([code, k, oz, exact]) => {
         const p = findMatchingProduct(code);
         if (!p || !(p.price > 0)) return null;
         const now = p.price * xRate(), to = k * 1000, usd = v => Math.round(v / xRate() * 10000) / 10000, f = {};
-        // النظام أغلى من الورقة: منتركو (إلا 175 اللي انطلب بالاسم)
-        if (now < to - 1000 || (down && now > to + 1000)) Object.assign(f, { price: usd(to), priceLBP: to });
+        // النظام أغلى من الورقة: منتركو (إلا 175: سعرو مؤكد 600,000 للوقية)
+        if (now < to - 1000 || (exact && xLBP(p.price) !== to)) Object.assign(f, { price: usd(to), priceLBP: to });
         if (oz && Math.abs((Number(p.ouncePrice) || 0) * xRate() - oz * 1000) > 500) f.ouncePrice = usd(oz * 1000);
-        return Object.keys(f).length ? { p, code, f, now: xLBP(p.price), to, oz, down } : null;
+        return Object.keys(f).length ? { p, code, f, now: xLBP(p.price), to, oz } : null;
     }).filter(Boolean);
 }
 async function openSheetPrices() {
@@ -173,16 +173,16 @@ async function openSheetPrices() {
     xModal('sheetModal', '📋 أسعار ورقة الميزان', `
         <p style="margin-top:0;font-weight:700;color:#475569;">شيل الصح عن أي سعر ما بدك ياه. الأسعار اللي النظام فيها أغلى من الورقة متروكة.</p>
         ${sheetRows().map(r => `<label style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #e2e8f0;font-weight:700;">
-            <input type="checkbox" data-sheet="${r.code}" ${r.down ? '' : 'checked'} style="width:20px;height:20px;">
+            <input type="checkbox" data-sheet="${r.code}" checked style="width:20px;height:20px;">
             <span style="width:46px;color:#64748b;">${r.code}</span><span style="flex:1;">${xEsc(r.p.name)}</span>
-            <span style="text-align:left;">${r.f.price ? `<s style="color:#94a3b8;">${n(r.now)}</s> ← <b style="color:${r.down ? '#dc2626' : '#0f766e'};">${n(r.to)}</b>${r.now * 1.5 < r.to ? ' <span style="color:#dc2626;">⚠️ فرق كبير</span>' : ''}` : ''}${r.f.ouncePrice ? `<div>الوقية: ${n(r.oz * 1000)}</div>` : ''}</span></label>`).join('')}
+            <span style="text-align:left;">${r.f.price ? `<s style="color:#94a3b8;">${n(r.now)}</s> ← <b style="color:#0f766e;">${n(r.to)}</b>${r.now * 1.5 < r.to ? ' <span style="color:#dc2626;">⚠️ فرق كبير</span>' : ''}` : ''}${r.f.ouncePrice ? `<div>الوقية: ${n(r.oz * 1000)}</div>` : ''}</span></label>`).join('')}
         <button type="button" onclick="saveSheetPrices()" style="${X_BTN}background:#0f766e;width:100%;margin-top:10px;padding:12px;font-size:1.05rem;">💾 احفظ اللي عليهم صح</button>`, 620);
 }
 function saveSheetPrices() {
     const on = new Set([...document.querySelectorAll('[data-sheet]:checked')].map(x => x.dataset.sheet));
     const rows = sheetRows().filter(r => on.has(r.code));
     rows.forEach(r => { const f = { ...r.f, updatedAt: Date.now() }; Object.assign(r.p, f); saveProductFields(r.p.id, f); });
-    localStorage.setItem('stopshop_sheet_prices_done', '1');
+    localStorage.setItem('stopshop_sheet_prices_done2', '1');
     xCloseModal('sheetModal');
     showToast(`✅ انحفظت أسعار ${rows.length} صنف`, 'success');
 }
@@ -205,7 +205,7 @@ function scaleSheetItems() {
     }).filter(Boolean).sort((a, b) => a.group - b.group || a.label - b.label || a.name.localeCompare(b.name, 'ar'));
 }
 function openScaleSheet() {
-    const hidden = new Set(tRead(SHEET_HIDE, [])), items = scaleSheetItems(), wait = sheetRows().filter(r => !r.down).length;
+    const hidden = new Set(tRead(SHEET_HIDE, [])), items = scaleSheetItems(), wait = sheetRows().length;
     const n = v => v ? v.toLocaleString('en-US') : '—';
     xModal('scaleSheet', '🖨️ ورقة الميزان', `
         ${wait ? `<div style="background:#fff7ed;border:2px solid #fdba74;border-radius:12px;padding:10px;margin-bottom:10px;font-weight:800;color:#9a3412;">⚠️ في ${wait} سعر بالنظام بعدو أرخص من الورقة القديمة، ورح ينطبع هيك. <a href="#" onclick="xCloseModal('scaleSheet');openSheetPrices();return false;">صلّحهم أول</a></div>` : ''}
@@ -1902,7 +1902,7 @@ function openToolsHub() {
             ${card('🔔', 'إشعارات الزبائن', 'صنف جديد أو سعر تغيّر = إشعار عتلفونات الزبائن (حتى لو التطبيق مسكّر)', "xCloseModal('toolsHub');openPushSettings()", '', '#e11d48')}
             ${card('🖥️', 'شاشة الزبون', 'افتحها عالشاشة التانية: الزبون بيشوف الأصناف والمجموع', "xCloseModal('toolsHub');openCustomerDisplay()")}
             ${card('🧀', 'أسعار الجبنة بالكيلو', 'سعر واحد لكل نوع، والوزن من الملصق', "xCloseModal('toolsHub');openKiloList()", '', '#0f766e')}
-            ${!localStorage.getItem('stopshop_sheet_prices_done') && sheetRows().length ? card('📋', 'أسعار ورقة الميزان', 'حط أسعار الورقة عالأصناف الأرخص منها', "xCloseModal('toolsHub');openSheetPrices()", sheetRows().length, '#0f766e') : ''}
+            ${!localStorage.getItem('stopshop_sheet_prices_done2') && sheetRows().length ? card('📋', 'أسعار ورقة الميزان', 'حط أسعار الورقة عالأصناف الأرخص منها', "xCloseModal('toolsHub');openSheetPrices()", sheetRows().length, '#0f766e') : ''}
             ${card('🖨️', 'ورقة الميزان', 'اطبع أسعار الفلت (كيلو ووقية) من النظام', "xCloseModal('toolsHub');openScaleSheet()", '', '#0f766e')}
             ${card('⚖️', 'إعدادات الميزان', 'ملصقات الوزن/السعر (2x...)', "xCloseModal('toolsHub');openScaleSettings()")}
             ${card('🎁', 'إعداد نقاط الولاء', `هلق: كل ${getPointsRate()} نقطة = $1`, "setPointsRate()")}

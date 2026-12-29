@@ -2085,18 +2085,12 @@
             const now = new Date();
             const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
             const { sales, offline } = await loadArchiveSales(startOfDay, q => q.where("time", ">=", startOfDay).orderBy("time", "desc").limit(1000));
-            let count = 0, sumUSD = 0, sumLBP = 0;
+            const t = archiveTotals(sales);
             const rows = [];
 
             sales.forEach(d => {
                 const dt = new Date(d.date);
                 const usd = Number(d.totalUSD) || 0;
-                const lbp = Number(d.totalLBP) || 0;
-                if (!d.isRefund && usd >= 0) {
-                    count++;
-                    sumUSD += usd;
-                    sumLBP += lbp;
-                }
                 rows.push(`<div style="padding:7px 8px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;font-size:0.84rem;">
                     <span><b>#${escapeQuickHtml(d.invoiceNumber)}</b> (${dt.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })})</span>
                     <span style="font-weight:800;color:${d.isRefund ? '#be123c' : '#0f766e'};">$${usd.toFixed(2)}</span>
@@ -2105,9 +2099,10 @@
 
             document.getElementById('daily-archive-body').innerHTML = `${offline ? ARCHIVE_OFFLINE_NOTE : ''}
                 <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:10px;border-radius:10px;margin-bottom:10px;">
-                    <div><b>عدد فواتير اليوم:</b> ${count}</div>
-                    <div><b>إجمالي اليوم ($):</b> $${sumUSD.toFixed(2)}</div>
-                    <div><b>إجمالي اليوم (ل.ل):</b> ${sumLBP.toLocaleString()} L.L</div>
+                    <div><b>عدد فواتير اليوم:</b> ${t.count}</div>
+                    ${t.backHtml}
+                    <div><b>صافي اليوم ($):</b> $${t.usd.toFixed(2)}</div>
+                    <div><b>صافي اليوم (ل.ل):</b> ${t.lbp.toLocaleString()} L.L</div>
                 </div>
                 ${rows.length ? rows.join('') : '<p style="text-align:center;color:#64748b;">لا توجد فواتير لليوم بعد.</p>'}
             `;
@@ -2136,24 +2131,15 @@
             const now = new Date();
             const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
             const { sales, offline, cut } = await loadArchiveSales(startOfMonth, q => q.orderBy("time", "desc").limit(300), 300);
-            let count = 0, sumUSD = 0, sumLBP = 0;
-
-            sales.forEach(d => {
-                const usd = Number(d.totalUSD) || 0;
-                const lbp = Number(d.totalLBP) || 0;
-                if (!d.isRefund && usd >= 0) {
-                    count++;
-                    sumUSD += usd;
-                    sumLBP += lbp;
-                }
-            });
+            const t = archiveTotals(sales);
 
             document.getElementById('monthly-archive-body').innerHTML = `${offline ? ARCHIVE_OFFLINE_NOTE : ''}${cut ? '<div style="background:#fffbeb;border:1px solid #fde68a;padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:.84rem;">⚠️ الفواتير كتار هالشهر: المجموع فيه فواتير هالجهاز + آخر 300 فاتورة من كل الأجهزة، فممكن يكون ناقص.</div>' : ''}
                 <div style="background:#eff6ff;border:1px solid #bfdbfe;padding:14px;border-radius:12px;line-height:1.9;">
                     <div><b>الشهر:</b> ${now.toLocaleDateString('ar-LB', { month: 'long', year: 'numeric' })}</div>
-                    <div><b>عدد الفواتير الناجحة:</b> ${count} فاتورة</div>
-                    <div style="color:#1d4ed8;font-size:1.05rem;"><b>إجمالي الشهر ($):</b> $${sumUSD.toFixed(2)}</div>
-                    <div style="color:#0f766e;font-size:1.05rem;"><b>إجمالي الشهر (ل.ل):</b> ${sumLBP.toLocaleString()} L.L</div>
+                    <div><b>عدد الفواتير الناجحة:</b> ${t.count} فاتورة</div>
+                    ${t.backHtml}
+                    <div style="color:#1d4ed8;font-size:1.05rem;"><b>صافي الشهر ($):</b> $${t.usd.toFixed(2)}</div>
+                    <div style="color:#0f766e;font-size:1.05rem;"><b>صافي الشهر (ل.ل):</b> ${t.lbp.toLocaleString()} L.L</div>
                 </div>
             `;
         } catch (err) {
@@ -2166,6 +2152,23 @@
 
     function cloudWithin(promise, ms) {
         return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+    }
+
+    // مجموع الفترة بعد طرح المرتجع. الفاتورة الملغاة ما بتنحسب أبداً، وإذا كانت من فترة قبل بتنطرح
+    function archiveTotals(sales) {
+        const sold = new Set(sales.filter(d => !d.isRefund).map(d => String(d.invoiceNumber)));
+        const isVoid = d => d.isRefund && String(d.invoiceNumber).startsWith('VOID-') && sold.has(String(d.refundOf));
+        const voided = new Set(sales.filter(isVoid).map(d => String(d.refundOf)));
+        const t = { count: 0, usd: 0, lbp: 0, back: 0, backUSD: 0 };
+        sales.forEach(d => {
+            if (isVoid(d) || voided.has(String(d.invoiceNumber))) return;
+            const usd = Number(d.totalUSD) || 0;
+            t.usd += usd;
+            t.lbp += Number(d.totalLBP) || 0;
+            if (d.isRefund || usd < 0) { t.back++; t.backUSD += Math.abs(usd); } else t.count++;
+        });
+        t.backHtml = t.back ? `<div style="color:#be123c;"><b>↩️ مرتجع (مطروح):</b> ${t.back} — $${t.backUSD.toFixed(2)}</div>` : '';
+        return t;
     }
 
     // مبيعات الفترة: السحابة + هالجهاز. إذا ما في نت (أو Firebase مسكّر) من الجهاز بس
@@ -3384,7 +3387,7 @@
             dateKey, employee: allEmployees ? 'كل الموظفين' : name,
             invoices: 0, refundsCount: 0, items: 0, voidedCount: 0, voidedUSD: 0,
             cashUSD: 0, wishUSD: 0, wishChangeUSD: 0, wishChangeCount: 0, wholesaleUSD: 0, discountUSD: 0,
-            refundsUSD: 0, cashRefundsUSD: 0, grossUSD: 0, grossLBP: 0, netUSD: 0,
+            refundsUSD: 0, cashRefundsUSD: 0, grossUSD: 0, grossLBP: 0, netUSD: 0, refundsLBP: 0, netLBP: 0,
             debtUSD: 0, debtCollectedUSD: 0, debtPaymentsCount: 0,
             expensesUSD: 0, expensesCount: 0, supplierPaymentsUSD: 0, supplierPaymentsCount: 0,
             firstAt: null, lastAt: null
@@ -3411,6 +3414,7 @@
             if (e.isRefund || usd < 0) {
                 s.refundsCount++;
                 s.refundsUSD += Math.abs(usd);
+                s.refundsLBP += Math.abs(Number(e.totalLBP) || Math.round(usd * rate / 500) * 500);
                 const cashOut = Math.max(0, Math.abs(usd) - (Number(e.debtReducedUSD) || 0));
                 if (!method.includes('wish')) s.cashRefundsUSD += cashOut;
                 return;
@@ -3432,6 +3436,7 @@
             if (e.saleType === 'wholesale' || method.includes('wholesale')) s.wholesaleUSD += usd;
         });
         s.netUSD = s.grossUSD - s.refundsUSD;
+        s.netLBP = s.grossLBP - s.refundsLBP;
         s.expectedCashUSD = s.cashUSD - s.cashRefundsUSD + s.debtCollectedUSD - s.expensesUSD - s.supplierPaymentsUSD - s.wishChangeUSD;
         return s;
     }
@@ -3529,7 +3534,7 @@
             ${s.voidedCount ? `<div style="color:#be123c;"><b>🗑️ فواتير ملغاة (مش محسوبة):</b> ${s.voidedCount} — $${s.voidedUSD.toFixed(2)}</div>` : ''}
             <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
             <div style="color:#0f766e;font-size:1.1rem;"><b>صافي المبيعات:</b> $${s.netUSD.toFixed(2)}</div>
-            <div style="color:#334155;"><b>الإجمالي بالليرة:</b> ${s.grossLBP.toLocaleString()} L.L</div>
+            <div style="color:#334155;"><b>الصافي بالليرة:</b> ${s.netLBP.toLocaleString()} L.L</div>
             ${shiftWho === SHIFT_ALL && each.length > 1 ? `<hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">${each.map(x => `<div>👤 <b>${escapeQuickHtml(x.employee)}:</b> ${x.invoices} فاتورة — $${x.netUSD.toFixed(2)}</div>`).join('')}` : ''}
             ${others.length ? `<div style="margin-top:6px;color:#64748b;font-size:.85rem;">باقي الموظفين (مش محسوبين فوق): ${others.reduce((n, x) => n + x.invoices, 0)} فاتورة — $${others.reduce((n, x) => n + x.netUSD, 0).toFixed(2)}</div>` : ''}
             ${queueCount ? `<div style="margin-top:6px;color:#b45309;font-weight:bold;">⚠️ يوجد ${queueCount} فاتورة لم تُرفع للسحابة بعد</div>` : ''}
@@ -3583,7 +3588,7 @@
             discountUSD: +s.discountUSD.toFixed(2), refundsUSD: +s.refundsUSD.toFixed(2),
             debtUSD: +s.debtUSD.toFixed(2), debtCollectedUSD: +s.debtCollectedUSD.toFixed(2),
             expensesUSD: +s.expensesUSD.toFixed(2), supplierPaymentsUSD: +s.supplierPaymentsUSD.toFixed(2),
-            grossUSD: +s.grossUSD.toFixed(2), grossLBP: s.grossLBP, netUSD: +s.netUSD.toFixed(2),
+            grossUSD: +s.grossUSD.toFixed(2), grossLBP: s.grossLBP, netUSD: +s.netUSD.toFixed(2), netLBP: s.netLBP,
             drawer: s.drawer || null, pendingUploads: getOfflineQueue().length,
             closedAt: new Date().toISOString()
         };

@@ -65,8 +65,8 @@ function openLoose(p, index = -1) {
     const input = 'width:100%;box-sizing:border-box;padding:10px;border:2px solid #cbd5e1;border-radius:12px;font:900 1.5rem Cairo,sans-serif;text-align:center;';
     xModal('looseModal', `⚖️ ${xEsc(p.name)}`, `
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <label style="font-weight:800;">كم غرام؟<input id="loose-g" inputmode="decimal" autocomplete="off" oninput="looseTyped('g')" onkeydown="looseKey(event)" style="${input}"></label>
-            <label style="font-weight:800;">أو بكم ليرة؟<input id="loose-l" inputmode="decimal" autocomplete="off" placeholder="100 = 100 ألف" oninput="looseTyped('l')" onkeydown="looseKey(event)" style="${input}"></label>
+            <label style="font-weight:800;">بكم ليرة؟<input id="loose-l" inputmode="decimal" autocomplete="off" placeholder="100 = 100 ألف" oninput="looseTyped('l')" onkeydown="looseKey(event)" style="${input}"></label>
+            <label style="font-weight:800;">أو كم غرام؟<input id="loose-g" inputmode="decimal" autocomplete="off" oninput="looseTyped('g')" onkeydown="looseKey(event)" style="${input}"></label>
         </div>
         <div id="loose-out" style="text-align:center;font-weight:900;font-size:1.2rem;color:#0f766e;min-height:1.8em;margin:8px 0;"></div>
         <div id="loose-sizes" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;"></div>
@@ -78,7 +78,7 @@ function openLoose(p, index = -1) {
     const g = document.getElementById('loose-g');
     if (line && line.grams) g.value = line.grams;
     looseTyped(line && line.grams ? 'g' : '');
-    setTimeout(() => { g.focus(); g.select(); }, 30);
+    setTimeout(() => { const i = document.getElementById('loose-l'); if (i) { i.focus(); i.select(); } }, 30); // الزبون بيطلب بالمبلغ أكتر
 }
 const looseVal = id => { const v = parseReviewAmount(document.getElementById(id).value); return v ? v.n : 0; };
 function looseResult() {

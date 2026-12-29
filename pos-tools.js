@@ -94,8 +94,14 @@ function openLoose(p, index = -1) {
     setTimeout(() => { const i = document.getElementById('loose-l'); if (i) { i.focus(); i.select(); } }, 30); // الزبون بيطلب بالمبلغ أكتر
 }
 const looseVal = id => { const v = parseReviewAmount(document.getElementById(id).value); return v ? v.n : 0; };
+// رقم من 1 لـ 6 لحالو = الزر اللي عليه هالرقم (ما حدا بيشتري بـ 1000 ليرة أو بـ 5 غرام)
+function loosePick() {
+    const v = document.getElementById(looseNow.src === 'l' ? 'loose-l' : 'loose-g').value.trim();
+    return /^[1-6]$/.test(v) || /^[١-٦]$/.test(v) ? LOOSE_SIZES[looseVal(looseNow.src === 'l' ? 'loose-l' : 'loose-g') - 1] : null;
+}
 function looseResult() {
-    const s = looseNow, base = Number(document.getElementById('loose-base').value) || s.base;
+    const s = looseNow, base = Number(document.getElementById('loose-base').value) || s.base, pick = loosePick();
+    if (pick) return { base, empty: false, pick, ...looseMath(s.price, base, pick[0], 0, s.oz) };
     let lbp = s.src === 'l' ? looseVal('loose-l') : 0;
     if (lbp > 0 && lbp < 5000) lbp *= 1000; // 100 = 100 ألف
     const grams = s.src === 'l' ? 0 : looseVal('loose-g');
@@ -106,9 +112,10 @@ function looseTyped(src) {
     const r = looseResult(), out = document.getElementById('loose-out');
     if (looseNow.src === 'l') document.getElementById('loose-g').value = r.empty ? '' : r.grams;
     else document.getElementById('loose-l').value = r.empty ? '' : r.lbp.toLocaleString('en-US');
-    out.textContent = r.empty ? 'Enter = ' + (r.base === 200 ? 'وقية' : r.base + ' غ') : looseNow.src === 'l' ? `زين ${r.grams} غرام بـ ${r.lbp.toLocaleString()} ل.ل` : `${r.grams} غرام = ${r.lbp.toLocaleString()} ل.ل`;
+    document.querySelectorAll('#loose-sizes button').forEach((b, i) => { b.style.background = r.pick === LOOSE_SIZES[i] ? '#5eead4' : '#f0fdfa'; });
+    out.textContent = r.pick ? `${r.pick[1]} (${r.grams} غ) = ${r.lbp.toLocaleString()} ل.ل` : r.empty ? 'Enter = ' + (r.base === 200 ? 'وقية' : r.base + ' غ') : looseNow.src === 'l' ? `زين ${r.grams} غرام بـ ${r.lbp.toLocaleString()} ل.ل` : `${r.grams} غرام = ${r.lbp.toLocaleString()} ل.ل`;
     if (src && document.getElementById('loose-sizes').childElementCount) return;
-    document.getElementById('loose-sizes').innerHTML = LOOSE_SIZES.map(([g, t]) => `<button type="button" onclick="saveLoose(${g})" style="background:#f0fdfa;border:2px solid #99f6e4;border-radius:12px;padding:8px;cursor:pointer;font-family:inherit;font-weight:900;color:#134e4a;">${t}<br><small style="color:#64748b;">${looseMath(looseNow.price, r.base, g, 0, looseNow.oz).lbp.toLocaleString()} ل.ل</small></button>`).join('');
+    document.getElementById('loose-sizes').innerHTML = LOOSE_SIZES.map(([g, t], i) => `<button type="button" onclick="saveLoose(${g})" style="background:#f0fdfa;border:2px solid #99f6e4;border-radius:12px;padding:8px;cursor:pointer;font-family:inherit;font-weight:900;color:#134e4a;"><kbd style="background:#0f766e;color:#fff;border-radius:7px;padding:1px 8px;font:900 .95rem Cairo,sans-serif;">${i + 1}</kbd> ${t}<br><small style="color:#64748b;">${looseMath(looseNow.price, r.base, g, 0, looseNow.oz).lbp.toLocaleString()} ل.ل</small></button>`).join('');
 }
 function looseKey(e) {
     if (e.key !== 'Enter') return;

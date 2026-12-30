@@ -1313,6 +1313,7 @@ function resetForm() {
     // تصفير الخانات بالمعرفات الحقيقية الموجودة في الـ HTML الخاص بك
     if(document.getElementById('product-cost-input')) document.getElementById('product-cost-input').value = ""; 
     if(document.getElementById('product-cost-lbp-input')) document.getElementById('product-cost-lbp-input').value = "";
+    ['new-ws-price', 'new-ws-price-lbp'].forEach(i => { if (document.getElementById(i)) document.getElementById(i).value = ""; });
     if(document.getElementById('new-price-lbp')) document.getElementById('new-price-lbp').value = "";
     if(document.getElementById('profit-margin')) document.getElementById('profit-margin').value = "0%";
     if(document.getElementById('new-stock')) document.getElementById('new-stock').value = "";
@@ -1391,6 +1392,9 @@ async function saveProduct() {
         return;
     }
 
+    const wsPrice = Math.max(0, parseFloat(document.getElementById('new-ws-price')?.value) || 0);
+    if (wsPrice > price) return alert('❌ سعر الجملة أعلى من السعر العادي');
+
     const wrongEntry = window.ProductSync ? ProductSync.entryProblem(name, price) : '';
     if (wrongEntry) return alert('❌ ' + wrongEntry);
     // ما منخلّي صنفين على نفس الباركود
@@ -1427,6 +1431,7 @@ async function saveProduct() {
         price,
         priceLBP,
         cost: costPrice,
+        ...(wsPrice > 0 || Number(existingProduct?.wholesalePrice) > 0 ? { wholesalePrice: wsPrice > 0 ? wsPrice : null } : {}),
         category,
         image,
         barcode: finalBarcode,

@@ -901,6 +901,16 @@ window.startStaffDisplayListener = function() {
             <input type="number" id="new-price-lbp" placeholder="0 L.L" onkeyup="convertToUSD(); recalculateStockMetrics();" onchange="convertToUSD(); recalculateStockMetrics();" style="width: 100%;">
         </div>
     </div>
+    <div style="display: flex; gap: 10px; margin-bottom: 10px; background: #fffbeb; padding: 10px; border-radius: 8px; border: 1px solid #fde68a;">
+        <div style="flex: 1;">
+            <label for="new-ws-price" style="font-size: 0.75rem; color: #92400e; display: block; margin-bottom: 4px;">📦 سعر الجملة ($) اختياري</label>
+            <input type="number" id="new-ws-price" step="0.01" min="0" placeholder="فاضي = السعر العادي" oninput="convertWsPrice('usd')" style="width: 100%;">
+        </div>
+        <div style="flex: 1;">
+            <label for="new-ws-price-lbp" style="font-size: 0.75rem; color: #92400e; display: block; margin-bottom: 4px;">📦 سعر الجملة (L.L)</label>
+            <input type="number" id="new-ws-price-lbp" min="0" placeholder="0 L.L" oninput="convertWsPrice('lbp')" style="width: 100%;">
+        </div>
+    </div>
 
     <input type="text" id="new-barcode" placeholder="أدخل رقم الباركود الخاص بالمنتج">
     <input type="number" id="new-stock" placeholder="الكمية الإجمالية الحالية في المخزن" oninput="recalculateStockMetrics();">

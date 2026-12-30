@@ -277,7 +277,7 @@
         const out = {};
         Object.keys(p || {}).forEach(k => {
             if (WEB_DROP_KEYS.has(k)) return;
-            if (/cost|profit|supplier|buyprice|purchase/i.test(k)) return;
+            if (/cost|profit|supplier|buyprice|purchase|wholesale|wsprice/i.test(k)) return;
             let v = p[k];
             if (v === null || v === undefined || v === '') return;
             if (typeof v === 'object' && typeof v.toMillis === 'function') v = v.toMillis();

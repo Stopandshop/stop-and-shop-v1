@@ -1684,6 +1684,10 @@ function editProduct(idOrBarcode) {
         document.getElementById('new-price-lbp').value =
             product.priceLBP || Math.round(((product.price || 0) * currentExchangeRate) / 500) * 500;
     }
+    if (document.getElementById('new-ws-price')) {
+        document.getElementById('new-ws-price').value = Number(product.wholesalePrice) > 0 ? product.wholesalePrice : '';
+        convertWsPrice('usd');
+    }
     if (document.getElementById('product-cost-lbp-input')) {
         const currentCost = product.cost || 0;
         document.getElementById('product-cost-lbp-input').value =
@@ -2720,6 +2724,14 @@ async function deleteStaff(docId, staffName) {
     }
 }
 
+
+// 📦 سعر الجملة: دولار ↔ ليرة
+function convertWsPrice(from) {
+    const usd = document.getElementById('new-ws-price'), lbp = document.getElementById('new-ws-price-lbp');
+    if (!usd || !lbp || !(exchangeRate > 0)) return;
+    if (from === 'usd') { const v = parseFloat(usd.value); lbp.value = v > 0 ? Math.round(v * exchangeRate / 500) * 500 : ''; }
+    else { const v = parseFloat(lbp.value); usd.value = v > 0 ? +(v / exchangeRate).toFixed(4) : ''; }
+}
 
 function convertToLBP() {
     const usdInput = document.getElementById('new-price'); 

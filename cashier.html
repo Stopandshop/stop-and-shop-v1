@@ -1280,8 +1280,14 @@
             <div style="display:flex;gap:8px;margin-top:8px;">
                 <label style="flex:1;font-weight:bold;font-size:.88rem;">رقم الهاتف (اختياري)
                     <input type="tel" id="wholesale-phone-input" autocomplete="off" placeholder="03xxxxxx" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;text-align:center;"></label>
-                <label style="flex:1;font-weight:bold;font-size:.88rem;">خصمو الدايم %
+                <label style="flex:1;font-weight:bold;font-size:.88rem;">خصم % (اختياري)
                     <input type="number" id="wholesale-discount-input" min="0" max="100" step="any" placeholder="0" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;text-align:center;font-weight:900;"></label>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+                <label style="flex:1;font-weight:bold;font-size:.88rem;">العنوان (اختياري)
+                    <input type="text" id="ws-address-input" autocomplete="off" maxlength="120" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;"></label>
+                <label style="flex:1;font-weight:bold;font-size:.88rem;">ملاحظة (اختياري)
+                    <input type="text" id="ws-note-input" autocomplete="off" maxlength="200" placeholder="مثال: بيدفع آخر الشهر" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;"></label>
             </div>
             <div style="display:flex;gap:8px;margin-top:14px;">
                 <button type="submit" id="ws-save" class="btn-confirm-pay" style="flex:2;padding:12px;background:#16a34a;"></button>
@@ -1289,6 +1295,7 @@
                 <button type="button" id="ws-delete" onclick="deleteWsCustomer()" class="btn-cancel-pay" style="flex:1;background:#fff1f2;color:#be123c;">🗑️ احذف</button>
             </div>
         </form>
+        <div id="ws-info" style="display:none;"></div>
     </div>
 </div>
 
@@ -1730,6 +1737,7 @@
                     image: item.image || '',
                     isManual: Boolean(item.isManual),
                     ...(item.grams > 0 ? { grams: item.grams, isWeighed: true, scaleLabel: item.grams + ' غ', looseGrams: Number(item.looseGrams) || 0, ...(item.looseTier ? { looseTier: item.looseTier } : {}) } : {}),
+                    ...(item.typed ? { typed: true } : {}),
                     ...(item.keep ? { keep: item.keep } : {}),
                     ...(item.noOffer ? { noOffer: true } : {})
                 })),
@@ -4347,7 +4355,8 @@
     // نفس الزبون (نفس الرقم، أو نفس الاسم إذا بلا رقم) مرة وحدة، والأحدث بيربح
     const wsKeyOf = c => { const p = String(c.phone || '').replace(/\D/g, '').replace(/^(00)?961/, '').replace(/^0+/, ''); return p ? 'p:' + p : 'n:' + String(c.name || '').trim().toLowerCase(); };
     function mergeWholesaleLists(localList = [], cloudList = []) {
-        const map = new Map(), byId = new Map(), all = [...cloudList, ...localList].filter(c => c && c.name);
+        const map = new Map(), byId = new Map(), pricesOf = new Map(), all = [...cloudList, ...localList].filter(c => c && c.name);
+        all.forEach(c => { if (c.id) pricesOf.set(c.id, mergeWsPrices(pricesOf.get(c.id), c.prices)); }); // الأسعار الخاصة: كل صنف لحالو، الأحدث بيربح
         // نفس السجل تغيّر رقمو أو اسمو: منخلّي النسخة الأحدث بس
         all.forEach(c => { const o = c.id && byId.get(c.id); if (c.id && (!o || (Number(c.updatedAt) || 0) > (Number(o.updatedAt) || 0))) byId.set(c.id, c); });
         all.forEach(c => {
@@ -4355,12 +4364,13 @@
             const rec = {
                 id: c.id || makeWholesaleDocId(c.name, c.phone), name: String(c.name).trim(), phone: String(c.phone || '').trim(),
                 extraDiscount: Number(c.extraDiscount) || 0, updatedAt: Number(c.updatedAt) || 0, usedAt: Number(c.usedAt) || 0,
+                address: String(c.address || '').trim(), note: String(c.note || '').trim(), prices: (c.id && pricesOf.get(c.id)) || c.prices || {},
                 ...(c.pending ? { pending: true } : {}), ...(c.synced ? { synced: true } : {})
             };
             const key = wsKeyOf(rec), old = map.get(key);
             if (!old) { map.set(key, rec); return; }
             const win = rec.updatedAt > old.updatedAt ? rec : old;
-            map.set(key, { ...win, usedAt: Math.max(rec.usedAt, old.usedAt) });
+            map.set(key, { ...win, usedAt: Math.max(rec.usedAt, old.usedAt), prices: mergeWsPrices(old.prices, rec.prices) });
         });
         return [...map.values()].sort((a, b) => Math.max(b.usedAt, b.updatedAt) - Math.max(a.usedAt, a.updatedAt));
     }
@@ -4380,14 +4390,19 @@
     const wsDeleted = () => { try { return JSON.parse(localStorage.getItem(WS_DELETED_KEY) || '[]'); } catch (e) { return []; } };
 
     async function uploadWsCustomer(c) {
+        const sent = Object.entries(c.prices || {}).filter(([, v]) => v.d), prices = {};
+        sent.forEach(([id, v]) => { prices[id] = { p: v.p, n: v.n || '', at: v.at }; });
         await db.collection(WHOLESALE_COLLECTION).doc(c.id).set({
-            name: c.name, phone: c.phone, extraDiscount: c.extraDiscount, updatedAt: c.updatedAt,
+            // تغيّر سعر بس: ما منبعت الاسم والخصم، حتى ما نمحي تعديل من جهاز تاني
+            ...(c.pending || !c.synced ? { name: c.name, phone: c.phone, extraDiscount: c.extraDiscount, address: c.address || '', note: c.note || '', updatedAt: c.updatedAt } : {}),
+            ...(sent.length ? { prices } : {}),
             serverTime: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
         setSavedWholesaleCustomers(getSavedWholesaleCustomers().map(x => {
-            if (x.id !== c.id || x.updatedAt !== c.updatedAt) return x;
-            const y = { ...x, synced: true };
-            delete y.pending;
+            if (x.id !== c.id) return x;
+            const y = { ...x, prices: { ...x.prices } };
+            sent.forEach(([id, v]) => { const n = y.prices[id]; if (n && n.at === v.at) { y.prices[id] = { ...n }; delete y.prices[id].d; } });
+            if (x.updatedAt === c.updatedAt) { y.synced = true; delete y.pending; }
             return y;
         }));
     }
@@ -4398,7 +4413,8 @@
         const all = getSavedWholesaleCustomers(), probe = wsKeyOf({ name, phone });
         const old = all.find(c => customer.id ? c.id === customer.id : wsKeyOf(c) === probe);
         const now = Date.now();
-        const rec = { id: old ? old.id : makeWholesaleDocId(name, phone), name, phone, extraDiscount: Number(customer.extraDiscount) || 0, updatedAt: now, usedAt: old ? old.usedAt || 0 : 0, pending: true };
+        const rec = { id: old ? old.id : makeWholesaleDocId(name, phone), name, phone, extraDiscount: Number(customer.extraDiscount) || 0, address: customer.address || '', note: customer.note || '',
+            prices: (old && old.prices) || {}, updatedAt: now, usedAt: old ? old.usedAt || 0 : 0, ...(old && old.synced ? { synced: true } : {}), pending: true };
         setSavedWholesaleCustomers(mergeWholesaleLists([rec], all.filter(c => c.id !== rec.id)));
         localStorage.setItem(WS_DELETED_KEY, JSON.stringify(wsDeleted().filter(id => id !== rec.id)));
         if (navigator.onLine) uploadWsCustomer(rec).catch(err => console.warn('تعذر رفع زبون الجملة للسحابة:', err));
@@ -4407,7 +4423,7 @@
 
     let wsSyncedAt = 0;
     async function syncWholesaleCustomersFromCloud(ifOld) {
-        if (!navigator.onLine || (ifOld && Date.now() - wsSyncedAt < 10 * 60 * 1000)) return getSavedWholesaleCustomers();
+        if (!navigator.onLine || (ifOld && Date.now() - wsSyncedAt < 10 * 60 * 1000 && !getSavedWholesaleCustomers().some(wsWaiting))) return getSavedWholesaleCustomers();
         try {
             for (const id of wsDeleted()) {
                 await db.collection(WHOLESALE_COLLECTION).doc(id).delete();
@@ -4417,16 +4433,16 @@
             const gone = new Set(wsDeleted());
             const cloud = snap.docs.filter(d => !gone.has(d.id)).map(doc => {
                 const d = doc.data() || {};
-                return { id: doc.id, name: d.name || '', phone: d.phone || '', extraDiscount: Number(d.extraDiscount) || 0, synced: true,
+                return { id: doc.id, name: d.name || '', phone: d.phone || '', extraDiscount: Number(d.extraDiscount) || 0, address: d.address || '', note: d.note || '', prices: d.prices || {}, synced: true,
                     updatedAt: Number(d.updatedAt) || (d.serverTime?.toMillis ? d.serverTime.toMillis() : 0) };
-            });
+            }).filter(c => c.name);
             const ids = new Set(cloud.map(c => c.id)), full = snap.docs.length >= MAX;
             // كان بالسحابة وما عاد موجود = انحذف من جهاز تاني. ما طلع أبداً = منرفعو
             const local = getSavedWholesaleCustomers().filter(c => c.pending || !c.synced || full || ids.has(c.id));
             const merged = mergeWholesaleLists(local, cloud);
             setSavedWholesaleCustomers(merged);
             wsSyncedAt = Date.now();
-            for (const c of merged) if (c.pending || (!c.synced && !ids.has(c.id))) uploadWsCustomer(c).catch(err => console.warn('wholesale upload', err));
+            for (const c of merged) if (wsWaiting(c) || (!c.synced && !ids.has(c.id))) uploadWsCustomer(c).catch(err => console.warn('wholesale upload', err));
             return merged;
         } catch (err) {
             console.warn('تعذر جلب زبائن الجملة من السحابة:', err);
@@ -4457,7 +4473,8 @@
             const info = [c.phone ? `<bdi>${escapeQuickHtml(c.phone)}</bdi>` : '', last ? `آخر فاتورة ${wsAgo(last.date)}: <bdi>$${last.usd.toFixed(2)}</bdi>` : '', debt ? `<b style="color:#be123c;">📒 عليه <bdi>$${debt.toFixed(2)}</bdi></b>` : ''].filter(Boolean).join(' · ');
             return `<div class="ws-row${i === wsIndex ? ' sel' : ''}${on ? ' on' : ''}" onclick="pickWsCustomer('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">
                 <div style="flex:1;min-width:0;"><b>${escapeQuickHtml(c.name)}</b><small>${info || '&nbsp;'}</small></div>
-                <span class="ws-pct${c.extraDiscount > 0 ? '' : ' none'}">${c.extraDiscount > 0 ? `خصم ${pct(c.extraDiscount)}%` : 'بلا خصم'}</span>
+                ${wsPriceCount(c) ? `<span class="ws-pct" style="background:#fef3c7;color:#92400e;">⭐ أسعارو: ${wsPriceCount(c)}</span>` : ''}${c.extraDiscount > 0 ? `<span class="ws-pct">خصم ${pct(c.extraDiscount)}%</span>` : ''}
+                <button type="button" title="تفاصيلو وأسعارو" onclick="event.stopPropagation(); openWsInfo('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">📋</button>
                 <button type="button" title="تعديل" onclick="event.stopPropagation(); openWsForm('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">✏️</button></div>`;
         }).join('') : `<p style="text-align:center;color:#64748b;font-weight:bold;">${getSavedWholesaleCustomers().length ? 'ما في زبون بهالاسم أو الرقم' : 'ما في زبائن جملة لسا. ضيف أول واحد 👇'}</p>`;
         box.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
@@ -4483,6 +4500,7 @@
 
     function showWsList() {
         document.getElementById('ws-form').style.display = 'none';
+        document.getElementById('ws-info').style.display = 'none';
         document.getElementById('ws-pick').style.display = 'block';
         renderSavedWholesaleCustomersUI();
         document.getElementById('ws-search').focus();
@@ -4493,6 +4511,9 @@
         document.getElementById('wholesale-name-input').value = c ? c.name : isPhone ? '' : typed;
         document.getElementById('wholesale-phone-input').value = c ? c.phone : isPhone ? typed : '';
         document.getElementById('wholesale-discount-input').value = c && c.extraDiscount ? c.extraDiscount : '';
+        document.getElementById('ws-address-input').value = c ? c.address || '' : '';
+        document.getElementById('ws-note-input').value = c ? c.note || '' : '';
+        document.getElementById('ws-info').style.display = 'none';
         document.getElementById('ws-save').innerText = c ? '💾 احفظ التعديل' : '✅ احفظ وابدأ الفاتورة';
         document.getElementById('ws-delete').style.display = c ? '' : 'none';
         document.getElementById('ws-pick').style.display = 'none';
@@ -4506,7 +4527,7 @@
         if (raw < 0 || raw > 100) { showToast('⚠️ الخصم لازم يكون بين 0 و 100', 'warning'); document.getElementById('wholesale-discount-input').focus(); return; }
         const list = getSavedWholesaleCustomers(), before = list.find(c => c.id === wsEditId), same = list.find(c => c.id !== wsEditId && wsKeyOf(c) === wsKeyOf({ name, phone }));
         if (same) { showToast(`⚠️ هالزبون موجود من قبل: ${same.name}`, 'warning'); return; }
-        const rec = saveWholesaleCustomerRecord({ id: wsEditId, name, phone, extraDiscount: raw });
+        const rec = saveWholesaleCustomerRecord({ id: wsEditId, name, phone, extraDiscount: raw, address: g('ws-address-input'), note: g('ws-note-input') });
         if (!wsEditId) { activateWholesale(rec); return; }
         // عدّلنا الزبون اللي فاتورتو مفتوحة: منحدّث الفاتورة كمان
         if (before && wholesaleCustomer && wsKeyOf(wholesaleCustomer) === wsKeyOf(before)) { activateWholesale(rec); return; }
@@ -4557,15 +4578,16 @@
     }
 
     // بس الأصناف اللي إلها سعر جملة بيتغيّر سعرها. الباقي، والأسعار المكتوبة باليد، ما منقرّب عليها
-    function applyWholesalePricesToCart() {
-        cart.forEach(item => {
-            const ws = parseFloat(item.wholesalePrice ?? item.priceWholesale ?? item.wsPrice), retail = parseFloat(item.retailPrice ?? item.price) || 0;
-            if (item.isManual || !(ws > 0)) return;
+    function applyWholesalePricesToCart(was) {
+        cart.forEach((item, i) => {
+            if (item.isManual) return;
+            const retail = parseFloat(item.retailPrice ?? item.price) || 0, next = cartUnitPrice(item);
             if (item.retailPrice === undefined) item.retailPrice = retail;
-            if (wholesaleCustomer && item.price === retail) item.price = ws;
-            else if (!wholesaleCustomer && item.price === ws) item.price = retail;
+            if (next !== item.price && (item.price === retail || item.price === was[i])) { item.price = next; delete item.typed; }
         });
     }
+    // سعر الصنف حسب الزبون الحالي، من سعر المفرّق المحفوظ عالسطر
+    const cartUnitPrice = it => resolveUnitPriceForCurrentMode({ ...it, price: parseFloat(it.retailPrice ?? it.price) || 0 });
 
     // خصم الزبون ورقمو بيجوا ويروحوا معو، حتى ما يضل شي من زبون لزبون
     function swapWholesale(next) {
@@ -4577,9 +4599,10 @@
             if (next && next.phone) phone.value = next.phone;
             else if (prev && prev.phone && phone.value.trim() === prev.phone) phone.value = '';
         }
+        const was = cart.map(cartUnitPrice);
         wholesaleCustomer = next;
         cart.forEach(it => { delete it.keep; delete it.noOffer; });
-        applyWholesalePricesToCart();
+        applyWholesalePricesToCart(was);
         updateWholesaleUI();
         closeWholesaleModal();
         try { refreshCustomerLoyaltyPreview(); } catch (e) {}
@@ -4588,7 +4611,7 @@
 
     function activateWholesale(c) {
         setSavedWholesaleCustomers(getSavedWholesaleCustomers().map(x => x.id === c.id ? { ...x, usedAt: Date.now() } : x));
-        swapWholesale({ name: c.name, phone: c.phone || '', extraDiscount: Number(c.extraDiscount) || 0 });
+        swapWholesale({ id: c.id, name: c.name, phone: c.phone || '', extraDiscount: Number(c.extraDiscount) || 0 });
         showToast(`📦 فاتورة جملة لـ ${c.name}${c.extraDiscount > 0 ? ` — خصم ${+Number(c.extraDiscount).toFixed(2)}%` : ''}`, 'success');
     }
 
@@ -4622,7 +4645,7 @@
             badge?.classList.add('active');
             banner?.classList.add('active');
             if (summary) {
-                summary.innerText = `📦 جملة: ${wholesaleCustomer.name}${wholesaleCustomer.extraDiscount > 0 ? ` — خصم ${+Number(wholesaleCustomer.extraDiscount).toFixed(2)}%` : ''}`;
+                summary.innerText = `📦 جملة: ${wholesaleCustomer.name}${wholesaleCustomer.extraDiscount > 0 ? ` — خصم ${+Number(wholesaleCustomer.extraDiscount).toFixed(2)}%` : ''}${wsNoteNow()}`;
             }
         } else {
             btn?.classList.remove('active');
@@ -5517,6 +5540,8 @@
     function resolveUnitPriceForCurrentMode(product) {
         const retail = parseFloat(product.price) || 0;
         if (wholesaleCustomer) {
+            const own = wsOwnPrice(product.id);
+            if (own > 0) return own;
             const ws = parseFloat(product.wholesalePrice ?? product.priceWholesale ?? product.wsPrice);
             if (!isNaN(ws) && ws > 0) return ws;
         }
@@ -5710,7 +5735,7 @@
             const it = cart[i], cost = costOf(it), retail = Number(liveOf(it).price) || 0;
             it.keep = choice;
             if (choice === 'loss') return;
-            if (choice === 'price' && (!wholesaleCustomer || it.price < cost)) it.price = retail;
+            if (choice === 'price' && (!wholesaleCustomer || it.price < cost)) { it.price = retail; delete it.typed; }
             if (it.price * lines[i].offerPart < cost - 0.005) { // السعر أو العرض لحالو تحت الكلفة
                 it.noOffer = true;
                 if (choice === 'cost') it.price = cost;
@@ -5945,6 +5970,8 @@
                 stockStatusHTML += ' <span style="background:#dc2626; color:#fff; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">🔻 تحت الكلفة</span>';
             }
 
+            if (wholesaleCustomer && !item.isManual && item.price === wsOwnPrice(item.id)) stockStatusHTML += ' <span style="background:#fef3c7; color:#92400e; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">⭐ سعرو الخاص</span>';
+
             const kept = keptNet && (item.keep === 'price' || item.keep === 'cost');
             if (kept) stockStatusHTML += ` <span style="background:#e0f2fe; color:#0369a1; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">${item.keep === 'price' ? '🏷️ بلا خصم' : '⚖️ بسعر الكلفة'}</span>`;
 
@@ -6049,6 +6076,7 @@
         const factor = (1 - (discountPercent / 100)) || 1;
         delete cart[index].keep; // سعر جديد باليد: قرار الكلفة القديم ما عاد يمشي
         delete cart[index].noOffer;
+        cart[index].typed = true; // زبون جملة: منتذكّر هالسعر إلو وقت الحفظ
         const activeRate = typeof rate !== 'undefined' ? rate : 90000;
 
         if (currency === 'usd') {
@@ -6417,6 +6445,7 @@
             try { queueRecord.localDeltas = applyLocalStockAdjustment(currentCartCopy); } catch (e) { console.warn('local stock', e); }
         }
         if (typeof recordLocalSale === 'function') { try { recordLocalSale(invoicePayload); } catch (e) {} }
+        if (currentWholesale) { try { rememberWsPrices(currentWholesale, totals.discountPercent); } catch (e) { console.warn('ws prices', e); } }
         const existingQueue = typeof getOfflineQueue === 'function' ? getOfflineQueue() : [];
         existingQueue.push(queueRecord);
         if (typeof setOfflineQueue === 'function') {

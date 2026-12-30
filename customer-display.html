@@ -84,11 +84,11 @@
         <div id="list"></div>
     </div>
     <div id="totals">
-        <div class="t-line"><span>المجموع</span><span id="sub" dir="ltr"></span></div>
-        <div class="t-line disc" id="disc-line"><span>الحسم</span><span id="disc" dir="ltr"></span></div>
+        <div class="t-line"><span id="sub-t">المجموع</span><span id="sub" dir="ltr"></span></div>
+        <div class="t-line disc" id="disc-line"><span id="disc-t">الحسم</span><span id="disc" dir="ltr"></span></div>
         <div id="offers"></div>
         <div class="big">
-            <small>المطلوب</small>
+            <small id="due-t">المطلوب</small>
             <div class="lbp" id="tot-lbp"></div>
             <div class="usd" id="tot-usd"></div>
         </div>
@@ -175,6 +175,10 @@
         const disc = Number(d.discountUSD) || 0;
         document.getElementById('disc-line').style.display = disc > 0.0001 ? 'flex' : 'none';
         document.getElementById('disc').textContent = '-' + usd(disc);
+        const cut = disc > 0.0001 && d.subtotalUSD > 0, pct = cut ? +(disc / d.subtotalUSD * 100).toFixed(1) : 0;
+        document.getElementById('sub-t').textContent = cut ? 'قبل الحسم' : 'المجموع';
+        document.getElementById('disc-t').textContent = 'الحسم' + (pct > 0 ? ' \u2068' + pct + '%\u2069' : '');
+        document.getElementById('due-t').textContent = cut ? 'المطلوب بعد الحسم' : 'المطلوب';
         const offers = Array.isArray(d.offers) ? d.offers : [];
         document.getElementById('offers').innerHTML = offers.map(o => '🎁 ' + esc(o)).join('<br>');
         document.getElementById('tot-lbp').textContent = lbp(d.totalLBP);

@@ -203,7 +203,7 @@ function invoiceSheetHTML(s) {
     const perUSD = s.totalUSD > 0 && s.totalLBP > 0 ? s.totalLBP / s.totalUSD : xRate(); // سعر الصرف وقت الفاتورة
     const lbp = v => (Math.round(v * perUSD / 500) * 500).toLocaleString('en-US');
     const lines = items.map(it => ({ it, price: Number(it.price) || 0, sum: (Number(it.price) || 0) * (Number(it.qty) || 1) }));
-    const sub = lines.reduce((n, l) => n + l.sum, 0), disc = sub - s.totalUSD;
+    const d = discountOf(s), both = (u, l) => `${usd(u)}</bdi></b><b><bdi>${l.toLocaleString('en-US')} ل.ل`;
     const day = new Date(s.date).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const kind = payKind(m.method), who = s.wholesaleName || '';
     const row = (a, b, c = '') => `<div class="${c}"><span>${a}</span><b><bdi>${b}</bdi></b></div>`;
@@ -213,7 +213,7 @@ function invoiceSheetHTML(s) {
         .no{margin-inline-start:auto;text-align:left}.no b{font-size:16pt;color:#0f766e}.who{margin-bottom:4mm;font-weight:700}.who span{display:inline-block;min-width:80mm;border-bottom:1px dotted #64748b;padding:0 2mm}
         table{width:100%;border-collapse:collapse}th{background:#0f766e;color:#fff;padding:2mm}td{border-bottom:1px solid #cbd5e1;padding:1.8mm 2mm}tr{break-inside:avoid}tbody tr:nth-child(even){background:#f1f5f9}
         th,td{text-align:center;white-space:nowrap}.n{text-align:right;white-space:normal;font-weight:700;overflow-wrap:anywhere}.n small{display:block;color:#64748b;font-weight:400}
-        .sum{margin:5mm auto 0 0;width:85mm;break-inside:avoid}.sum div{display:flex;justify-content:space-between;padding:1mm 2mm}.sum .t{background:#0f766e;color:#fff;font-size:15pt;font-weight:900;border-radius:2mm;padding:2mm 3mm;margin:1mm 0}
+        .sum{margin:5mm auto 0 0;width:110mm;break-inside:avoid}.sum div{display:flex;justify-content:space-between;padding:1mm 3mm}.sum div>*{flex:1}.sum b{text-align:left}.sum .d{color:#be123c}.sum .t{background:#0f766e;color:#fff;font-size:15pt;font-weight:900;border-radius:2mm;padding:2mm 3mm;margin:1mm 0}
         footer{text-align:center;margin-top:8mm;font-weight:700;color:#475569}
         .bar{text-align:center;padding:12px;background:#f1f5f9}.bar button{font:900 17px Cairo,Tahoma;padding:10px 26px;border:0;border-radius:10px;background:#0f766e;color:#fff;cursor:pointer}.bar p{margin:6px 0 0;font-size:13px}
         @media print{.bar{display:none}}</style></head><body>
@@ -222,7 +222,7 @@ function invoiceSheetHTML(s) {
         <div class="who">الزبون: <span contenteditable="true">${xEsc(who)}</span>${s.customerPhone ? ` <bdi>${xEsc(s.customerPhone)}</bdi>` : ''}</div>
         <table><thead><tr><th>#</th><th class="n">الصنف</th><th>الكمية</th><th>السعر</th><th>المجموع $</th><th>المجموع ل.ل</th></tr></thead><tbody>${lines.map((l, k) =>
             `<tr><td>${k + 1}</td><td class="n">${xEsc(l.it.name || 'صنف')}${l.it.barcode ? `<small><bdi>${xEsc(l.it.barcode)}</bdi></small>` : ''}</td><td><bdi>${qtyText(l.it)}</bdi></td><td>${usd(l.price)}</td><td><b>${usd(l.sum)}</b></td><td>${lbp(l.sum)}</td></tr>`).join('')}</tbody></table>
-        <div class="sum">${disc > 0.004 ? row('المجموع قبل الخصم', usd(sub)) + row('الخصم', '-' + usd(disc)) : ''}${row('المجموع', usd(s.totalUSD), 't')}${row('بالليرة', Number(s.totalLBP).toLocaleString('en-US') + ' ل.ل')}${kind ? row('الدفع', kind === 'Wish' ? 'Wish Money' : 'بطاقة') : ''}${m.debtUSD > 0 ? row('باقي دين', m.debtLBP > 0 ? Number(m.debtLBP).toLocaleString('en-US') + ' ل.ل' : usd(Number(m.debtUSD))) : ''}</div>
+        <div class="sum">${d ? row('قبل الخصم', both(d.before, d.beforeLBP)) + row(`الخصم <bdi>${d.pct}</bdi>`, '-' + both(d.disc, -d.discLBP), 'd') : ''}${row(d ? 'بعد الخصم' : 'المجموع', both(s.totalUSD, Number(s.totalLBP) || 0), 't')}${kind ? row('الدفع', kind === 'Wish' ? 'Wish Money' : 'بطاقة') : ''}${m.debtUSD > 0 ? row('باقي دين', m.debtLBP > 0 ? Number(m.debtLBP).toLocaleString('en-US') + ' ل.ل' : usd(Number(m.debtUSD))) : ''}</div>
         <footer>شكراً لزيارتكم</footer></body></html>`;
 }
 

@@ -2354,6 +2354,28 @@
         }).join('');
     }
 
+    // 🏷️ قبل الخصم / الخصم ونسبتو / بعد الخصم، لأي فاتورة محفوظة (null = بلا خصم)
+    const discountPctText = (disc, before) => {
+        const pct = before > 0 ? disc / before * 100 : 0, whole = Math.round(pct);
+        return (whole > 0 && Math.abs(before * whole / 100 - disc) < 0.006 ? whole : pct < 0.1 ? pct.toFixed(2) : +pct.toFixed(1)) + '%';
+    };
+    function discountOf(s) {
+        const total = Number(s.totalUSD) || 0, totalLBP = Number(s.totalLBP) || 0;
+        const sub = (s.items || []).reduce((n, it) => n + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
+        const disc = Number(s.discountUSD) > 0 ? Number(s.discountUSD) : sub - total;
+        if (s.isRefund || !(disc > 0.004)) return null;
+        const before = total + disc, per = total > 0 && totalLBP > 0 ? totalLBP / total : rate; // سعر الصرف وقت الفاتورة
+        const beforeLBP = Math.round(before * per / 500) * 500;
+        return { before, disc, after: total, pct: discountPctText(disc, before), beforeLBP, discLBP: beforeLBP - totalLBP, afterLBP: totalLBP };
+    }
+    function discountBoxHtml(d) {
+        const cell = (t, usd, lbp, css) => `<div style="flex:1;min-width:0;border-radius:12px;padding:6px 8px;text-align:center;${css}"><div style="font-size:.82rem;font-weight:800;">${t}</div><div style="font-size:1.2rem;font-weight:900;line-height:1.4;"><bdi>${usd}</bdi></div><div style="font-size:.78rem;font-weight:700;"><bdi>${lbp}</bdi> ل.ل</div></div>`;
+        return `<div id="inv-discount" style="display:flex;gap:8px;margin:6px 0;">${
+            cell('قبل الخصم', '$' + d.before.toFixed(2), d.beforeLBP.toLocaleString(), 'background:#e2e8f0;color:#334155;')}${
+            cell(`🏷️ الخصم <bdi>${d.pct}</bdi>`, '-$' + d.disc.toFixed(2), '-' + d.discLBP.toLocaleString(), 'background:#ffe4e6;color:#be123c;')}${
+            cell('بعد الخصم', '$' + d.after.toFixed(2), d.afterLBP.toLocaleString(), 'background:#0f766e;color:#fff;')}</div>`;
+    }
+
     // 👁️ نافذة أصناف الفاتورة
     function showInvoiceItems(i) {
         const s = window.archivedInvoicesCache?.[i];
@@ -2364,7 +2386,7 @@
         const lbp = v => (Math.round(v * perUSD / 500) * 500).toLocaleString() + ' ل.ل';
         const known = new Map((Array.isArray(products) ? products : []).filter(p => p.barcode).map(p => [String(p.barcode), p]));
         const kind = s.isRefund ? (String(s.invoiceNumber).startsWith('VOID-') ? '🗑️ إلغاء الفاتورة #' + s.refundOf : '↩️ مرتجع') : s.voided ? '🗑️ هالفاتورة ملغاة' : s.addOnTo ? '➕ زيادة على #' + s.addOnTo : '';
-        const color = s.isRefund || s.voided ? '#be123c' : '#0f766e';
+        const color = s.isRefund || s.voided ? '#be123c' : '#0f766e', disc = discountOf(s);
         const box = document.createElement('div');
         box.id = 'invoice-items-box';
         box.setAttribute('dir', 'rtl');
@@ -2395,9 +2417,8 @@
             }).join('') : '<p style="text-align:center;color:#64748b;padding:20px;">ما في أصناف مسجّلة بهالفاتورة</p>'}</div>
             <div style="background:#f8fafc;border-top:2px solid #e2e8f0;padding:12px 18px;">
                 ${line('عدد الأصناف / القطع', `${items.length} / ${count}`, 'color:#475569;font-size:.9rem;')}
-                ${s.discountUSD > 0 ? line('🏷️ الخصم', `<bdi>-$${Number(s.discountUSD).toFixed(2)}</bdi>`, 'color:#be123c;font-size:.9rem;') : ''}
                 ${s.customerPhone ? line('📱 الزبون', `<bdi>${escapeQuickHtml(s.customerPhone)}</bdi>`, 'color:#475569;font-size:.9rem;') : ''}
-                ${line('المجموع', `<bdi>${s.totalUSD < 0 ? '-' : ''}$${Math.abs(s.totalUSD).toFixed(2)}</bdi> <span style="font-size:.9rem;">(<bdi>${s.totalLBP.toLocaleString()}</bdi> ل.ل)</span>`, `color:${color};font-size:1.2rem;font-weight:900;`)}
+                ${disc ? discountBoxHtml(disc) : line('المجموع', `<bdi>${s.totalUSD < 0 ? '-' : ''}$${Math.abs(s.totalUSD).toFixed(2)}</bdi> <span style="font-size:.9rem;">(<bdi>${s.totalLBP.toLocaleString()}</bdi> ل.ل)</span>`, `color:${color};font-size:1.2rem;font-weight:900;`)}
                 ${reviewPaymentHtml(s)}
                 <div style="display:flex;gap:8px;margin-top:10px;">
                     ${s.isRefund || s.voided || !items.length ? '' : `<button type="button" onclick="printInvoiceSheet(${i})" style="flex:2;background:#0f766e;color:#fff;border:none;border-radius:12px;padding:11px;font-family:inherit;font-weight:800;font-size:1rem;cursor:pointer;">🖨️ فاتورة A4 / PDF</button>`}
@@ -6869,7 +6890,7 @@
         const finalUSDElem = document.getElementById('final-usd-text');
         const finalUSD = finalUSDElem ? finalUSDElem.innerText : 'صافي: 0.00 $';
 
-        const { discountPercent, fixedDiscountRaw, fixedCurrency, totalDiscountUSD, offerDiscountUSD, someKept } = getCurrentInvoiceTotals();
+        const { discountPercent, fixedDiscountRaw, fixedCurrency, totalDiscountUSD, offerDiscountUSD, someKept, subtotal, totalUSD: netUSD, totalLBP: netLBP } = getCurrentInvoiceTotals();
         const totalPieces = cart.reduce((sum, item) => sum + (parseInt(item.qty) || 1), 0);
         const serialText = invoiceSerial || ('INV-' + Date.now().toString().slice(-6));
         
@@ -6907,11 +6928,16 @@
             if (discountPercent > 0) descParts.push(`${discountPercent}%`);
             if (fixedDiscountRaw > 0) descParts.push(fixedCurrency === 'lbp' ? `${Number(fixedDiscountRaw).toLocaleString()} ل.ل` : `$${Number(fixedDiscountRaw).toFixed(2)}`);
             if (someKept) descParts.splice(0, descParts.length, 'مش على كل الأصناف');
-            discountRowHtml = `
-                <div class="info-row" style="font-weight:bold;">
-                    <span>🏷️ الخصم (${descParts.join(' + ')}):</span>
-                    <span>-$${totalDiscountUSD.toFixed(2)}</span>
-                </div>`;
+            // النسبة دايماً ظاهرة، حتى لو الخصم مبلغ ثابت أو الإيصال نسخة
+            const pct = discountPctText(totalDiscountUSD, subtotal);
+            if (reprint) descParts.splice(0, descParts.length, pct);
+            else if (descParts.join() !== `${discountPercent}%`) descParts.push('يعني ' + pct);
+            const beforeLBP = Math.round(subtotal * currentRate / 500) * 500;
+            const row = (a, usd, lbp, css = '') => `<div class="info-row" style="font-weight:bold;font-size:12px;${css}"><span>${a}</span><span><bdi>${usd}</bdi> (<bdi>${lbp}</bdi> ل.ل)</span></div>`;
+            discountRowHtml = `<div style="border:1px solid #000;padding:4px 5px;margin:4px 0;">
+                ${row('قبل الخصم:', '$' + subtotal.toFixed(2), beforeLBP.toLocaleString())}
+                ${row(`🏷️ الخصم (${descParts.join(' + ')}):`, '-$' + totalDiscountUSD.toFixed(2), '-' + (beforeLBP - netLBP).toLocaleString())}
+                ${row('بعد الخصم:', '$' + netUSD.toFixed(2), netLBP.toLocaleString(), 'border-top:1px dashed #000;padding-top:3px;margin-bottom:0;')}</div>`;
         }
 
         // ➕ زيادة على فاتورة سابقة: الأصناف القديمة للعلم، والمطلوب هو الزيادة بس
@@ -7040,9 +7066,9 @@
                     ${paymentDetailsHtml}
                     ${loyaltyReceiptHtml}
                     <div class="total-section">
-                        <div style="font-size: 12px;">${bothDue ? 'المطلوب هلق (السابقة + الزيادة)' : addOn ? 'المطلوب هلق (الزيادة بس)' : 'المبلغ المطلوب بالليرة اللبنانية'}</div>
+                        <div style="font-size: 12px;">${bothDue ? 'المطلوب هلق (السابقة + الزيادة)' : addOn ? 'المطلوب هلق (الزيادة بس)' : discountRowHtml ? 'المبلغ المطلوب بعد الخصم' : 'المبلغ المطلوب بالليرة اللبنانية'}</div>
                         <div class="big-price">${bothDue ? bothDue.totalLBP.toLocaleString() + ' L.L' : totalLBP}</div>
-                        <div style="border-top: 1px solid #000; padding-top: 4px; font-size: 12px;">صافي بالدولار: <b>${bothDue ? '$' + bothDue.totalUSD.toFixed(2) : finalUSD}</b></div>
+                        <div style="border-top: 1px solid #000; padding-top: 4px; font-size: 12px;">صافي بالدولار: <b>${bothDue ? '$' + bothDue.totalUSD.toFixed(2) : discountRowHtml ? '<bdi>$' + netUSD.toFixed(2) + '</bdi>' : finalUSD}</b></div>
                     </div>
                     ${addOnTotalHtml}
                     <div style="text-align: center; margin-top: 10px;">

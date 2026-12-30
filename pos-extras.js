@@ -1713,7 +1713,9 @@ async function openWsInfo(id) {
     const all = await InvoiceStore.list(new Date(Date.now() - 400 * 864e5), null, 50000);
     if (wsInfo.id !== c.id) return;
     const name = c.name.trim().toLowerCase(), key = wsKeyOf(c);
-    const mine = all.filter(s => !s.isRefund && !s.voided && s.saleType === 'wholesale' && (String(s.wholesaleName || (s.wholesaleCustomer && s.wholesaleCustomer.name) || '').trim().toLowerCase() === name || (s.customerPhone && wsKeyOf({ phone: s.customerPhone }) === key)));
+    // فواتير الجملة، وكمان اللي انكتبت عليه بالدين كبيع عادي
+    const onDebt = s => s.debt && s.debt.amountUSD > 0 && ((s.debt.phone && wsKeyOf({ phone: s.debt.phone }) === key) || (s.debt.name && xNormName(s.debt.name) === xNormName(c.name)));
+    const mine = all.filter(s => !s.isRefund && !s.voided && (onDebt(s) || s.saleType === 'wholesale' && (String(s.wholesaleName || (s.wholesaleCustomer && s.wholesaleCustomer.name) || '').trim().toLowerCase() === name || (s.customerPhone && wsKeyOf({ phone: s.customerPhone }) === key))));
     const nums = new Set(mine.map(s => s.invoiceNumber)), back = all.filter(s => s.isRefund && nums.has(s.refundOf));
     // فاتورة انلغت: إلغاؤها بيشيلها كلها
     const gone = new Set(back.filter(s => String(s.invoiceNumber).startsWith('VOID-')).map(s => s.refundOf));
@@ -1753,13 +1755,34 @@ function renderWsInfo() {
         <div id="ws-price-found"></div>
         <div id="ws-price-list">${[...own, ...usual].map(id => wsPriceRow(c, id, bought.get(id))).join('') || '<p style="color:#64748b;text-align:center;">ما في شي بعد. غيّر سعر صنف بفاتورتو وبينحفظ لحالو</p>'}</div>
         ${head('🧾 آخر فواتيرو <small style="color:#64748b;font-weight:600;">(المعروفة على هالجهاز)</small>')}
-        ${sales.slice(0, 15).map((s, i) => `<button type="button" class="ws-inv" onclick="showWsInvoice(${i})" style="${btn}display:flex;justify-content:space-between;width:100%;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:4px;color:#1e293b;"><span>${new Date(s.date).toLocaleDateString('ar-LB', { day: '2-digit', month: '2-digit', year: 'numeric' })} · ${(s.items || []).length} أصناف${s.debt && s.debt.amountUSD > 0 ? ' · 📒 دين' : ''}</span><bdi>$${(Number(s.totalUSD) || 0).toFixed(2)}</bdi></button>`).join('') || `<p style="color:#64748b;text-align:center;">${wsInfo.sales ? 'ما في فواتير' : '⏳'}</p>`}`;
+        ${sales.slice(0, 15).map((s, i) => `<div style="display:flex;gap:6px;"><button type="button" class="ws-inv" onclick="showWsInvoice(${i})" style="${btn}display:flex;justify-content:space-between;width:100%;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:4px;color:#1e293b;"><span>${new Date(s.date).toLocaleDateString('ar-LB', { day: '2-digit', month: '2-digit', year: 'numeric' })} · ${(s.items || []).length} أصناف${s.debt && s.debt.amountUSD > 0 ? ' · 📒 دين' : ''}</span><bdi>$${(Number(s.totalUSD) || 0).toFixed(2)}</bdi></button><button type="button" title="احفظ أسعار هالفاتورة كأسعار خاصة إلو" onclick="saveWsInvoicePrices(${i})" style="${btn}flex:none;margin-bottom:4px;background:#fef3c7;color:#92400e;">⭐ احفظ أسعارها</button></div>`).join('') || `<p style="color:#64748b;text-align:center;">${wsInfo.sales ? 'ما في فواتير' : '⏳'}</p>`}`;
 }
 function showWsInvoice(i) {
     const s = wsInfo.sales && wsInfo.sales[i];
     if (!s) return;
     (window.archivedInvoicesCache = window.archivedInvoicesCache || {})[90000 + i] = s; // أرقام بعيدة عن لائحة المراجعة
     showInvoiceItems(90000 + i);
+}
+// ⭐ أسعار فاتورة قديمة (بعد الخصم) → أسعار خاصة للزبون
+function saveWsInvoicePrices(i) {
+    const s = wsInfo.sales && wsInfo.sales[i], c = getSavedWholesaleCustomers().find(x => x.id === wsInfo.id);
+    if (!s || !c) return;
+    const items = s.items || [], sum = items.reduce((n, it) => n + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
+    const k = sum > 0 ? Math.min(1, (Number(s.totalUSD) || 0) / sum) : 1, changes = new Map();
+    items.forEach(it => {
+        const p = !it.isManual && !(it.grams > 0) && it.productId ? wsLiveProduct(it.productId) : null, net = (Number(it.price) || 0) * k;
+        if (!p || !(net > 0) || ProductSync.looseGrams(p) > 0) return;
+        const old = Number(c.prices?.[String(p.id)]?.p) || 0;
+        if (Math.abs(net - (old || wsNormalNet(p, c.extraDiscount))) >= 0.0005) changes.set(String(p.id), { id: p.id, n: p.name, p: net });
+    });
+    const list = [...changes.values()];
+    if (!list.length) { showToast('أسعار هالفاتورة هي نفسها أسعارو هلق. اكتب السعر الخاص حد الصنف فوق', 'info'); return; }
+    if (!confirm(`تحفظ هالأسعار لـ ${c.name}؟\n\n${list.slice(0, 15).map(x => `${x.n}: $${+x.p.toFixed(3)}`).join('\n')}${list.length > 15 ? `\n... و${list.length - 15} غيرهم` : ''}`)) return;
+    const active = wsOwnRecord()?.id === c.id, was = active ? cart.map(cartUnitPrice) : null;
+    if (!setWsPrices(c.id, list)) return;
+    if (active && cart.length) { applyWholesalePricesToCart(was); renderCart(false); }
+    showToast(`⭐ انحفظ ${list.length === 1 ? 'سعر خاص' : list.length + ' أسعار خاصة'} لـ ${c.name}`, 'success');
+    renderWsInfo();
 }
 const wsLiveProduct = id => (typeof productIdIndex !== 'undefined' && productIdIndex.get(String(id).trim())) || null;
 function wsPriceRow(c, id, b) {

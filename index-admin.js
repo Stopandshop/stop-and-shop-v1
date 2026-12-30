@@ -1239,8 +1239,70 @@ function requestNotificationPermission() {
 }
 
 
+// 📋 بصفحة تعديل الصنف: انجرد أو لا؟ التاريخ والعدد محفوظين عالصنف نفسو، فما في قراءة لكل صنف.
+// بداية الجردة الحالية مستند صغير واحد، منقراه مرة كل 10 دقايق بالكتير
+let countSession = null, countSessionAt = 0, countSessionLoading = null;
+function loadCountSession() {
+    if (Date.now() - countSessionAt < 10 * 60 * 1000) return Promise.resolve();
+    return countSessionLoading = countSessionLoading || db.collection('sync_meta').doc('inventory_session').get()
+        .then(s => { const d = s.exists ? s.data() : null; countSession = d ? { from: Number(d.startedAt) || 0, closed: d.closed || {} } : null; })
+        .catch(e => console.warn('inventory session', e))
+        .then(() => { countSessionAt = Date.now(); countSessionLoading = null; });
+}
+// عدّ على هالجهاز وبعدو ما انرفع
+function waitingCount(id) {
+    return new Promise(done => {
+        const timer = setTimeout(() => done(null), 2000), end = v => { clearTimeout(timer); done(v); };
+        try {
+            const r = indexedDB.open('stopshop_inventory', 1);
+            r.onupgradeneeded = () => r.transaction.abort(); // ما انفتحت الجردة هون أبداً: ما منعمل قاعدة فاضية
+            r.onerror = e => { e.preventDefault(); end(null); };
+            r.onsuccess = () => {
+                const d = r.result;
+                try {
+                    const q = d.transaction('items', 'readonly').objectStore('items').get(id);
+                    q.onsuccess = () => {
+                        let session = null;
+                        try { session = JSON.parse(localStorage.getItem('stopshop_inventory_session_v1') || 'null'); } catch (e) {}
+                        const i = q.result;
+                        d.close();
+                        end(i && !i.committed && session && i.sessionId === session.id ? i : null);
+                    };
+                    q.onerror = () => { d.close(); end(null); };
+                } catch (e) { d.close(); end(null); }
+            };
+        } catch (e) { end(null); }
+    });
+}
+let countBadgeRun = 0;
+async function showCountBadge() {
+    const box = document.getElementById('count-badge'), id = document.getElementById('edit-product-id')?.value || '';
+    if (!box) return;
+    const run = ++countBadgeRun;
+    if (!id) { box.style.display = 'none'; box.dataset.id = ''; return; }
+    if (box.dataset.id !== id) { box.style.display = 'none'; box.dataset.id = id; }
+    const [wait] = await Promise.all([waitingCount(id), loadCountSession()]);
+    const p = (Array.isArray(products) ? products : []).find(x => x.id === id || x.barcode === id);
+    if (run !== countBadgeRun || !p) return;
+    const at = ProductSync.toMillis(p.lastCountedAt), c = p.lastCount || {}, from = countSession ? countSession.from : 0;
+    const when = ms => new Date(ms).toLocaleString('ar-LB', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const num = v => `<bdi>${escapeHtml(String(v))}</bdi>`;
+    const by = p.lastCountedBy ? ` · 👤 ${escapeHtml(p.lastCountedBy)}` : '', counted = c.q !== undefined && c.q !== null ? ` · العدد: ${num(c.q)}` : '';
+    const closed = countSession && countSession.closed[p.category || '(بلا قسم)'];
+    let look, title, more;
+    if (wait) [look, title, more] = ['#fef3c7;#92400e;#fcd34d', '⏳ انجرد على هالجهاز، وبعدو ما انرفع', `🕒 ${when(Date.parse(wait.countedAt) || Date.now())}${wait.counted !== null && wait.counted !== undefined ? ` · العدد: ${num(wait.counted)}` : ''}. افتح صفحة الجردة ليرتفع`];
+    else if (at && at >= from) [look, title, more] = ['#dcfce7;#166534;#86efac', '✅ تم جرد هالصنف', `🕒 ${when(at)}${by}${counted}`];
+    else if (at) [look, title, more] = ['#ffedd5;#9a3412;#fdba74', '🕘 ما انجرد بهالجردة', `آخر جرد قديم: ${when(at)}${by}${counted}`];
+    else [look, title, more] = ['#f1f5f9;#475569;#cbd5e1', '⚪ هالصنف بعدو ما انجرد', ''];
+    if (closed && !wait && !(at && at >= from)) more += (more ? '<br>' : '') + '📂 قسمو خالص وما انمسح، يعني محسوب مش عالرف';
+    const [bg, fg, line] = look.split(';');
+    box.style.cssText = `display:block;background:${bg};color:${fg};border:2px solid ${line};border-radius:12px;padding:9px 14px;margin:0 0 14px;font-weight:800;`;
+    box.innerHTML = `${title}${more ? `<div style="font-size:.88rem;font-weight:600;">${more}</div>` : ''}`;
+}
+
 function resetForm() {
     document.getElementById('edit-product-id').value = "";
+    showCountBadge();
     document.getElementById('new-name').value = "";
     document.getElementById('new-price').value = "";
     document.getElementById('new-image').value = "";

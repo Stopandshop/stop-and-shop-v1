@@ -379,6 +379,7 @@ function applyProductsList(list, partial = false) {
         if (!partial) { showProgress(100); window.siteIsReady?.(); }
 
         if (isAdmin) updateDashboardStats(); 
+        if (isAdmin && typeof showCountBadge === 'function') showCountBadge(); // انعدّ من جهاز تاني والتعديل مفتوح
         
         // 🛠️ الحل الجذري: عند أي تحديث حي من السيرفر (كالحذف)، نقوم بتحديث المصفوفة النشطة فوراً
         activeFilteredProducts = [...products];
@@ -1729,6 +1730,7 @@ function editProduct(idOrBarcode) {
     if (formTitle) {
         formTitle.innerText = "تعديل: " + (product.name || '');
     }
+    if (typeof showCountBadge === 'function') showCountBadge();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }

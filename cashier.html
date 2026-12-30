@@ -3583,7 +3583,7 @@
             <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;">
                 <div><b>عدد الفواتير:</b> ${s.invoices}</div>
-                <div><b>عدد القطع:</b> ${s.items}</div>
+                <div><b>عدد القطع:</b> ${+s.items.toFixed(2)}</div>
                 <div><b>متوسط الفاتورة:</b> $${avg.toFixed(2)}</div>
                 <div><b>الخصومات:</b> $${s.discountUSD.toFixed(2)}</div>
             </div>

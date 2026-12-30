@@ -2420,8 +2420,10 @@
                 ${s.customerPhone ? line('📱 الزبون', `<bdi>${escapeQuickHtml(s.customerPhone)}</bdi>`, 'color:#475569;font-size:.9rem;') : ''}
                 ${disc ? discountBoxHtml(disc) : line('المجموع', `<bdi>${s.totalUSD < 0 ? '-' : ''}$${Math.abs(s.totalUSD).toFixed(2)}</bdi> <span style="font-size:.9rem;">(<bdi>${s.totalLBP.toLocaleString()}</bdi> ل.ل)</span>`, `color:${color};font-size:1.2rem;font-weight:900;`)}
                 ${reviewPaymentHtml(s)}
+                <div id="inv-wa"></div>
                 <div style="display:flex;gap:8px;margin-top:10px;">
-                    ${s.isRefund || s.voided || !items.length ? '' : `<button type="button" onclick="printInvoiceSheet(${i})" style="flex:2;background:#0f766e;color:#fff;border:none;border-radius:12px;padding:11px;font-family:inherit;font-weight:800;font-size:1rem;cursor:pointer;">🖨️ فاتورة A4 / PDF</button>`}
+                    ${s.isRefund || s.voided || !items.length ? '' : `<button type="button" onclick="openInvoiceWhatsApp(${i})" style="flex:2;background:#15803d;color:#fff;border:none;border-radius:12px;padding:11px;font-family:inherit;font-weight:800;font-size:1rem;cursor:pointer;">📲 PDF عالواتساب</button>
+                    <button type="button" onclick="printInvoiceSheet(${i})" style="flex:1.3;background:#0f766e;color:#fff;border:none;border-radius:12px;padding:11px;font-family:inherit;font-weight:800;font-size:1rem;cursor:pointer;">🖨️ طباعة A4</button>`}
                     <button type="button" data-close style="flex:1;background:#1e293b;color:#fff;border:none;border-radius:12px;padding:11px;font-family:inherit;font-weight:800;font-size:1rem;cursor:pointer;">إغلاق</button>
                 </div>
             </div></div>`;

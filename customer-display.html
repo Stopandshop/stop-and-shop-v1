@@ -100,10 +100,10 @@
 <div id="wish" class="screen">
     <img src="wshish.jpg" alt="QR">
     <div class="side">
-        <h1>الدفع عبر Wish Money</h1>
+        <h1 id="wish-h">الدفع عبر Wish Money</h1>
         <div class="usd" id="wish-usd"></div>
         <div class="lbp" id="wish-lbp"></div>
-        <p>1. امسح الكود&nbsp;&nbsp; 2. اكتب هالمبلغ بالدولار</p>
+        <p id="wish-steps">1. امسح الكود&nbsp;&nbsp; 2. اكتب هالمبلغ بالدولار</p>
     </div>
 </div>
 
@@ -152,6 +152,10 @@
         if (!items.length) { show('idle'); return; }
 
         if (d.wish) {
+            const card = d.via === 'card';
+            document.querySelector('#wish img').style.display = card ? 'none' : '';
+            document.getElementById('wish-h').textContent = card ? '💳 الدفع بالبطاقة' : 'الدفع عبر Wish Money';
+            document.getElementById('wish-steps').textContent = card ? 'مرّر بطاقتك عالمكنة' : '1. امسح الكود\u00a0\u00a0 2. اكتب هالمبلغ بالدولار';
             document.getElementById('wish-usd').textContent = usd(d.wishUSD || d.totalUSD);
             document.getElementById('wish-lbp').textContent = d.wishUSD ? 'والباقي كاش: ' + lbp(d.wishCashLBP) : lbp(d.totalLBP);
             show('wish');

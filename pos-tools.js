@@ -877,7 +877,7 @@ async function cancelInvoice(i) {
         if (!confirm(`🗑️ إلغاء الفاتورة #${inv} كلها؟\n${names}\n\nالمجموع: $${usd.toFixed(2)} (${lbp.toLocaleString()} ل.ل)\n` +
             (debt > 0 ? `منها دين بينشال عن الزبون: $${debt.toFixed(2)}\n` : '') +
             (wishBack > 0 ? `الزبون حوّل $${(cash + wishBack).toFixed(2)} Wish وأخد $${wishBack.toFixed(2)} باقي كاش: خود منو الكاش ورجّعلو كل المبلغ Wish\n`
-                : cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${/wish/i.test(method) ? wishBackText(cash, cashPart) : ''}\n` : '') +
+                : cash > 0 ? `رجّع للزبون إذا كان دفع: $${cash.toFixed(2)}${payKind(method) ? wishBackText(cash, cashPart, method) : ''}\n` : '') +
             `\n${sameDay ? 'بتنقص من الوردية' : 'هالفاتورة مش من وردية اليوم على هالجهاز: بتنطرح من وردية اليوم كمرتجع'}، والكميات بترجع للمخزون.`)) return;
 
         const at = new Date().toISOString(), deltas = {};
@@ -898,7 +898,7 @@ async function cancelInvoice(i) {
         }
         recordLocalSale({ invoiceNumber: move.id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method, cashPartUSD: cashPart }, items, totalUSD: -usd, totalLBP: -lbp, date: at });
         if (addOnSale && addOnSale.root === inv) clearAddOn();
-        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${(cash + wishBack).toFixed(2)}${wishBack > 0 ? ` Wish وخود منو $${wishBack.toFixed(2)} كاش` : cashPart > 0 ? wishBackText(cash, cashPart) : ''}` : ''), 'success');
+        showToast(`🗑️ انلغت الفاتورة #${inv}` + (cash > 0 ? ` — رجّع للزبون $${(cash + wishBack).toFixed(2)}${wishBack > 0 ? ` Wish وخود منو $${wishBack.toFixed(2)} كاش` : payKind(method) ? wishBackText(cash, cashPart, method) : ''}` : ''), 'success');
         await new Promise(r => setTimeout(r, 60));
         await renderReviewInvoices();
         processStockMoves();
@@ -1034,7 +1034,7 @@ function rfState(s, back) {
 }
 // فاتورة اندفعت Wish وكاش: المرتجع بيرجع من الكاش أول، وبعدو Wish
 const wishCashBack = (s, usd, before = 0) => xRound2(Math.min(usd, Math.max(0, wishCashOf(s.paymentMeta) - before)));
-const wishBackText = (usd, cash) => cash > 0 ? ` (كاش $${cash.toFixed(2)}${usd - cash > 0.004 ? ` + Wish $${(usd - cash).toFixed(2)}` : ''})` : ' (Wish)';
+const wishBackText = (usd, cash, method) => cash > 0 ? ` (كاش $${cash.toFixed(2)}${usd - cash > 0.004 ? ` + ${payKind(method)} $${(usd - cash).toFixed(2)}` : ''})` : ` (${payKind(method) === 'Wish' ? 'Wish' : 'عالبطاقة'})`;
 // قيمة المرتجع: سعر الصنف × الكمية بنفس نسبة خصم الفاتورة. وإذا رجع كل الباقي، بيرجع الباقي من المبلغ بالظبط
 function rfMoney(s, st, pick) {
     const items = s.items || [], usdAll = Number(s.totalUSD) || 0, lbpAll = Number(s.totalLBP) || 0;
@@ -1235,7 +1235,7 @@ async function submitRefund() {
         const cashPart = wishCashBack(s, m.cash, st.backUSD);
         const names = picks.slice(0, 10).map(([i, q]) => `• ${items[i].name || 'صنف'} × ${q}`).join('\n') + (picks.length > 10 ? `\n... و${picks.length - 10} أصناف كمان` : '');
         if (!confirm(`↩️ إرجاع من الفاتورة #${inv}:\n${names}\n\nقيمة المرتجع: $${m.usd.toFixed(2)} (${m.lbp.toLocaleString()} ل.ل)\n` +
-            (m.debtCut > 0 ? `بينقص من دينه: $${m.debtCut.toFixed(2)}\n` : '') + (m.cash > 0 ? `رجّع للزبون: $${m.cash.toFixed(2)}${/wish/i.test(method) ? wishBackText(m.cash, cashPart) : ''}\n` : '') +
+            (m.debtCut > 0 ? `بينقص من دينه: $${m.debtCut.toFixed(2)}\n` : '') + (m.cash > 0 ? `رجّع للزبون: $${m.cash.toFixed(2)}${payKind(method) ? wishBackText(m.cash, cashPart, method) : ''}\n` : '') +
             '\nبينطرح من وردية اليوم، والكميات بترجع للمخزون.')) return;
 
         const at = new Date().toISOString(), id = `RET-${inv}-R${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase().padEnd(3, '0')}`, deltas = {};
@@ -1247,7 +1247,7 @@ async function submitRefund() {
         recordShiftSale({ invoiceNumber: id, employee: currentEmployee, isRefund: true, method, saleType: s.saleType || 'retail', totalUSD: -m.usd, totalLBP: -m.lbp, debtReducedUSD: m.debtCut, wishCashUSD: cashPart, date: at });
         recordLocalSale({ invoiceNumber: id, refundOf: inv, isRefund: true, employee: currentEmployee, saleType: s.saleType, paymentMeta: { method, cashPartUSD: cashPart }, items: lines, totalUSD: -m.usd, totalLBP: -m.lbp, date: at });
         if (m.debtCut > 0) debtsChanged();
-        showToast(`↩️ تم الإرجاع` + (m.cash > 0 ? ` — رجّع للزبون ${m.debtCut > 0 ? '$' + m.cash.toFixed(2) : m.lbp.toLocaleString() + ' ل.ل'}${cashPart > 0 ? wishBackText(m.cash, cashPart) : ''}` : '') + (m.debtCut > 0 ? ` — نقص دينه $${m.debtCut.toFixed(2)}` : ''), 'success');
+        showToast(`↩️ تم الإرجاع` + (m.cash > 0 ? ` — رجّع للزبون ${m.debtCut > 0 ? '$' + m.cash.toFixed(2) : m.lbp.toLocaleString() + ' ل.ل'}${payKind(method) ? wishBackText(m.cash, cashPart, method) : ''}` : '') + (m.debtCut > 0 ? ` — نقص دينه $${m.debtCut.toFixed(2)}` : ''), 'success');
         rfPick = {};
         await reloadRefunds();
         processStockMoves();
@@ -1739,6 +1739,7 @@ function buildDailyReportText(s) {
         s ? `💰 صافي المبيعات: ${L(s.netUSD)}` : '',
         s ? `💵 كاش: ${L(s.cashUSD)}` : '',
         s && s.wishUSD > 0 ? `📱 Wish: ${L(s.wishUSD)}` : '',
+        s && s.cardUSD > 0 ? `💳 بطاقة: ${L(s.cardUSD)}` : '',
         s && s.wishChangeUSD > 0 ? `🔄 باقي كاش لزباين Wish: ${L(s.wishChangeUSD)}` : '',
         s && s.debtUSD > 0 ? `📒 دين جديد: ${L(s.debtUSD)}` : '',
         s && s.debtCollectedUSD > 0 ? `✅ تحصيل ديون: ${L(s.debtCollectedUSD)}` : '',
@@ -1856,7 +1857,7 @@ function pushCustomerDisplay(force) {
     cdTimer = setTimeout(() => {
         const t = getCurrentInvoiceTotals(), d = dueTotals();
         tWrite(T_LS.cdData, {
-            type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex', ...(w => w && w.short > 0 ? { wishUSD: w.received, wishCashLBP: w.cashLBP } : {})(document.getElementById('wishPayModal')?.style.display === 'flex' && getWishState()),
+            type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex', via: payVia, ...(w => w && w.short > 0 ? { wishUSD: w.received, wishCashLBP: w.cashLBP } : {})(document.getElementById('wishPayModal')?.style.display === 'flex' && getWishState()),
             items: (d.prevUSD && (cart.length || billGroup.length) ? [{ name: billGroup.length ? `فواتير قبل (${billGroup.length})` : 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
             subtotalUSD: t.subtotal + d.prevUSD, discountUSD: t.totalDiscountUSD, totalUSD: d.totalUSD, totalLBP: d.totalLBP,
             offers: (t.offerLines || []).map(o => `${o.name}: ${o.label}`)

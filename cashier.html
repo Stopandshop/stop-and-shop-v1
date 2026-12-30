@@ -3376,7 +3376,7 @@
         const inDay = e => e && e.at >= a && e.at < b;
         const money = expenses.map(e => ({ ...e, kind: 'expense', id: e.id || e.docId })), refundDebts = [];
         debts.forEach(d => (d.entries || []).filter(inDay).forEach(e => {
-            if (e.type === 'payment') money.push({ kind: 'debt_payment', employee: e.employee, amountUSD: Math.abs(Number(e.amountUSD) || 0), date: e.at });
+            if (e.type === 'payment') money.push({ kind: 'debt_payment', employee: e.employee, amountUSD: Math.abs(Number(e.amountUSD) || 0), method: e.method || 'Cash', wishChangeUSD: Number(e.changeUSD) || 0, date: e.at });
             else if (e.type === 'refund') refundDebts.push({ invoice: String(e.invoice || ''), usd: Math.abs(Number(e.amountUSD) || 0) });
         }));
         suppliers.forEach(s => (s.entries || []).filter(e => inDay(e) && e.type === 'payment' && e.fromDrawer).forEach(e =>
@@ -3429,7 +3429,7 @@
         });
         (cloud ? cloud.money : []).forEach(m => {
             const own = take(e => e.kind === m.kind && (m.kind === 'expense' ? e.id === m.id : m.ref || e.ref ? e.ref === m.ref
-                : e.employee === m.employee && Math.abs(Number(e.amountUSD) - m.amountUSD) < 0.01 && Math.abs(new Date(e.date) - new Date(m.date)) < 5 * 60 * 1000));
+                : e.employee === m.employee && (e.kind !== 'debt_payment' || payKind(e.method) === payKind(m.method)) && Math.abs(Number(e.amountUSD) - m.amountUSD) < 0.01 && Math.abs(new Date(e.date) - new Date(m.date)) < 5 * 60 * 1000));
             out.push(own || m);
         });
         return out.concat(left);
@@ -3451,7 +3451,7 @@
             invoices: 0, refundsCount: 0, items: 0, voidedCount: 0, voidedUSD: 0,
             cashUSD: 0, wishUSD: 0, cardUSD: 0, cardBackUSD: 0, wishChangeUSD: 0, wishChangeCount: 0, wholesaleUSD: 0, discountUSD: 0,
             refundsUSD: 0, cashRefundsUSD: 0, grossUSD: 0, grossLBP: 0, netUSD: 0, refundsLBP: 0, netLBP: 0,
-            debtUSD: 0, debtCollectedUSD: 0, debtPaymentsCount: 0,
+            debtUSD: 0, debtCollectedUSD: 0, debtPaymentsCount: 0, debtWishUSD: 0, debtCardUSD: 0,
             expensesUSD: 0, expensesCount: 0, supplierPaymentsUSD: 0, supplierPaymentsCount: 0,
             firstAt: null, lastAt: null
         };
@@ -3464,6 +3464,10 @@
                 // 💰 تحصيل دين قديم: مش مبيع جديد، بس المصاري دخلت الصندوق
                 s.debtPaymentsCount++;
                 s.debtCollectedUSD += Number(e.amountUSD) || 0;
+                // Wish أو بطاقة: الدين نقص، بس ما في شي دخل عالصندوق
+                if (payKind(method) === 'Wish') s.debtWishUSD += Number(e.amountUSD) || 0;
+                else if (payKind(method)) s.debtCardUSD += Number(e.amountUSD) || 0;
+                if (Number(e.wishChangeUSD) > 0) { s.wishChangeUSD += Number(e.wishChangeUSD); s.wishChangeCount++; }
                 return;
             }
             if (e.kind === 'expense' || e.kind === 'supplier_payment') {
@@ -3504,7 +3508,7 @@
         });
         s.netUSD = s.grossUSD - s.refundsUSD;
         s.netLBP = s.grossLBP - s.refundsLBP;
-        s.expectedCashUSD = s.cashUSD - s.cashRefundsUSD + s.debtCollectedUSD - s.expensesUSD - s.supplierPaymentsUSD - s.wishChangeUSD;
+        s.expectedCashUSD = s.cashUSD - s.cashRefundsUSD + s.debtCollectedUSD - s.debtWishUSD - s.debtCardUSD - s.expensesUSD - s.supplierPaymentsUSD - s.wishChangeUSD;
         return s;
     }
 
@@ -3591,11 +3595,12 @@
             <div><b>💵 نقداً (Cash):</b> $${s.cashUSD.toFixed(2)}</div>
             <div><b>📱 Wish Money:</b> $${s.wishUSD.toFixed(2)}</div>
             ${s.cardUSD > 0 || s.cardBackUSD > 0 ? `<div><b>💳 بطاقة (المكنة):</b> $${s.cardUSD.toFixed(2)}${s.cardBackUSD > 0 ? ` <small style="color:#b45309;">رجع عالبطاقة: $${s.cardBackUSD.toFixed(2)}</small>` : ''}</div>` : ''}
-            ${s.wishChangeUSD > 0 ? `<div style="color:#6c5ce7;font-size:.9rem;">وصل عالـ Wish مع الزيادة: $${(s.wishUSD + s.wishChangeUSD).toFixed(2)}</div>
-            <div style="color:#b45309;"><b>🔄 باقي انعطى كاش لزباين Wish (طلع من الصندوق):</b> ${s.wishChangeCount} — $${s.wishChangeUSD.toFixed(2)}</div>` : ''}
+            ${s.debtCardUSD > 0 ? `<div style="color:#0e7490;font-size:.9rem;">كل اللي انسحب عالمكنة (مع الديون): $${(s.cardUSD + s.debtCardUSD).toFixed(2)}</div>` : ''}
+            ${s.wishChangeUSD > 0 || s.debtWishUSD > 0 ? `<div style="color:#6c5ce7;font-size:.9rem;">وصل عالـ Wish ${s.debtWishUSD > 0 ? 'مع الديون' + (s.wishChangeUSD > 0 ? ' والزيادة' : '') : 'مع الزيادة'}: $${(s.wishUSD + s.debtWishUSD + s.wishChangeUSD).toFixed(2)}</div>` : ''}
+            ${s.wishChangeUSD > 0 ? `<div style="color:#b45309;"><b>🔄 باقي انعطى كاش لزباين Wish (طلع من الصندوق):</b> ${s.wishChangeCount} — $${s.wishChangeUSD.toFixed(2)}</div>` : ''}
             <div style="color:#64748b;font-size:.85rem;">(منها مبيعات جملة: $${s.wholesaleUSD.toFixed(2)})</div>
             ${s.debtUSD > 0 ? `<div style="color:#7c3aed;"><b>📒 مبيع بالدين (ما دخل الصندوق):</b> $${s.debtUSD.toFixed(2)}</div>` : ''}
-            ${s.debtCollectedUSD > 0 ? `<div style="color:#15803d;"><b>💰 تحصيل ديون (دخل الصندوق):</b> ${s.debtPaymentsCount} — $${s.debtCollectedUSD.toFixed(2)}</div>` : ''}
+            ${s.debtCollectedUSD > 0 ? `<div style="color:#15803d;"><b>💰 تحصيل ديون${s.debtWishUSD + s.debtCardUSD > 0 ? '' : ' (دخل الصندوق)'}:</b> ${s.debtPaymentsCount} — $${s.debtCollectedUSD.toFixed(2)}${s.debtWishUSD + s.debtCardUSD > 0 ? `<div style="font-size:.88rem;">${[`💵 دخل الصندوق: $${Math.max(0, s.debtCollectedUSD - s.debtWishUSD - s.debtCardUSD).toFixed(2)}`, s.debtWishUSD > 0 && `📱 Wish: $${s.debtWishUSD.toFixed(2)}`, s.debtCardUSD > 0 && `💳 بطاقة: $${s.debtCardUSD.toFixed(2)}`].filter(Boolean).join(' · ')}</div>` : ''}</div>` : ''}
             ${s.expensesUSD > 0 ? `<div style="color:#b45309;"><b>💸 مصاريف من الصندوق:</b> ${s.expensesCount} — $${s.expensesUSD.toFixed(2)}</div>` : ''}
             ${s.supplierPaymentsUSD > 0 ? `<div style="color:#b45309;"><b>🚚 دفعات لموردين من الصندوق:</b> ${s.supplierPaymentsCount} — $${s.supplierPaymentsUSD.toFixed(2)}</div>` : ''}
             <div style="color:#be123c;"><b>↩️ الإرجاعات:</b> ${s.refundsCount} — $${s.refundsUSD.toFixed(2)}</div>
@@ -3654,7 +3659,7 @@
             voidedCount: s.voidedCount, voidedUSD: +s.voidedUSD.toFixed(2),
             cashUSD: +s.cashUSD.toFixed(2), wishUSD: +s.wishUSD.toFixed(2), cardUSD: +s.cardUSD.toFixed(2), cardBackUSD: +s.cardBackUSD.toFixed(2), wishChangeUSD: +s.wishChangeUSD.toFixed(2), wholesaleUSD: +s.wholesaleUSD.toFixed(2),
             discountUSD: +s.discountUSD.toFixed(2), refundsUSD: +s.refundsUSD.toFixed(2),
-            debtUSD: +s.debtUSD.toFixed(2), debtCollectedUSD: +s.debtCollectedUSD.toFixed(2),
+            debtUSD: +s.debtUSD.toFixed(2), debtCollectedUSD: +s.debtCollectedUSD.toFixed(2), debtWishUSD: +s.debtWishUSD.toFixed(2), debtCardUSD: +s.debtCardUSD.toFixed(2),
             expensesUSD: +s.expensesUSD.toFixed(2), supplierPaymentsUSD: +s.supplierPaymentsUSD.toFixed(2),
             grossUSD: +s.grossUSD.toFixed(2), grossLBP: s.grossLBP, netUSD: +s.netUSD.toFixed(2), netLBP: s.netLBP,
             drawer: s.drawer || null, pendingUploads: getOfflineQueue().length,

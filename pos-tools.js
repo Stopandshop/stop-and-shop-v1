@@ -1953,7 +1953,7 @@ function buildDailyReportText(s) {
         s && s.cardUSD > 0 ? `💳 بطاقة: ${L(s.cardUSD)}` : '',
         s && s.wishChangeUSD > 0 ? `🔄 باقي كاش لزباين Wish: ${L(s.wishChangeUSD)}` : '',
         s && s.debtUSD > 0 ? `📒 دين جديد: ${L(s.debtUSD)}` : '',
-        s && s.debtCollectedUSD > 0 ? `✅ تحصيل ديون: ${L(s.debtCollectedUSD)}` : '',
+        s && s.debtCollectedUSD > 0 ? `✅ تحصيل ديون: ${L(s.debtCollectedUSD)}${s.debtWishUSD > 0 ? ` (Wish $${s.debtWishUSD.toFixed(2)})` : ''}${s.debtCardUSD > 0 ? ` (بطاقة $${s.debtCardUSD.toFixed(2)})` : ''}` : '',
         s && s.expensesUSD > 0 ? `💸 مصاريف: ${L(s.expensesUSD)}` : '',
         s && s.supplierPaymentsUSD > 0 ? `🚚 دفعات موردين: ${L(s.supplierPaymentsUSD)}` : '',
         s && s.refundsUSD > 0 ? `↩️ مرتجعات: ${L(s.refundsUSD)}` : '',

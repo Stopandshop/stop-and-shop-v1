@@ -188,7 +188,8 @@ function syncDebts(full) {
 // تسديد أو دين يدوي: بينحفظ عالجهاز فوراً، وبينرفع لحالو
 function addDebtOp(who, type, amountUSD, extra = {}) {
     const op = { id: 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), key: xDebtKey(who), phone: String(who.phone || ''), name: who.name || '',
-        type, amountUSD: xRound2(amountUSD), lbp: extra.lbp || 0, note: extra.note || '', at: new Date().toISOString(), employee: currentEmployee };
+        type, amountUSD: xRound2(amountUSD), lbp: extra.lbp || 0, note: extra.note || '', at: new Date().toISOString(), employee: currentEmployee,
+        ...(extra.method ? { method: extra.method } : {}), ...(extra.changeUSD > 0 ? { changeUSD: extra.changeUSD } : {}) };
     if (!setDebtOps([...getDebtOps(), op])) { alert('⚠️ مساحة الجهاز ممتلئة، ما انحفظت الحركة.'); return null; }
     setTimeout(processDebtOps, 0);
     return op;
@@ -199,7 +200,8 @@ async function commitDebtOp(op) {
         const s = await tx.get(ref), dd = s.exists ? (s.data() || {}) : {};
         if ((dd.entries || []).some(e => e.op === op.id)) return dd; // وصلت من قبل: ما منعيدها
         const entries = Array.isArray(dd.entries) ? dd.entries.slice(-79) : [];
-        entries.push({ type: op.type, op: op.id, amountUSD: op.amountUSD, lbp: op.lbp || 0, note: op.note || '', at: op.at, employee: op.employee || '' });
+        entries.push({ type: op.type, op: op.id, amountUSD: op.amountUSD, lbp: op.lbp || 0, note: op.note || '', at: op.at, employee: op.employee || '',
+            ...(op.method ? { method: op.method } : {}), ...(op.changeUSD > 0 ? { changeUSD: op.changeUSD } : {}) });
         const next = { phone: op.phone || dd.phone || '', name: dd.name || op.name || '', balanceUSD: xRound2((Number(dd.balanceUSD) || 0) + op.amountUSD),
             entries, lastAt: dd.lastAt > op.at ? dd.lastAt : op.at };
         tx.set(ref, { ...next, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
@@ -480,6 +482,7 @@ function openDebtMove(who, type) {
             <select id="add-debt-cur" onchange="previewAddDebt()" style="${X_INPUT}font-weight:bold;"><option value="lbp">ل.ل</option><option value="usd">$</option></select>
             ${pay ? `<button type="button" onclick="payAllDebt()" style="${X_BTN}background:#0f766e;">دفع كلو</button>` : ''}
         </div>
+        ${pay ? `<div id="debt-pay-how" role="group" aria-label="كيف دفع؟" style="display:flex;gap:8px;margin-bottom:10px;">${Object.entries(DEBT_PAY).map(([k, t]) => `<button type="button" data-how="${k}" onclick="setDebtPayHow('${k}')">${t[0]}</button>`).join('')}</div>` : ''}
         ${pay ? '' : `<label for="add-debt-note" style="font-weight:bold;font-size:.88rem;">التفاصيل (شو أخد؟)</label>
         <textarea id="add-debt-note" rows="3" maxlength="200" placeholder="مثلاً: 2 خبز، 1 لبنة، دخان" style="${X_INPUT}width:100%;margin:3px 0 10px;resize:vertical;"></textarea>`}
         <div id="add-debt-preview" style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 12px;font-weight:bold;margin-bottom:10px;">اكتب المبلغ</div>
@@ -490,8 +493,22 @@ function openDebtMove(who, type) {
         ${pay ? '' : '<p style="font-size:.78rem;color:#64748b;margin:8px 0 0;">💡 من هون بيتسجّل المبلغ بس، والكميات ما بتنقص من المخزون. إذا عم ياخد أغراض هلق، امسحها عالكاشير واكبس "عالدفتر": بتنزاد على نفس الحساب.</p>'}`, 460);
     wrap._who = who;
     wrap._type = type;
-    previewAddDebt();
+    if (pay) setDebtPayHow('cash'); else previewAddDebt();
     setTimeout(() => wrap.querySelector('#add-debt-amount')?.focus(), 50);
+}
+// 💵 كيف دفع الدين: الكاش بس بيدخل عالصندوق
+const DEBT_PAY = { cash: ['💵 كاش', '#15803d', ''], wish: ['📱 Wish', '#6d28d9', 'Wish Money'], card: ['💳 بطاقة', '#0e7490', 'Card'] };
+function setDebtPayHow(how) {
+    const wrap = document.getElementById('addDebtModal');
+    if (!wrap) return;
+    wrap._how = how;
+    wrap.querySelectorAll('[data-how]').forEach(b => {
+        const on = b.dataset.how === how, c = DEBT_PAY[b.dataset.how][1];
+        b.setAttribute('aria-pressed', on);
+        b.style.cssText = `${X_BTN}flex:1;padding:9px;border:2px solid ${c};background:${on ? c : '#fff'};color:${on ? '#fff' : c};`;
+    });
+    previewAddDebt();
+    document.getElementById('add-debt-amount').focus();
 }
 function debtMoveNow(wrap) { return Number(xFindDebt(xDebtKey(wrap._who))?.balanceUSD) || 0; }
 function payAllDebt() {
@@ -516,7 +533,7 @@ function readAddDebt() {
 function debtPayment(a, bal) {
     const all = a.usd > bal - 0.009 || (a.lbp > 0 && Math.abs(a.lbp - xLBP(bal)) < 1);
     const over = a.lbp > 0 ? Math.max(0, a.lbp - xLBP(bal)) : xRound2(Math.max(0, a.usd - bal));
-    return { usd: all ? xRound2(bal) : a.usd, lbp: a.lbp > 0 ? a.lbp - over : 0,
+    return { usd: all ? xRound2(bal) : a.usd, lbp: a.lbp > 0 ? a.lbp - over : 0, overUSD: a.lbp > 0 ? xRound2(over / xRate()) : over,
         back: over > 0 ? (a.lbp > 0 ? `${over.toLocaleString()} ل.ل` : `$${over.toFixed(2)}`) : '' };
 }
 function previewAddDebt() {
@@ -526,8 +543,9 @@ function previewAddDebt() {
     document.getElementById('add-debt-now').innerHTML = xMoney(bal);
     if (!a) { box.textContent = 'اكتب المبلغ'; return; }
     if (wrap._type === 'payment') {
-        const p = debtPayment(a, bal);
-        box.innerHTML = `بيتسجّل دفع: ${xMoney(p.usd)}<br>بيبقى عليه: ${left(xRound2(bal - p.usd))}${p.back ? `<br><span style="color:#be123c;">رجّعلو الباقي: ${p.back}</span>` : ''}`;
+        const p = debtPayment(a, bal), how = wrap._how || 'cash';
+        if (how === 'card' && p.back) { box.innerHTML = '<span style="color:#be123c;">⚠️ أكتر من الدين. عالبطاقة منسحب المبلغ بالضبط، اكبس «دفع كلو»</span>'; return; }
+        box.innerHTML = `بيتسجّل دفع ${DEBT_PAY[how][0]}: ${xMoney(p.usd)}${how === 'cash' ? '' : ' <small>(ما بيدخل عالصندوق)</small>'}<br>بيبقى عليه: ${left(xRound2(bal - p.usd))}${p.back ? `<br><span style="color:#be123c;">رجّعلو الباقي${how === 'wish' ? ' كاش' : ''}: ${p.back}</span>` : ''}`;
     } else box.innerHTML = `زيادة: ${xMoney(a.usd)}<br>بيصير عليه: ${left(bal + a.usd)}`;
 }
 
@@ -544,11 +562,13 @@ async function saveAddDebt(whatsapp) {
         if (pay) {
             const bal = debtMoveNow(wrap), p = debtPayment(a, bal);
             if (!(p.usd > 0)) { showToast('ما عليه دين', 'warning'); return; }
-            const op = addDebtOp(who, 'payment', -p.usd, { lbp: p.lbp });
+            const how = wrap._how || 'cash', method = DEBT_PAY[how][2], changeUSD = how === 'wish' ? p.overUSD : 0;
+            if (how === 'card' && p.back) { showToast('⚠️ المبلغ أكتر من الدين. عالبطاقة منسحب المبلغ بالضبط', 'warning'); return; }
+            const op = addDebtOp(who, 'payment', -p.usd, { lbp: p.lbp, method, changeUSD });
             if (!op) return;
-            recordShiftSale({ kind: 'debt_payment', employee: op.employee, phone: op.phone, debtName: op.name, amountUSD: p.usd, method: 'Cash', date: op.at });
+            recordShiftSale({ kind: 'debt_payment', employee: op.employee, phone: op.phone, debtName: op.name, amountUSD: p.usd, method: method || 'Cash', ...(changeUSD > 0 ? { wishChangeUSD: changeUSD } : {}), date: op.at });
             left = xRound2(bal - p.usd);
-            showToast(`✅ انسجّل التسديد $${p.usd.toFixed(2)} — باقي عليه $${left.toFixed(2)}${p.back ? ` — رجّعلو ${p.back}` : ''}`, 'success');
+            showToast(`✅ انسجّل التسديد ${how === 'cash' ? '' : DEBT_PAY[how][0] + ' '}$${p.usd.toFixed(2)} — باقي عليه $${left.toFixed(2)}${p.back ? ` — رجّعلو ${p.back}` : ''}`, 'success');
             if (whatsapp === true && who.phone) window.open(xWhatsAppUrl(who.phone, `مرحبا ${who.name || ''} 👋\nوصلنا منك $${p.usd.toFixed(2)} — شكراً 🙏\nالباقي على حسابك عند Stop & Shop: $${left.toFixed(2)} (${xLBP(left).toLocaleString()} ل.ل)`), '_blank');
         } else {
             const note = document.getElementById('add-debt-note').value.trim().replace(/\s*\n\s*/g, '، ').slice(0, 200);
@@ -588,7 +608,7 @@ async function showDebtHistory(key) {
             <tbody>${entries.length ? entries.map(e => `
                 <tr>
                     <td>${xFmtDate(e.at)}</td>
-                    <td>${label[e.type] || xEsc(e.type)}</td>
+                    <td>${label[e.type] || xEsc(e.type)}${e.type === 'payment' && payKind(e.method) ? ` (${payKind(e.method)})` : ''}</td>
                     <td style="font-weight:bold;color:${(Number(e.amountUSD) || 0) < 0 ? '#16a34a' : '#7c3aed'};">${(Number(e.amountUSD) || 0) < 0 ? '-' : '+'}$${Math.abs(Number(e.amountUSD) || 0).toFixed(2)}</td>
                     <td style="font-size:.8rem;">${debtEntryDetails(e, sales)}</td>
                 </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;">ما في حركات</td></tr>'}</tbody>

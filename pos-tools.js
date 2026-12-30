@@ -213,7 +213,7 @@ function invoiceSheetHTML(s) {
         .no{margin-inline-start:auto;text-align:left}.no b{font-size:16pt;color:#0f766e}.who{margin-bottom:4mm;font-weight:700}.who span{display:inline-block;min-width:80mm;border-bottom:1px dotted #64748b;padding:0 2mm}
         table{width:100%;border-collapse:collapse}th{background:#0f766e;color:#fff;padding:2mm}td{border-bottom:1px solid #cbd5e1;padding:1.8mm 2mm}tr{break-inside:avoid}tbody tr:nth-child(even){background:#f1f5f9}
         th,td{text-align:center;white-space:nowrap}.n{text-align:right;white-space:normal;font-weight:700;overflow-wrap:anywhere}.n small{display:block;color:#64748b;font-weight:400}
-        .sum{margin:5mm auto 0 0;width:110mm;break-inside:avoid}.sum div{display:flex;justify-content:space-between;padding:1mm 3mm}.sum div>*{flex:1}.sum b{text-align:left}.sum .d{color:#be123c}.sum .t{background:#0f766e;color:#fff;font-size:15pt;font-weight:900;border-radius:2mm;padding:2mm 3mm;margin:1mm 0}
+        .sum{margin:5mm auto 0 0;width:130mm;break-inside:avoid}.sum div{display:flex;justify-content:space-between;padding:1mm 3mm}.sum div>*{flex:1;white-space:nowrap}.sum b:last-child:not(:nth-child(2)){flex:1.4}.sum b{text-align:left}.sum .d{color:#be123c}.sum .t{background:#0f766e;color:#fff;font-size:15pt;font-weight:900;border-radius:2mm;padding:2mm 3mm;margin:1mm 0}
         footer{text-align:center;margin-top:8mm;font-weight:700;color:#475569}
         .bar{text-align:center;padding:12px;background:#f1f5f9}.bar button{font:900 17px Cairo,Tahoma;padding:10px 26px;border:0;border-radius:10px;background:#0f766e;color:#fff;cursor:pointer}.bar p{margin:6px 0 0;font-size:13px}
         @media print{.bar{display:none}}</style></head><body>

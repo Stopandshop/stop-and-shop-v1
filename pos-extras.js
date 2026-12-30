@@ -1639,7 +1639,7 @@ function recordLocalSale(p) {
 
 // ============================================================
 // 📦 زبون الجملة: أسعارو الخاصة (بتنحفظ من الفاتورة) وصفحة تفاصيلو
-// prices: { رقم الصنف: { p: السعر الأخير اللي بيدفعو, n: الاسم, at: وقت, d: لسا ما انرفع } } ، p = 0 يعني انشال
+// prices: { رقم الصنف: { p: السعر الأخير اللي بيدفعو, b: سعر المفرّق وقتها, n: الاسم, at: وقت, d: لسا ما انرفع } } ، p = 0 يعني انشال
 // ============================================================
 function mergeWsPrices(a, b) {
     const out = { ...(a || {}) };
@@ -1651,7 +1651,47 @@ function mergeWsPrices(a, b) {
     return out;
 }
 const wsWaiting = c => !!c.pending || Object.values(c.prices || {}).some(v => v.d);
-const wsPriceCount = c => Object.values(c.prices || {}).filter(v => v.p > 0).length;
+// 📈 سعر المفرّق ارتفع من بعد ما حطّينا السعر الخاص: ما بيعود يمشي لحالو، على كل الأجهزة
+function wsRisen(id, v) {
+    const p = v && v.b > 0 ? wsLiveProduct(id) : null;
+    return !!p && (Number(p.price) || 0) > v.b + 0.004;
+}
+const wsSpecial = (c, id) => { const v = c && c.prices && id ? c.prices[String(id)] : null; return v && v.p > 0 && !wsRisen(id, v) ? v.p : 0; };
+const wsPriceCount = c => Object.keys(c.prices || {}).filter(id => wsSpecial(c, id) > 0).length;
+const wsRisenList = c => Object.entries(c.prices || {}).filter(([id, v]) => v.p > 0 && wsRisen(id, v)).map(([id, v]) => ({ id, old: v.p, p: wsLiveProduct(id) }));
+
+let wsRiseSeen = 0;
+function showWsRiseBadge() {
+    const el = document.getElementById('ws-rise-badge'), n = getSavedWholesaleCustomers().reduce((s, c) => s + wsRisenList(c).length, 0);
+    if (el) { el.style.display = n ? 'inline-block' : 'none'; el.textContent = '📈 ' + n; }
+}
+function checkWsRises() {
+    try {
+        const all = getSavedWholesaleCustomers();
+        // أسعار انحفظت قبل هالميزة: سعر المفرّق هلق هو الأساس. بس لما تكون الأصناف محدّثة
+        if (ProductSync.status === 'live') all.forEach(c => {
+            const miss = Object.entries(c.prices || {}).filter(([id, v]) => v.p > 0 && !(v.b > 0) && Number(wsLiveProduct(id)?.price) > 0);
+            if (miss.length) setWsPrices(c.id, miss.map(([id, v]) => ({ id, n: v.n, p: v.p })));
+        });
+        const who = getSavedWholesaleCustomers().filter(c => wsRisenList(c).length), n = who.reduce((s, c) => s + wsRisenList(c).length, 0);
+        showWsRiseBadge();
+        if (n > wsRiseSeen) showToast(`📈 ارتفع سعر أصناف إلها سعر خاص لـ ${who.map(c => c.name).slice(0, 3).join('، ')}. رجعت للسعر العادي — خبّروهم من زبائن الجملة`, 'warning');
+        wsRiseSeen = n;
+    } catch (e) { console.warn('ws rises', e); } // ما لازم يوقّف تحديث الأصناف أبداً
+}
+function sendWsRise() {
+    const c = getSavedWholesaleCustomers().find(x => x.id === wsInfo.id), list = c ? wsRisenList(c) : [];
+    if (!list.length) return;
+    const money = v => `$${v.toFixed(2)} (${(Math.round(v * xRate() / 500) * 500).toLocaleString('en-US')} ل.ل)`;
+    const text = `مرحبا ${c.name} 👋\nتغيّرت أسعار هالأصناف بـ Stop & Shop:\n\n${list.map(x => `• ${x.p.name}\n  كان ${money(x.old)}\n  صار ${money(wsNormalNet(x.p, c.extraDiscount))}`).join('\n')}\n\nشكراً لثقتك 🌹`;
+    window.open(c.phone ? xWhatsAppUrl(c.phone, text) : `https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+}
+function clearWsRise() {
+    const c = getSavedWholesaleCustomers().find(x => x.id === wsInfo.id), list = c ? wsRisenList(c) : [];
+    if (!list.length || !setWsPrices(c.id, list.map(x => ({ id: x.id, n: x.p.name, p: 0 })))) return;
+    checkWsRises();
+    renderWsInfo();
+}
 
 let wsOwnCache = { raw: null, key: '', c: null };
 function wsOwnRecord() {
@@ -1666,8 +1706,8 @@ function wsOwnRecord() {
 // السعر المحفوظ هو الأخير: إذا الزبون إلو خصم %، منكبّرو قبل الخصم حتى يطلع نفسو بعدو
 const wsBefore = (net, pct) => pct > 0 && pct < 100 ? net / (1 - pct / 100) : net;
 function wsOwnPrice(id) {
-    const c = wsOwnRecord(), v = c && c.prices && id ? c.prices[String(id)] : null;
-    return v && v.p > 0 ? wsBefore(v.p, Number(wholesaleCustomer.extraDiscount) || 0) : 0;
+    const p = wsSpecial(wsOwnRecord(), id);
+    return p > 0 ? wsBefore(p, Number(wholesaleCustomer.extraDiscount) || 0) : 0;
 }
 const wsNoteNow = () => { const c = wsOwnRecord(); return c && c.note ? ' — 📝 ' + c.note : ''; };
 
@@ -1681,10 +1721,11 @@ function setWsPrices(customerId, changes) {
     const now = Date.now(), all = getSavedWholesaleCustomers(), c = all.find(x => x.id === customerId);
     if (!c || !changes.length) return false;
     const prices = { ...(c.prices || {}) };
-    changes.forEach(x => { prices[String(x.id)] = { p: x.p > 0 ? Math.round(x.p * 1e6) / 1e6 : 0, n: String(x.n || '').slice(0, 80), at: Math.max(now, (Number(prices[String(x.id)]?.at) || 0) + 1), d: 1 }; });
+    changes.forEach(x => { prices[String(x.id)] = { p: x.p > 0 ? Math.round(x.p * 1e6) / 1e6 : 0, n: String(x.n || '').slice(0, 80), b: Number(wsLiveProduct(x.id)?.price) || 0, at: Math.max(now, (Number(prices[String(x.id)]?.at) || 0) + 1), d: 1 }; });
     const rec = { ...c, prices };
     if (!setSavedWholesaleCustomers(all.map(x => x.id === customerId ? rec : x))) { showToast('⚠️ ذاكرة الجهاز ممتلئة، ما انحفظ السعر', 'error'); return false; }
     if (navigator.onLine) uploadWsCustomer(rec).catch(e => console.warn('ws prices upload', e)); // إذا فشل بيضل ناطر
+    showWsRiseBadge();
     return true;
 }
 // وقت حفظ الفاتورة: كل سعر انكتب باليد بينحفظ لهالزبون
@@ -1694,7 +1735,7 @@ function rememberWsPrices(who, discountPercent) {
     const changes = new Map();
     cart.forEach(it => {
         if (!it.typed || it.isManual || it.grams > 0 || it.isWeighed || !it.id || it.keep === 'cost' || !(Number(it.price) > 0)) return;
-        const net = it.keep === 'price' ? it.price : it.price * (1 - pct / 100), old = Number(c.prices?.[String(it.id)]?.p) || 0;
+        const net = it.keep === 'price' ? it.price : it.price * (1 - pct / 100), old = wsSpecial(c, it.id);
         const normal = wsNormalNet({ ...it, price: it.retailPrice ?? it.price }, own);
         if (Math.abs(net - normal) < 0.0005) { if (old) changes.set(it.id, { id: it.id, n: it.name, p: 0 }); }
         else if (Math.abs(net - old) >= 0.0005) changes.set(it.id, { id: it.id, n: it.name, p: net });
@@ -1736,7 +1777,7 @@ function renderWsInfo() {
         o.times++; o.qty += Number(i.qty) || 0;
         bought.set(String(i.productId), o);
     }));
-    const own = Object.entries(c.prices || {}).filter(([, v]) => v.p > 0).sort((a, b) => b[1].at - a[1].at).map(x => x[0]);
+    const own = Object.entries(c.prices || {}).filter(([id]) => wsSpecial(c, id) > 0).sort((a, b) => b[1].at - a[1].at).map(x => x[0]);
     const usual = [...bought].sort((a, b) => b[1].times - a[1].times).map(x => x[0]).filter(x => !own.includes(x)).slice(0, 30);
     const cell = (t, v, css = '') => `<div style="flex:1;min-width:0;background:#f1f5f9;border-radius:12px;padding:8px;text-align:center;${css}"><div style="font-size:.8rem;font-weight:700;">${t}</div><div style="font-size:1.1rem;font-weight:900;"><bdi>${v}</bdi></div></div>`;
     const btn = 'border:none;border-radius:10px;padding:9px 12px;font-family:inherit;font-weight:800;cursor:pointer;';
@@ -1750,6 +1791,10 @@ function renderWsInfo() {
             <button type="button" onclick="openWsForm('${idArg}')" style="${btn}flex:1;background:#eff6ff;color:#1d4ed8;">✏️ تعديل</button>
             <button type="button" onclick="showWsList()" style="${btn}flex:1;background:#e2e8f0;color:#334155;">↩️ رجوع</button>
         </div>
+        ${wsRisenList(c).length ? `<div id="ws-rise" style="background:#fff1f2;border:2px solid #fda4af;border-radius:12px;padding:10px 12px;margin-top:10px;">
+            <b style="color:#be123c;">📈 ارتفع سعرها، وانشال سعرو الخاص</b>
+            ${wsRisenList(c).map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;"><span style="overflow-wrap:anywhere;">${esc(x.p.name)}</span><bdi style="white-space:nowrap;"><s style="color:#64748b;">$${x.old.toFixed(2)}</s> ← <b>$${wsNormalNet(x.p, pct).toFixed(2)}</b></bdi></div>`).join('')}
+            <div style="display:flex;gap:8px;margin-top:8px;"><button type="button" onclick="sendWsRise()" style="${btn}flex:2;background:#15803d;color:#fff;">📲 خبّرو عالواتساب</button><button type="button" onclick="clearWsRise()" style="${btn}flex:1;background:#e2e8f0;color:#334155;">✅ خلص، شيل التنبيه</button></div></div>` : ''}
         ${head('⭐ أسعارو وشو بياخد عادةً')}
         <input type="text" id="ws-price-search" autocomplete="off" placeholder="🔎 ضيف سعر لصنف: اسمو أو الباركود" oninput="renderWsPriceSearch()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); }" style="width:100%;padding:9px;border:2px solid #cbd5e1;border-radius:10px;font-family:inherit;box-sizing:border-box;">
         <div id="ws-price-found"></div>
@@ -1772,7 +1817,7 @@ function saveWsInvoicePrices(i) {
     items.forEach(it => {
         const p = !it.isManual && !(it.grams > 0) && it.productId ? wsLiveProduct(it.productId) : null, net = (Number(it.price) || 0) * k;
         if (!p || !(net > 0) || ProductSync.looseGrams(p) > 0) return;
-        const old = Number(c.prices?.[String(p.id)]?.p) || 0;
+        const old = wsSpecial(c, p.id);
         if (Math.abs(net - (old || wsNormalNet(p, c.extraDiscount))) >= 0.0005) changes.set(String(p.id), { id: p.id, n: p.name, p: net });
     });
     const list = [...changes.values()];
@@ -1786,7 +1831,7 @@ function saveWsInvoicePrices(i) {
 }
 const wsLiveProduct = id => (typeof productIdIndex !== 'undefined' && productIdIndex.get(String(id).trim())) || null;
 function wsPriceRow(c, id, b) {
-    const p = wsLiveProduct(id), v = c.prices && c.prices[id], own = v && v.p > 0 ? v.p : 0, arg = encodeURIComponent(id).replace(/'/g, '%27');
+    const p = wsLiveProduct(id), v = c.prices && c.prices[id], own = wsSpecial(c, id), arg = encodeURIComponent(id).replace(/'/g, '%27');
     if (!p && !own) return '';
     if (p && ProductSync.looseGrams(p) > 0) return '';
     const cost = p ? Number(p.cost) || 0 : 0;
@@ -1817,6 +1862,7 @@ function saveWsPrice(arg, raw) {
     const active = wsOwnRecord()?.id === c.id, was = active ? cart.map(cartUnitPrice) : null;
     if (!setWsPrices(c.id, [{ id, n: (p && p.name) || c.prices?.[id]?.n, p: val }])) return;
     if (active && cart.length) { applyWholesalePricesToCart(was); renderCart(false); }
+    checkWsRises();
     showToast(val > 0 ? `⭐ سعرو الخاص صار $${+val.toFixed(3)}` : 'رجع للسعر العادي', 'success');
     const y = document.querySelector('#wholesaleModal .modal-content').scrollTop;
     renderWsInfo();

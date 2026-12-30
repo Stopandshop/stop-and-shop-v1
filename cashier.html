@@ -900,7 +900,7 @@
     </button>
 
     <button id="btn-wholesale-toggle" class="btn-action btn-wholesale" onclick="openWholesaleModal()">
-        <i class="fas fa-boxes"></i> <span id="btn-wholesale-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">زبائن الجملة</span>
+        <i class="fas fa-boxes"></i> <span id="btn-wholesale-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">زبائن الجملة</span><span id="ws-rise-badge" title="أسعار خاصة انشالت لأن السعر ارتفع" style="display:none;background:#dc2626;color:#fff;border-radius:999px;padding:0 7px;font-size:.78rem;font-weight:900;"></span>
     </button>
 
     <button id="web-orders-btn" class="btn-action" style="background: linear-gradient(135deg, #0ea5e9, #2563eb); color: white;" onclick="openWebOrdersModal()">
@@ -4391,7 +4391,7 @@
 
     async function uploadWsCustomer(c) {
         const sent = Object.entries(c.prices || {}).filter(([, v]) => v.d), prices = {};
-        sent.forEach(([id, v]) => { prices[id] = { p: v.p, n: v.n || '', at: v.at }; });
+        sent.forEach(([id, v]) => { prices[id] = { p: v.p, n: v.n || '', at: v.at, b: Number(v.b) || 0 }; });
         await db.collection(WHOLESALE_COLLECTION).doc(c.id).set({
             // تغيّر سعر بس: ما منبعت الاسم والخصم، حتى ما نمحي تعديل من جهاز تاني
             ...(c.pending || !c.synced ? { name: c.name, phone: c.phone, extraDiscount: c.extraDiscount, address: c.address || '', note: c.note || '', updatedAt: c.updatedAt } : {}),
@@ -4474,6 +4474,7 @@
             return `<div class="ws-row${i === wsIndex ? ' sel' : ''}${on ? ' on' : ''}" onclick="pickWsCustomer('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">
                 <div style="flex:1;min-width:0;"><b>${escapeQuickHtml(c.name)}</b><small>${info || '&nbsp;'}</small></div>
                 ${wsPriceCount(c) ? `<span class="ws-pct" style="background:#fef3c7;color:#92400e;">⭐ أسعارو: ${wsPriceCount(c)}</span>` : ''}${c.extraDiscount > 0 ? `<span class="ws-pct">خصم ${pct(c.extraDiscount)}%</span>` : ''}
+                ${wsRisenList(c).length ? `<span class="ws-pct" style="background:#ffe4e6;color:#be123c;">📈 ارتفع: ${wsRisenList(c).length}</span>` : ''}
                 <button type="button" title="تفاصيلو وأسعارو" onclick="event.stopPropagation(); openWsInfo('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">📋</button>
                 <button type="button" title="تعديل" onclick="event.stopPropagation(); openWsForm('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">✏️</button></div>`;
         }).join('') : `<p style="text-align:center;color:#64748b;font-weight:bold;">${getSavedWholesaleCustomers().length ? 'ما في زبون بهالاسم أو الرقم' : 'ما في زبائن جملة لسا. ضيف أول واحد 👇'}</p>`;
@@ -5474,11 +5475,13 @@
                 products = applyPendingOverlay(list); // ناقص الفواتير اللي لسا بالطابور
                 rebuildProductIndexes();
                 updateLowStockBadge();
+                checkWsRises();
                 renderProductSyncStatus();
                 if (document.getElementById('quickItemModal')?.style.display === 'flex') renderQuickProductsCatalog();
             },
             onStatus: (s, info) => {
                 productsListenerActive = (s === 'live');
+                if (s === 'live') checkWsRises();
                 if (s === 'full-sync') showToast('📦 أول تشغيل على هذا الجهاز: جاري تنزيل كل المنتجات مرة واحدة...', 'info');
                 if (s === 'error') {
                     const msg = String(info?.message || info || '');
@@ -5970,7 +5973,7 @@
                 stockStatusHTML += ' <span style="background:#dc2626; color:#fff; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">🔻 تحت الكلفة</span>';
             }
 
-            if (wholesaleCustomer && !item.isManual && item.price === wsOwnPrice(item.id)) stockStatusHTML += ' <span style="background:#fef3c7; color:#92400e; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">⭐ سعرو الخاص</span>';
+            if (wholesaleCustomer && !item.isManual && item.price > 0 && item.price === wsOwnPrice(item.id)) stockStatusHTML += ' <span style="background:#fef3c7; color:#92400e; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">⭐ سعرو الخاص</span>';
 
             const kept = keptNet && (item.keep === 'price' || item.keep === 'cost');
             if (kept) stockStatusHTML += ` <span style="background:#e0f2fe; color:#0369a1; border-radius:999px; padding:0 8px; font-size:0.74rem; font-weight:800;">${item.keep === 'price' ? '🏷️ بلا خصم' : '⚖️ بسعر الكلفة'}</span>`;

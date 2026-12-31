@@ -237,7 +237,7 @@ async function invoicePdfPages(s) {
     const logo = new Image();
     await new Promise(r => { logo.onload = logo.onerror = r; logo.src = INVOICE_LOGO; });
     const usd = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2), n = v => Number(v).toLocaleString('en-US'), ll = v => `\u2066${n(v)}\u2069 ل.ل`;
-    const perUSD = s.totalUSD > 0 && s.totalLBP > 0 ? s.totalLBP / s.totalUSD : xRate(), m = s.paymentMeta || {}, d = discountOf(s), kind = payKind(m.method);
+    const perUSD = !s.bills && s.totalUSD > 0 && s.totalLBP > 0 ? s.totalLBP / s.totalUSD : xRate(), m = s.paymentMeta || {}, d = s.bills ? null : discountOf(s), kind = payKind(m.method);
     const pages = [];
     let c, y;
     const text = (t, x, yy, px, { w = 700, color = '#1e293b', align = 'right', dir = 'rtl', max } = {}) => {
@@ -273,14 +273,24 @@ async function invoicePdfPages(s) {
     if (logo.naturalWidth) c.drawImage(logo, R - 130, y, 130, 130 * logo.naturalHeight / logo.naturalWidth);
     text('STOP & SHOP', R - 155, y + 65, 50, { w: 900, dir: 'ltr' });
     text('Mini Market', R - 155, y + 108, 28, { w: 400, color: '#475569', dir: 'ltr' });
-    text('فاتورة', M, y + 45, 44, { w: 900, color: G, align: 'left' });
-    text('#' + s.invoiceNumber, M, y + 85, 26, { align: 'left', dir: 'ltr' });
+    text(s.bills ? 'فاتورة غير مدفوعة' : 'فاتورة', M, y + 45, 44, { w: 900, color: G, align: 'left' });
+    if (!s.bills) text('#' + s.invoiceNumber, M, y + 85, 26, { align: 'left', dir: 'ltr' });
     text(new Date(s.date).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }), M, y + 120, 26, { w: 400, align: 'left', dir: 'ltr' });
     y += 150; c.fillStyle = G; c.fillRect(M, y, R - M, 6); y += 30;
     const who = [s.wholesaleName, s.customerPhone && `\u2066${s.customerPhone}\u2069`].filter(Boolean).join(' · ');
     if (who) { text('الزبون: ' + who, R, y + 24, 28, { max: R - M }); y += 50; }
     head();
     (s.items || []).forEach((it, k) => {
+        if (it.band) { // فاتورة الدين: عنوان كل فاتورة، وتحت أصنافها الباقي منها
+            const h = it.end ? 50 : 56;
+            if (y + h + (it.end ? 0 : 120) > H - M - 30) { page(); head(); }
+            c.fillStyle = it.end ? '#fff1f2' : '#ccfbf1'; c.fillRect(M, y, R - M, h);
+            const o = { w: 900, color: it.end ? '#be123c' : '#115e59' };
+            text(it.band, R - 20, y + 37, 26, { ...o, max: 690 });
+            text(it.side, M + 20, y + 37, 26, { ...o, align: 'left', max: 340 });
+            y += h + (it.end ? 16 : 0);
+            return;
+        }
         const names = wrap(it.name || 'صنف', X.name - X.qty - 75, 27), price = Number(it.price) || 0, sum = price * (Number(it.qty) || 1);
         const h = names.length * 34 + (it.barcode ? 26 : 0) + 18, mid = y + h / 2 + 9;
         if (y + h > H - M - 30) { page(); head(); return row(); }
@@ -289,7 +299,7 @@ async function invoicePdfPages(s) {
             const at = y, mm = at + h / 2 + 9, num = { align: 'center', dir: 'ltr', w: 400 };
             if (k % 2) { c.fillStyle = '#f1f5f9'; c.fillRect(M, at, R - M, h); }
             c.fillStyle = '#cbd5e1'; c.fillRect(M, at + h - 1, R - M, 1);
-            text(String(k + 1), X.no, mm, 24, num);
+            text(String(it.no || k + 1), X.no, mm, 24, num);
             names.forEach((t, j) => text(t, X.name, at + 34 + j * 34, 27, { max: X.name - X.qty - 75 }));
             if (it.barcode) text(String(it.barcode), X.name, at + 28 + names.length * 34, 20, { w: 400, color: '#64748b', dir: 'ltr' });
             text(qtyText(it), X.qty, mm, 26, { align: 'center' });
@@ -313,7 +323,7 @@ async function invoicePdfPages(s) {
         sums('قبل الخصم', usd(d.before), ll(d.beforeLBP), '#1e293b');
         sums(`الخصم \u2066${d.pct}\u2069`, usd(-d.disc), ll(-d.discLBP), '#be123c');
     }
-    sums(d ? 'بعد الخصم' : 'المجموع', usd(s.totalUSD), ll(Number(s.totalLBP) || 0), '', true);
+    sums(s.bills ? 'المطلوب دفعه' : d ? 'بعد الخصم' : 'المجموع', usd(s.totalUSD), ll(Number(s.totalLBP) || 0), '', true);
     if (kind) sums('الدفع', '', kind === 'Wish' ? 'Wish Money' : 'بطاقة', '#1e293b');
     if (debt) sums('باقي دين', '', debt, '#be123c');
     text('شكراً لزيارتكم', W / 2, y + 60, 28, { align: 'center', color: '#475569' });
@@ -347,11 +357,11 @@ function pagesToPdf(pages) {
 }
 let invoiceWa = null;
 async function openInvoiceWhatsApp(i) {
-    const s = window.archivedInvoicesCache?.[i], box = document.getElementById('inv-wa');
+    const s = i && i.bills ? i : window.archivedInvoicesCache?.[i], box = document.getElementById('inv-wa');
     if (!s || !box) return;
     box.innerHTML = '<div style="padding:8px;text-align:center;font-weight:800;color:#15803d;">⏳ عم جهّز الملف...</div>';
     try {
-        const file = new File([pagesToPdf(await invoicePdfPages(s))], `Invoice-${String(s.invoiceNumber).replace(/[^\w-]/g, '')}.pdf`, { type: 'application/pdf' });
+        const file = new File([pagesToPdf(await invoicePdfPages(s))], `${s.bills ? 'Unpaid' : 'Invoice'}-${String(s.invoiceNumber).replace(/[^\w-]/g, '')}.pdf`, { type: 'application/pdf' });
         if (!box.isConnected) return;
         invoiceWa = { s, file };
     } catch (e) {
@@ -383,7 +393,7 @@ function chatInvoicePdf() {
     if (raw && digits.length < 7) { showToast('⚠️ الرقم ناقص', 'warning'); return; }
     // رقم من برّا لبنان بينكتب مع + أو 00
     const num = /^(\+|00)/.test(raw) ? digits.replace(/^00/, '') : formatLebanonWhatsAppNumber(raw);
-    const msg = `مرحبا، هيدي فاتورتك من Stop & Shop\nرقم #${s.invoiceNumber}\nالمجموع: ${Number(s.totalLBP).toLocaleString('en-US')} ل.ل ($${Number(s.totalUSD).toFixed(2)})`;
+    const msg = `${s.bills ? `مرحبا ${s.wholesaleName}، هيدي فاتورة حسابك غير المدفوع عند Stop & Shop` : `مرحبا، هيدي فاتورتك من Stop & Shop\nرقم #${s.invoiceNumber}`}\nالمجموع: ${Number(s.totalLBP).toLocaleString('en-US')} ل.ل ($${Number(s.totalUSD).toFixed(2)})`;
     downloadInvoicePdf();
     window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
     showToast('📄 نزل الملف ' + invoiceWa.file.name + '. اسحبو عالمحادثة', 'success');

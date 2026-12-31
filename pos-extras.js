@@ -410,6 +410,7 @@ function openDebtBook() {
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
             <input id="debt-search" placeholder="🔍 فتّش بالاسم أو الرقم..." style="${X_INPUT}flex:1;min-width:180px;" oninput="renderDebtBook()">
             <button type="button" onclick="addManualDebt()" style="${X_BTN}background:#7c3aed;">➕ دين يدوي / قديم</button>
+            <button type="button" onclick="printDebtReport()" style="${X_BTN}background:#0f766e;">🖨️ تقرير الديون</button>
             <button type="button" onclick="loadDebtBook()" style="${X_BTN}background:#475569;">🔄 تحديث</button>
         </div>
         <div id="debt-summary" style="margin-bottom:8px;font-weight:bold;color:#334155;"></div>
@@ -452,6 +453,7 @@ function renderDebtBook() {
                         <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="openAddDebt(this.dataset.k)" style="${X_BTN}background:#7c3aed;">➕ زيد دين</button>
                         <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="payDebt(this.dataset.k)" style="${X_BTN}background:#16a34a;">💰 تسديد</button>
                         <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="showDebtHistory(this.dataset.k)" style="${X_BTN}background:#475569;">📜 التفاصيل</button>
+                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="openDebtBill(this.dataset.k)" style="${X_BTN}background:#0f766e;">🧾 فاتورة</button>
                         ${d.phone ? `<button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="remindDebt(this.dataset.k)" style="${X_BTN}background:#25D366;">📲</button>` : ''}
                     </td>
                 </tr>`).join('')}</tbody>
@@ -602,6 +604,7 @@ async function showDebtHistory(key) {
     const sales = new Map(saleDates.length ? (await InvoiceStore.list(new Date(Math.min(...saleDates) - 1000), null, 50000)).map(s => [s.invoiceNumber, s]) : []);
     xModal('debtHistoryModal', `📜 حساب ${xEsc(xDebtLabel(d))}`, `
         <div style="margin-bottom:8px;font-weight:bold;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>الرصيد الحالي: <span style="color:#7c3aed;">${xMoney(d.balanceUSD)}</span></span>
+            <button type="button" data-k="${xEsc(key)}" onclick="openDebtBill(this.dataset.k)" style="${X_BTN}background:#0f766e;margin-inline-start:auto;">🧾 فاتورة بالغير مدفوع</button>
             <button type="button" data-k="${xEsc(key)}" onclick="openAddDebt(this.dataset.k)" style="${X_BTN}background:#7c3aed;">➕ زيد دين</button></div>
         <table class="report-table" style="width:100%;">
             <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>تفاصيل</th></tr></thead>
@@ -614,6 +617,95 @@ async function showDebtHistory(key) {
                 </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;">ما في حركات</td></tr>'}</tbody>
         </table>
         <p style="font-size:.78rem;color:#64748b;">آخر 80 حركة بس بتنعرض.</p>`, 760);
+}
+
+// 🧾 شو بعدو مش مدفوع؟ المرتجع بينقص من فاتورتو، والتسديد بيسكّر الأقدم أول. المجموع دايماً = الرصيد
+function unpaidBills(d) {
+    let rest = xRound2(d.balanceUSD);
+    const moves = (d.entries || []).map(e => ({ e, amt: Number(e.amountUSD) || 0 })).sort((a, b) => (Date.parse(a.e.at) || 0) - (Date.parse(b.e.at) || 0));
+    const bills = moves.filter(x => x.amt > 0).map(x => ({ e: x.e, left: x.amt, back: 0 }));
+    moves.filter(x => x.amt < 0 && x.e.type === 'refund' && x.e.invoice).forEach(x => {
+        const b = bills.find(b => b.e.type === 'sale' && b.e.invoice === x.e.invoice);
+        if (b) { const cut = Math.min(b.left, -x.amt); b.back = xRound2(b.back + cut); b.left = xRound2(b.left - cut); }
+    });
+    for (let i = bills.length - 1; i >= 0; i--) { bills[i].left = xRound2(Math.max(0, Math.min(bills[i].left, rest))); rest = xRound2(rest - bills[i].left); }
+    return { bills: bills.filter(b => b.left > 0), old: Math.max(0, rest) };
+}
+// أصناف الفواتير: من أرشيف هالجهاز، والناقص (انباع عجهاز تاني) من السحابة
+async function debtInvoices(bills) {
+    const want = bills.filter(b => b.e.type === 'sale' && b.e.invoice), dates = want.map(b => Date.parse(b.e.at)).filter(Boolean);
+    const map = new Map(dates.length ? (await InvoiceStore.list(new Date(Math.min(...dates) - 60000), null, 50000)).map(s => [s.invoiceNumber, s]) : []);
+    const miss = want.map(b => String(b.e.invoice)).filter(n => !(map.get(n)?.items || []).length).slice(-40);
+    if (miss.length && debtOnline()) await Promise.all(miss.map(async n => {
+        try {
+            const doc = await debtWithin(db.collection('sales').doc(n).get({ source: 'server' }), 6000), s = doc.exists ? InvoiceStore.fromCloud(doc) : null;
+            if (s && (s.items || []).length) { map.set(n, s); InvoiceStore.put([s]); }
+        } catch (e) { console.warn('debt invoice', n, e); }
+    }));
+    return map;
+}
+let debtBill = null; // { s, pages }
+async function openDebtBill(key) {
+    const d = xFindDebt(key);
+    if (!d || !(d.balanceUSD > 0.009)) { showToast('✓ ما عليه شي', 'success'); return; }
+    const modal = xModal('debtBillModal', `🧾 فاتورة بالغير مدفوع — ${xEsc(xDebtLabel(d))}`, '<p style="text-align:center;font-weight:800;">⏳ عم جهّز الفاتورة...</p>', 760);
+    const { bills, old } = unpaidBills(d), sales = await debtInvoices(bills);
+    const usd = v => `\u2066$${v.toFixed(2)}\u2069`, day = at => { const t = new Date(at); return isNaN(t) ? '' : `\u2066${t.toLocaleDateString('en-GB')}\u2069`; };
+    const items = [];
+    let blank = 0;
+    if (old > 0) items.push({ band: 'رصيد سابق', side: usd(old), end: true });
+    bills.forEach(b => {
+        const e = b.e, s = e.type === 'sale' ? sales.get(e.invoice) : null, list = (s && s.items) || [];
+        const total = e.type === 'sale' ? Number(s && s.totalUSD) || Number(e.totalUSD) || Number(e.amountUSD) : Number(e.amountUSD);
+        const paid = xRound2(total - b.back - b.left);
+        items.push({ band: e.type === 'sale' ? `فاتورة \u2066#${e.invoice}\u2069` : 'دين مسجّل', side: day(e.at) });
+        list.forEach((it, i) => items.push({ ...it, no: i + 1 }));
+        const off = s ? discountOf(s) : null;
+        if (!list.length) {
+            if (e.type === 'sale' && !e.note) blank++;
+            items.push({ name: e.note || (e.type === 'sale' ? 'مشتريات' : 'دين سابق'), price: total, qty: 1, no: 1 });
+        }
+        items.push({ band: [`المجموع ${usd(total)}`, off && `بعد خصم ${usd(off.disc)}`, b.back > 0 && `مرتجع ${usd(b.back)}`, paid > 0.009 && `مدفوع ${usd(paid)}`].filter(Boolean).join(' · '), side: `الباقي ${usd(b.left)}`, end: true });
+    });
+    const s = { bills: true, items, date: new Date().toISOString(), invoiceNumber: localDateKey(new Date()), wholesaleName: d.name || '', customerPhone: d.phone || '', totalUSD: xRound2(d.balanceUSD), totalLBP: xLBP(d.balanceUSD), paymentMeta: {} };
+    let pages;
+    try { pages = (await invoicePdfPages(s)).map(cv => { const u = cv.toDataURL('image/jpeg', 0.9); cv.width = cv.height = 0; return u; }); }
+    catch (e) { console.error('debt bill', e); if (modal.isConnected) modal.querySelector('[data-x-body]').innerHTML = '<p style="text-align:center;font-weight:800;color:#be123c;">⚠️ ما قدرت جهّز الفاتورة، جرّب مرة تانية</p>'; return; }
+    if (!modal.isConnected) return;
+    debtBill = { s, pages };
+    modal.querySelector('[data-x-body]').innerHTML = `
+        <div style="display:flex;gap:8px;">
+            <button type="button" onclick="openInvoiceWhatsApp(debtBill.s)" style="${X_BTN}background:#15803d;flex:1;padding:11px;font-size:1rem;">📲 PDF عالواتساب</button>
+            <button type="button" onclick="printDebtBill()" style="${X_BTN}background:#0f766e;flex:1;padding:11px;font-size:1rem;">🖨️ طباعة A4</button>
+        </div>
+        <div id="inv-wa"></div>
+        ${blank ? `<p style="margin:8px 0 0;font-weight:800;color:#b45309;">⚠️ ${blank} فاتورة أصنافها مش محفوظة عهالجهاز، وطلع مجموعها بس</p>` : ''}
+        ${pages.map(u => `<img src="${u}" alt="" style="display:block;box-sizing:border-box;width:100%;margin-top:10px;border:1px solid #cbd5e1;border-radius:8px;">`).join('')}`;
+}
+function printDebtBill() {
+    if (!debtBill) return;
+    xPrintWindow('فاتورة غير مدفوعة', `@page{size:A4;margin:0}body{margin:0}img{display:block;width:210mm;height:296.5mm;margin:0 auto;break-after:page}img:last-child{break-after:auto}`,
+        debtBill.pages.map(u => `<img src="${u}" alt="">`).join(''));
+}
+function xPrintWindow(title, css, body) {
+    const win = window.open('', '_blank', 'width=900,height=900');
+    if (!win) { alert('المتصفح منع النافذة — اسمح بالنوافذ المنبثقة'); return; }
+    win.document.write(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${xEsc(title)}</title><style>*{box-sizing:border-box}body{font-family:Cairo,Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+        .bar{text-align:center;padding:12px;background:#f1f5f9}.bar button{font:900 17px Cairo,Tahoma;padding:10px 26px;border:0;border-radius:10px;background:#0f766e;color:#fff;cursor:pointer}.bar p{margin:6px 0 0;font-size:13px}@media print{.bar{display:none}}${css}</style></head><body>
+        <div class="bar"><button onclick="window.print()">🖨️ اطبع أو احفظ PDF</button><p>اختار طابعة A4. إذا طلعت عطابعة الإيصالات لحالها، اكبس Ctrl + Shift + P واختار الطابعة.</p></div>${body}</body></html>`);
+    win.document.close();
+}
+// 🖨️ كل الزباين اللي عليهم، بورقة وحدة
+function printDebtReport() {
+    const rows = refreshDebtCache().filter(d => d.balanceUSD > 0.009).sort((a, b) => b.balanceUSD - a.balanceUSD);
+    if (!rows.length) { showToast('✓ ما في ديون مسجّلة', 'success'); return; }
+    const total = xRound2(rows.reduce((n, d) => n + Number(d.balanceUSD), 0)), day = t => { const x = new Date(t); return t && !isNaN(x) ? x.toLocaleDateString('en-GB') : '—'; };
+    const lastPaid = d => (d.entries || []).filter(e => e.type === 'payment').map(e => e.at).sort().pop();
+    xPrintWindow('تقرير الديون', `@page{size:A4;margin:12mm}body{margin:0 auto;max-width:186mm;font-size:11pt}h1{font-size:19pt;display:flex;justify-content:space-between;margin:4mm 0}h1 small{font-size:11pt}table{width:100%;border-collapse:collapse}th{background:#0f766e;color:#fff;padding:2mm}td{border-bottom:1px solid #cbd5e1;padding:1.8mm 2mm;text-align:center;white-space:nowrap}tr{break-inside:avoid}tbody tr:nth-child(even){background:#f1f5f9}td.n{text-align:right;white-space:normal;font-weight:700;overflow-wrap:anywhere}.t{display:flex;justify-content:space-between;background:#0f766e;color:#fff;font-size:15pt;font-weight:900;padding:3mm;margin-top:4mm;border-radius:2mm;break-inside:avoid}`,
+        `<h1><span>📒 تقرير الديون — STOP &amp; SHOP</span><small><bdi>${day(Date.now())}</bdi></small></h1>
+        <table><thead><tr><th>#</th><th>الزبون</th><th>الرقم</th><th>الدين $</th><th>الدين ل.ل</th><th>آخر حركة</th><th>آخر تسديد</th></tr></thead><tbody>${rows.map((d, i) =>
+            `<tr><td>${i + 1}</td><td class="n">${xEsc(xDebtLabel(d))}</td><td><bdi>${xEsc(d.phone || '—')}</bdi></td><td><b><bdi>$${Number(d.balanceUSD).toFixed(2)}</bdi></b></td><td><bdi>${xLBP(d.balanceUSD).toLocaleString('en-US')}</bdi></td><td>${day(d.lastAt)}</td><td>${day(lastPaid(d))}</td></tr>`).join('')}</tbody></table>
+        <div class="t"><span>المجموع: ${rows.length} زبون</span><span><bdi>$${total.toFixed(2)}</bdi> · <bdi>${xLBP(total).toLocaleString('en-US')}</bdi> ل.ل</span></div>`);
 }
 
 function remindDebt(key) {

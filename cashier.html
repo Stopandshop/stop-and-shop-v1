@@ -602,50 +602,6 @@
             overflow: hidden;
             text-align: right;
         }
-        .reports-tabs {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            border-bottom: 2px solid #e2e8f0;
-            padding-bottom: 10px;
-        }
-        .report-tab-btn {
-            background: #f1f5f9;
-            color: #334155;
-            border: none;
-            border-radius: 999px;
-            padding: 6px 13px;
-            font-family: 'Cairo', sans-serif;
-            font-size: 0.82rem;
-            font-weight: 800;
-            cursor: pointer;
-            transition: 0.2s;
-        }
-        .report-tab-btn.active {
-            background: #1d4ed8;
-            color: #ffffff;
-        }
-        .report-kpi-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 10px;
-            margin-bottom: 12px;
-        }
-        .report-kpi-card {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 12px;
-            padding: 10px 12px;
-        }
-        .report-kpi-card small {
-            color: #64748b;
-            font-weight: 700;
-            display: block;
-        }
-        .report-kpi-card strong {
-            font-size: 1.15rem;
-            color: #0f172a;
-        }
         .report-table {
             width: 100%;
             border-collapse: collapse;
@@ -664,13 +620,13 @@
         .sidebar-actions::-webkit-scrollbar,
         .billing-panel::-webkit-scrollbar,
         #cart-container::-webkit-scrollbar,
-        #reports-body-scroll::-webkit-scrollbar {
+        #rep-body::-webkit-scrollbar {
             width: 5px;
         }
         .sidebar-actions::-webkit-scrollbar-thumb,
         .billing-panel::-webkit-scrollbar-thumb,
         #cart-container::-webkit-scrollbar-thumb,
-        #reports-body-scroll::-webkit-scrollbar-thumb {
+        #rep-body::-webkit-scrollbar-thumb {
             background-color: #cbd5e1;
             border-radius: 10px;
         }
@@ -945,7 +901,7 @@
     <button data-desc="مبيعات الوردية وعدّ الصندوق" class="btn-action btn-shift" onclick="openShiftSummaryModal()">
         <i class="fas fa-clipboard-check"></i> إغلاق اليوم / الوردية
     </button>
-    <button data-desc="أرباح، نواقص، وأكتر أصناف مبيع" class="btn-action btn-reports" onclick="openReportsCenterModal()">
+    <button data-desc="مبيعات وأرباح أي يوم أو شهر، وأكتر الأصناف" class="btn-action btn-reports" onclick="openReportsCenterModal()">
         <i class="fas fa-chart-bar"></i> التقارير الشاملة
     </button>
     <button data-desc="كل فواتير اليوم" class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="showDailyReview()">
@@ -1161,45 +1117,24 @@
     </div>
 </div>
 
-<!-- 📈 نافذة التقارير الشاملة -->
+<!-- 📊 نافذة التقارير الشاملة (المنطق بملف pos-reports.js) -->
 <div id="reportsCenterModal" class="modal-overlay" style="display: none;">
-    <div class="reports-shell">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <div>
-                <h3 style="margin: 0; color: #1e3a8a;"><i class="fas fa-chart-bar"></i> مركز التقارير والتحليلات</h3>
-                <small style="color: #64748b;">تحليل المبيعات، طرق الدفع، الموظفين، الذروة، المخزون، الخصومات، والولاء</small>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <select id="report-period-select" onchange="renderActiveReportTab()" style="padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-family: 'Cairo'; font-weight: bold;">
-                    <option value="today">اليوم</option>
-                    <option value="month" selected>الشهر الحالي</option>
-                    <option value="all">كل السجلات المتاحة</option>
-                </select>
-                <button type="button" onclick="exportActiveReportCSV()" class="btn-confirm-pay" style="background: #0f766e; padding: 7px 12px; font-size: 0.82rem;">
-                    <i class="fas fa-file-csv"></i> تصدير CSV
-                </button>
-                <button type="button" onclick="printActiveReport()" class="btn-confirm-pay" style="background: #334155; padding: 7px 12px; font-size: 0.82rem;">
-                    <i class="fas fa-print"></i> طباعة
-                </button>
-                <button type="button" onclick="closeReportsCenterModal()" class="btn-cancel-pay" style="padding: 7px 12px; font-size: 0.82rem;">إغلاق</button>
-            </div>
+    <div class="reports-shell" role="dialog" aria-modal="true" aria-label="التقارير الشاملة">
+        <div class="rep-top">
+            <h3>📊 التقارير</h3>
+            <button type="button" class="rep-btn" onclick="exportActiveReportCSV()">📥 Excel</button>
+            <button type="button" class="rep-btn" onclick="printActiveReport()">🖨️ طباعة</button>
+            <button type="button" class="rep-btn" onclick="closeReportsCenterModal()">✕ إغلاق</button>
         </div>
-
-        <div class="reports-tabs">
-            <button type="button" class="report-tab-btn active" data-tab="payments" onclick="switchReportTab('payments', this)">طرق الدفع والمرتجعات</button>
-            <button type="button" class="report-tab-btn" data-tab="profit" onclick="switchReportTab('profit', this)">💹 الأرباح</button>
-            <button type="button" class="report-tab-btn" data-tab="staff" onclick="switchReportTab('staff', this)">أداء الموظفين</button>
-            <button type="button" class="report-tab-btn" data-tab="peak" onclick="switchReportTab('peak', this)">أوقات الذروة</button>
-            <button type="button" class="report-tab-btn" data-tab="top-items" onclick="switchReportTab('top-items', this)">الأكثر مبيعاً</button>
-            <button type="button" class="report-tab-btn" data-tab="slow-items" onclick="switchReportTab('slow-items', this)">الأصناف الراكدة</button>
-            <button type="button" class="report-tab-btn" data-tab="low-stock" onclick="switchReportTab('low-stock', this)">نواقص المخزون</button>
-            <button type="button" class="report-tab-btn" data-tab="discounts" onclick="switchReportTab('discounts', this)">الخصومات والمرتجعات</button>
-            <button type="button" class="report-tab-btn" data-tab="loyalty" onclick="switchReportTab('loyalty', this)">العملاء والولاء</button>
+        <div class="rep-top">
+            <span id="rep-periods" class="rep-top"></span>
+            <input type="date" id="rep-from" onchange="repCustom()" aria-label="من تاريخ">
+            <span>←</span>
+            <input type="date" id="rep-to" onchange="repCustom()" aria-label="لتاريخ">
         </div>
-
-        <div id="reports-body-scroll" style="flex: 1; overflow-y: auto; padding-left: 4px;">
-            <div id="reports-content-area">جاري تحميل البيانات...</div>
-        </div>
+        <div id="rep-src" role="status"></div>
+        <div id="rep-tabs" class="rep-tabs" role="tablist"></div>
+        <div id="rep-body"></div>
     </div>
 </div>
 
@@ -1655,11 +1590,6 @@
     window.isPrintDisabled = false;
     let pendingShortcutAction = null;
 
-    let activeReportTab = 'payments';
-    let reportSalesCache = [];
-    let reportUsersCache = [];
-    let lastExportableReport = { filename: 'report.csv', headers: [], rows: [] };
-    
     let rate = parseFloat(localStorage.getItem('exchangeRate')) || 90000;
     let sellingRate = parseFloat(localStorage.getItem('sellingRate')) || 89000;
     let currentRateFromDB = rate;
@@ -2973,368 +2903,6 @@
         const modal = document.getElementById('customerModal');
         if (modal) modal.style.display = 'none';
         focusBarcodeInput();
-    }
-
-    // --- 📈 مركز التقارير الشاملة ---
-    async function openReportsCenterModal() {
-        if (!(await verifyReportsArchivePin())) return;
-        const modal = document.getElementById('reportsCenterModal');
-        if (!modal) return;
-        modal.style.display = 'flex';
-        document.getElementById('reports-content-area').innerHTML = '<p style="text-align:center;color:#64748b;padding:24px;">جاري تجميع بيانات التقارير...</p>';
-
-        // 📴 السجل المحلي (فواتير هالجهاز آخر أيام + اللي لسا بالطابور): التقارير بتشتغل بلا نت أو إذا Firebase مسكّر
-        const localSales = () => {
-            const journal = typeof getLocalSalesJournal === 'function' ? getLocalSalesJournal() : [];
-            const map = new Map(journal.map(s => [s.invoiceNumber, s]));
-            getOfflineQueue().forEach(q => { const p = q.invoicePayload || {}; if (p.invoiceNumber) map.set(p.invoiceNumber, p); });
-            return [...map.values()].map((p, i) => ({ id: p.invoiceNumber || ('local-' + i), ...p, parsedDate: p.date ? new Date(p.date) : new Date(), isLocal: true }));
-        };
-        let source = 'cloud';
-        try {
-            // نفس البيانات إذا فتحت التقارير مرة تانية خلال 3 دقايق (توفير ~450 قراءة)
-            const fresh = window.__reportsFetchedAt && Date.now() - window.__reportsFetchedAt < 3 * 60 * 1000 && window.__reportsCloudCache;
-            if (!navigator.onLine) throw new Error('offline');
-            let cloud;
-            if (fresh) cloud = window.__reportsCloudCache;
-            else {
-                const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
-                const salesSnap = await withTimeout(db.collection('sales').orderBy('time', 'desc').limit(300).get(), 15000);
-                cloud = salesSnap.docs.map(d => {
-                    const data = d.data();
-                    const dt = data.time?.toDate ? data.time.toDate() : (data.date ? new Date(data.date) : new Date());
-                    return { id: d.id, ...data, parsedDate: dt };
-                });
-                const usersSnap = await withTimeout(db.collection('users').limit(150).get(), 15000);
-                reportUsersCache = usersSnap.docs.map(d => ({ phone: d.id, ...d.data() }));
-                window.__reportsCloudCache = cloud;
-                window.__reportsFetchedAt = Date.now();
-            }
-            // فواتير هالجهاز اللي مش بالنسخة السحابية (لسا بالطابور، أو انعملت بعد آخر تحميل) بتنضاف كمان
-            const known = new Set(cloud.map(s => s.invoiceNumber || s.id));
-            const cloudRefunds = new Set(cloud.filter(isOldRefund).map(s => `${s.refundOf}|${Number(s.totalUSD).toFixed(2)}`));
-            const extra = localSales().filter(p => p.invoiceNumber && !known.has(p.invoiceNumber) &&
-                !(isOldRefund(p) && cloudRefunds.has(`${p.refundOf}|${Number(p.totalUSD).toFixed(2)}`)));
-            reportSalesCache = [...extra, ...cloud];
-        } catch (err) {
-            console.warn('تعذر جلب تقارير السحابة، منستعمل السجل المحلي:', err);
-            reportSalesCache = localSales();
-            source = 'local';
-            if (!navigator.onLine) reportUsersCache = reportUsersCache || [];
-        }
-        if (source === 'local') {
-            showToast('📴 التقارير من السجل المحفوظ على هالجهاز (بلا نت / Firebase مسكّر)', 'warning');
-        }
-
-        renderActiveReportTab();
-    }
-
-    function closeReportsCenterModal() {
-        const modal = document.getElementById('reportsCenterModal');
-        if (modal) modal.style.display = 'none';
-        focusBarcodeInput();
-    }
-
-    function switchReportTab(tabName, btnElem) {
-        activeReportTab = tabName;
-        document.querySelectorAll('.report-tab-btn').forEach(b => b.classList.remove('active'));
-        if (btnElem) btnElem.classList.add('active');
-        renderActiveReportTab();
-    }
-
-    function getFilteredReportSales() {
-        const period = document.getElementById('report-period-select')?.value || 'month';
-        const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-
-        return reportSalesCache.filter(sale => {
-            const dt = sale.parsedDate instanceof Date && !isNaN(sale.parsedDate) ? sale.parsedDate : new Date();
-            if (period === 'today') return dt >= startOfToday;
-            if (period === 'month') return dt >= startOfMonth;
-            return true;
-        });
-    }
-
-    function renderActiveReportTab() {
-        const area = document.getElementById('reports-content-area');
-        if (!area) return;
-        const sales = getFilteredReportSales();
-
-        if (activeReportTab === 'profit') {
-            if (typeof renderProfitReport === 'function') renderProfitReport(area, sales);
-            else area.innerHTML = '<p style="text-align:center;">ملف pos-extras.js ناقص</p>';
-            return;
-        }
-
-        if (activeReportTab === 'payments') {
-            let cashUSD = 0, wishUSD = 0, cardUSD = 0, wsUSD = 0, refundsUSD = 0, debtUSD = 0;
-            sales.forEach(s => {
-                const usd = Number(s.totalUSD) || 0;
-                if (s.isRefund || usd < 0) {
-                    refundsUSD += Math.abs(usd);
-                    return;
-                }
-                const method = (s.paymentMeta?.method || '').toLowerCase();
-                const debt = Math.min(usd, Math.max(0, Number(s.debt?.amountUSD) || 0));
-                debtUSD += debt;
-                if (s.saleType === 'wholesale' || method.includes('wholesale')) wsUSD += usd - debt;
-                else if (payKind(method)) { const part = Math.min(usd, wishCashOf(s.paymentMeta)); if (payKind(method) === 'Wish') wishUSD += usd - part; else cardUSD += usd - part; cashUSD += part; }
-                else cashUSD += usd - debt;
-            });
-            const netUSD = (cashUSD + wishUSD + cardUSD + wsUSD + debtUSD) - refundsUSD;
-            lastExportableReport = {
-                filename: 'payment_methods_report.csv',
-                headers: ['البند', 'القيمة ($)'],
-                rows: [
-                    ['نقداً (Cash)', cashUSD.toFixed(2)],
-                    ['Wish Money', wishUSD.toFixed(2)],
-                    ['بطاقة (Card)', cardUSD.toFixed(2)],
-                    ['جملة (Wholesale)', wsUSD.toFixed(2)],
-                    ['بالدين (Debt)', debtUSD.toFixed(2)],
-                    ['المرتجعات (Refunds)', refundsUSD.toFixed(2)],
-                    ['الصافي بعد المرتجعات', netUSD.toFixed(2)]
-                ]
-            };
-            area.innerHTML = `
-                <div class="report-kpi-grid">
-                    <div class="report-kpi-card"><small>نقداً (Cash)</small><strong>$${cashUSD.toFixed(2)}</strong></div>
-                    <div class="report-kpi-card"><small>Wish Money</small><strong>$${wishUSD.toFixed(2)}</strong></div>
-                    <div class="report-kpi-card"><small>💳 بطاقة</small><strong>$${cardUSD.toFixed(2)}</strong></div>
-                    <div class="report-kpi-card"><small>مبيعات الجملة</small><strong>$${wsUSD.toFixed(2)}</strong></div>
-                    <div class="report-kpi-card"><small>📒 بالدين</small><strong style="color:#7c3aed;">$${debtUSD.toFixed(2)}</strong></div>
-                    <div class="report-kpi-card"><small>المرتجعات</small><strong style="color:#be123c;">-$${refundsUSD.toFixed(2)}</strong></div>
-                    <div class="report-kpi-card"><small>الصافي النهائي</small><strong style="color:#0f766e;">$${netUSD.toFixed(2)}</strong></div>
-                </div>
-                <table class="report-table">
-                    <thead><tr><th>طريقة التحصيل / الفئة</th><th>الإجمالي ($)</th><th>ملاحظة</th></tr></thead>
-                    <tbody>
-                        <tr><td>نقداً (Cash)</td><td>$${cashUSD.toFixed(2)}</td><td>تحصيل نقدي مباشر</td></tr>
-                        <tr><td>Wish Money</td><td>$${wishUSD.toFixed(2)}</td><td>دفع عبر QR / Wish</td></tr>
-                        <tr><td>بطاقة (Card)</td><td>$${cardUSD.toFixed(2)}</td><td>مكنة البطاقات</td></tr>
-                        <tr><td>جملة (Wholesale)</td><td>$${wsUSD.toFixed(2)}</td><td>فواتير تجار الجملة</td></tr>
-                        <tr><td>المرتجعات (Refunds)</td><td style="color:#be123c;">-$${refundsUSD.toFixed(2)}</td><td>مفصولة عن المبيعات الصافية</td></tr>
-                    </tbody>
-                </table>`;
-            return;
-        }
-
-        if (activeReportTab === 'staff') {
-            const map = {};
-            sales.forEach(s => {
-                const emp = s.employee || 'غير محدد';
-                if (!map[emp]) map[emp] = { name: emp, invoices: 0, refunds: 0, salesUSD: 0 };
-                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) {
-                    map[emp].refunds++;
-                } else {
-                    map[emp].invoices++;
-                    map[emp].salesUSD += Number(s.totalUSD) || 0;
-                }
-            });
-            const rowsArr = Object.values(map).sort((a, b) => b.salesUSD - a.salesUSD);
-            lastExportableReport = {
-                filename: 'staff_performance_report.csv',
-                headers: ['الموظف', 'عدد الفواتير', 'المرتجعات', 'إجمالي المبيعات ($)', 'متوسط الفاتورة ($)'],
-                rows: rowsArr.map(r => [r.name, r.invoices, r.refunds, r.salesUSD.toFixed(2), (r.invoices ? r.salesUSD / r.invoices : 0).toFixed(2)])
-            };
-            area.innerHTML = `<table class="report-table">
-                <thead><tr><th>الموظف</th><th>عدد الفواتير</th><th>المرتجعات</th><th>إجمالي المبيعات ($)</th><th>متوسط الفاتورة ($)</th></tr></thead>
-                <tbody>${rowsArr.length ? rowsArr.map(r => `
-                    <tr>
-                        <td><b>${r.name}</b></td>
-                        <td>${r.invoices}</td>
-                        <td>${r.refunds}</td>
-                        <td style="color:#0f766e;font-weight:bold;">$${r.salesUSD.toFixed(2)}</td>
-                        <td>$${(r.invoices ? r.salesUSD / r.invoices : 0).toFixed(2)}</td>
-                    </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;">لا توجد بيانات للفترة المحددة</td></tr>'}</tbody>
-            </table>`;
-            return;
-        }
-
-        if (activeReportTab === 'peak') {
-            const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, count: 0, totalUSD: 0 }));
-            sales.forEach(s => {
-                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) return;
-                const h = s.parsedDate instanceof Date && !isNaN(s.parsedDate) ? s.parsedDate.getHours() : 0;
-                hours[h].count++;
-                hours[h].totalUSD += Number(s.totalUSD) || 0;
-            });
-            const activeHours = hours.filter(x => x.count > 0).sort((a, b) => b.totalUSD - a.totalUSD);
-            lastExportableReport = {
-                filename: 'peak_hours_report.csv',
-                headers: ['الساعة', 'عدد الفواتير', 'المبيعات ($)'],
-                rows: activeHours.map(x => [`${String(x.hour).padStart(2, '0')}:00`, x.count, x.totalUSD.toFixed(2)])
-            };
-            area.innerHTML = `<table class="report-table">
-                <thead><tr><th>الساعة</th><th>عدد الفواتير</th><th>المبيعات ($)</th></tr></thead>
-                <tbody>${activeHours.length ? activeHours.map(x => `
-                    <tr><td><b>${String(x.hour).padStart(2, '0')}:00 - ${String(x.hour).padStart(2, '0')}:59</b></td><td>${x.count}</td><td>$${x.totalUSD.toFixed(2)}</td></tr>
-                `).join('') : '<tr><td colspan="3" style="text-align:center;">لا توجد فواتير مسجلة</td></tr>'}</tbody>
-            </table>`;
-            return;
-        }
-
-        if (activeReportTab === 'top-items') {
-            const itemMap = {};
-            sales.forEach(s => {
-                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) return;
-                (s.items || []).forEach(it => {
-                    const key = it.name || it.barcode || 'صنف';
-                    if (!itemMap[key]) itemMap[key] = { name: key, qty: 0, revUSD: 0 };
-                    const q = Number(it.qty) || 1;
-                    itemMap[key].qty += q;
-                    itemMap[key].revUSD += q * (Number(it.price) || 0);
-                });
-            });
-            const topList = Object.values(itemMap).sort((a, b) => b.qty - a.qty).slice(0, 30);
-            lastExportableReport = {
-                filename: 'top_selling_items.csv',
-                headers: ['الصنف', 'الكمية المباعة', 'الإيرادات ($)'],
-                rows: topList.map(i => [i.name, qtyText(i), i.revUSD.toFixed(2)])
-            };
-            area.innerHTML = `<table class="report-table">
-                <thead><tr><th>#</th><th>الصنف</th><th>الكمية المباعة</th><th>الإيرادات ($)</th></tr></thead>
-                <tbody>${topList.length ? topList.map((i, idx) => `
-                    <tr><td>${idx + 1}</td><td><b>${i.name}</b></td><td>${qtyText(i)}</td><td style="color:#0f766e;font-weight:bold;">$${i.revUSD.toFixed(2)}</td></tr>
-                `).join('') : '<tr><td colspan="4" style="text-align:center;">لا توجد مبيعات أصناف مسجلة</td></tr>'}</tbody>
-            </table>`;
-            return;
-        }
-
-        if (activeReportTab === 'slow-items') {
-            const soldSet = new Set();
-            sales.forEach(s => (s.items || []).forEach(it => {
-                if (it.barcode) soldSet.add(String(it.barcode));
-                if (it.name) soldSet.add(String(it.name));
-            }));
-            const slowList = (products || []).filter(p => !soldSet.has(String(p.barcode || '')) && !soldSet.has(String(p.name || '')));
-            lastExportableReport = {
-                filename: 'slow_moving_items.csv',
-                headers: ['الباركود', 'الصنف', 'المخزون الحالي', 'السعر ($)'],
-                rows: slowList.map(p => [p.barcode || '', p.name || '', Number(p.stock) || 0, Number(p.price || 0).toFixed(2)])
-            };
-            area.innerHTML = `<table class="report-table">
-                <thead><tr><th>الباركود</th><th>الصنف</th><th>المخزون الحالي</th><th>السعر ($)</th></tr></thead>
-                <tbody>${slowList.length ? slowList.map(p => `
-                    <tr><td>${p.barcode || '-'}</td><td><b>${p.name || '-'}</b></td><td>${Number(p.stock) || 0}</td><td>$${Number(p.price || 0).toFixed(2)}</td></tr>
-                `).join('') : '<tr><td colspan="4" style="text-align:center;">جميع الأصناف شهدت حركة في الفترة المحددة</td></tr>'}</tbody>
-            </table>`;
-            return;
-        }
-
-        if (activeReportTab === 'low-stock') {
-            // 🛒 لائحة الطلبية: الأصناف اللي وصلت للحد الأدنى (حد الصنف نفسه أو الحد العام من الجردة)،
-            // مقسومة حسب آخر مورّد، والكمية المقترحة حسب المبيع بالفترة المختارة
-            const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-            let threshold = 3;
-            try { threshold = parseInt(JSON.parse(localStorage.getItem('stopshop_inventory_settings_v1') || '{}').threshold, 10); } catch (e) {}
-            if (!Number.isFinite(threshold)) threshold = 3;
-
-            const soldQty = new Map();
-            sales.forEach(s => { if (s.isRefund) return; (s.items || []).forEach(it => {
-                const k = String(it.productId || it.barcode || it.name || '');
-                if (k) soldQty.set(k, (soldQty.get(k) || 0) + (Number(it.qty) || 0));
-            }); });
-
-            const lowList = (products || []).filter(p => {
-                if (p.active === false || p.isManual) return false;
-                if (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p)) return false;
-                const min = (p.minStock !== undefined && p.minStock !== null && p.minStock !== '') ? Number(p.minStock) : threshold;
-                return (Number(p.stock) || 0) <= min;
-            }).map(p => {
-                const st = Number(p.stock) || 0;
-                const min = (p.minStock !== undefined && p.minStock !== null && p.minStock !== '') ? Number(p.minStock) : threshold;
-                const sold = soldQty.get(String(p.id)) || soldQty.get(String(p.barcode || '')) || soldQty.get(String(p.name || '')) || 0;
-                const suggest = Math.max(1, Math.max(min * 2, sold) - st);
-                return { p, st, sold, suggest, supplier: String(p.lastSupplier || '').trim() || 'بدون مورّد محدد' };
-            }).sort((a, b) => a.supplier.localeCompare(b.supplier, 'ar') || a.st - b.st);
-
-            lastExportableReport = {
-                filename: 'reorder_by_supplier.csv',
-                headers: ['المورّد', 'الباركود', 'الصنف', 'المخزون', 'المباع بالفترة', 'كمية مقترحة'],
-                rows: lowList.map(x => [x.supplier, x.p.barcode || '', x.p.name || '', x.st, x.sold, x.suggest])
-            };
-
-            const groups = new Map();
-            lowList.forEach(x => { if (!groups.has(x.supplier)) groups.set(x.supplier, []); groups.get(x.supplier).push(x); });
-            window.__reorderGroups = groups;
-
-            area.innerHTML = lowList.length ? [...groups.entries()].map(([sup, list], gi) => `
-                <div style="margin-bottom:14px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
-                    <div style="background:#f1f5f9;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                        <b>🚚 ${esc(sup)} — ${list.length} صنف</b>
-                        <button type="button" onclick="shareReorderGroup(${gi})" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:5px 10px;cursor:pointer;font-family:'Cairo';font-weight:bold;font-size:0.8rem;">📲 بعت الطلبية واتساب</button>
-                    </div>
-                    <table class="report-table" style="margin:0;">
-                        <thead><tr><th>الباركود</th><th>الصنف</th><th>المخزون</th><th>مباع بالفترة</th><th>اطلب</th></tr></thead>
-                        <tbody>${list.map(x => `<tr><td>${esc(x.p.barcode || '-')}</td><td><b>${esc(x.p.name || '-')}</b></td><td style="color:#be123c;font-weight:bold;">${x.st}</td><td>${x.sold}</td><td style="font-weight:bold;">+${x.suggest}</td></tr>`).join('')}</tbody>
-                    </table>
-                </div>`).join('')
-                : '<p style="text-align:center;">لا توجد نواقص مخزون حالياً</p>';
-            return;
-        }
-
-        if (activeReportTab === 'discounts') {
-            let totalDisc = 0, totalRef = 0, refCount = 0;
-            sales.forEach(s => {
-                totalDisc += Number(s.discountUSD) || 0;
-                if (s.isRefund || (Number(s.totalUSD) || 0) < 0) {
-                    totalRef += Math.abs(Number(s.totalUSD) || 0);
-                    refCount++;
-                }
-            });
-            lastExportableReport = {
-                filename: 'discounts_refunds_report.csv',
-                headers: ['البند', 'القيمة / العدد'],
-                rows: [['إجمالي الخصومات ($)', totalDisc.toFixed(2)], ['عدد المرتجعات', refCount], ['إجمالي المرتجعات ($)', totalRef.toFixed(2)]]
-            };
-            area.innerHTML = `<div class="report-kpi-grid">
-                <div class="report-kpi-card"><small>إجمالي الخصومات</small><strong style="color:#d97706;">$${totalDisc.toFixed(2)}</strong></div>
-                <div class="report-kpi-card"><small>عدد فواتير المرتجع</small><strong>${refCount}</strong></div>
-                <div class="report-kpi-card"><small>إجمالي قيمة المرتجعات</small><strong style="color:#be123c;">$${totalRef.toFixed(2)}</strong></div>
-            </div>`;
-            return;
-        }
-
-        if (activeReportTab === 'loyalty') {
-            const topUsers = [...reportUsersCache]
-                .map(u => ({ phone: u.phone, points: Number(u.totalPoints || u.points || 0) }))
-                .sort((a, b) => b.points - a.points)
-                .slice(0, 25);
-            lastExportableReport = {
-                filename: 'loyalty_customers_report.csv',
-                headers: ['رقم الهاتف', 'رصيد النقاط'],
-                rows: topUsers.map(u => [u.phone, u.points])
-            };
-            area.innerHTML = `<table class="report-table">
-                <thead><tr><th>#</th><th>رقم الهاتف</th><th>رصيد النقاط</th></tr></thead>
-                <tbody>${topUsers.length ? topUsers.map((u, i) => `
-                    <tr><td>${i + 1}</td><td><b>${u.phone}</b></td><td style="color:#1d4ed8;font-weight:bold;">${u.points} نقطة</td></tr>
-                `).join('') : '<tr><td colspan="3" style="text-align:center;">لا توجد بيانات عملاء متاحة حالياً</td></tr>'}</tbody>
-            </table>`;
-        }
-    }
-
-    function exportActiveReportCSV() {
-        const { filename, headers, rows } = lastExportableReport;
-        const escapeCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-        const csvLines = [headers.map(escapeCell).join(','), ...rows.map(r => r.map(escapeCell).join(','))];
-        const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        link.click();
-        URL.revokeObjectURL(url);
-        showToast(`📥 تم تصدير ${filename}`, 'success');
-    }
-
-    function printActiveReport() {
-        const html = document.getElementById('reports-content-area')?.innerHTML || '';
-        const win = window.open('', '_blank', 'width=700,height=700');
-        if (!win) return;
-        win.document.write(`<html lang="ar" dir="rtl"><head><title>تقرير Stop & Shop</title><style>body{font-family:sans-serif;padding:16px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #ccc;padding:6px;text-align:right;}</style></head><body><h3>تقرير Stop & Shop</h3>${html}<script>window.onload=()=>{window.print();setTimeout(()=>window.close(),400);}<\/script></body></html>`);
-        win.document.close();
     }
 
     // --- سجل الوردية المحلي ---
@@ -7470,6 +7038,7 @@ async function verifyReportsArchivePin(message = "أدخل الرمز السري
 <script src="push-client.js"></script>
 <script src="order-status.js"></script>
 <script src="pos-tools.js"></script>
+<script src="pos-reports.js"></script>
 <script src="sw-update.js"></script>
 </body>
 </html>

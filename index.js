@@ -379,6 +379,7 @@ function applyProductsList(list, partial = false) {
         if (!partial) { showProgress(100); window.siteIsReady?.(); }
 
         if (isAdmin) updateDashboardStats(); 
+        if (isAdmin && typeof refreshStockPanel === 'function') refreshStockPanel();
         if (isAdmin && typeof showCountBadge === 'function') showCountBadge(); // انعدّ من جهاز تاني والتعديل مفتوح
         
         // 🛠️ الحل الجذري: عند أي تحديث حي من السيرفر (كالحذف)، نقوم بتحديث المصفوفة النشطة فوراً
@@ -1418,10 +1419,6 @@ function toggleAdmin() {
         document.getElementById('add-product-form').style.display = 'none';
         dashboard.style.display = 'none'; 
         loginBtn.innerHTML = '<i class="fas fa-user"></i> دخول';
-        
-        // 🛠️ تعديل أمان وسرعة: إزالة أزرار "عرض المزيد" الخاصة بالمخزن عند الخروج لتخفيف الوزن
-        const existingAdminBtn = document.getElementById('admin-load-more-btn');
-        if (existingAdminBtn) existingAdminBtn.remove();
         
         // تفريغ محتوى جدول المخزن تماماً من الذاكرة لمنع ثقل المتصفح بعد الخروج
         const tbody = document.getElementById('inventory-table-body');

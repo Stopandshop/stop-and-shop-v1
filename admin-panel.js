@@ -47,6 +47,46 @@
 .ap-more { margin-top: 18px; background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 0 16px; }
 .ap-more > summary { cursor: pointer; padding: 14px 0; font-weight: 800; color: #475569; }
 .ap-more > div { margin-bottom: 16px !important; }
+#admin-dashboard #inventory-section { scroll-margin-top: calc(var(--ap-top, 0px) + 76px); }
+#inventory-section h3 { margin: 0 0 10px; color: #111827; }
+#st-progress { font-size: .92rem; color: #475569; margin-bottom: 12px; }
+#st-progress b { color: #111827; }
+.st-bar { height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+.st-bar i { display: block; height: 100%; background: #16a34a; border-radius: 999px; }
+#st-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+#inventory-section button { border: 0; border-radius: 10px; font-family: inherit; font-weight: 800; cursor: pointer; min-height: 40px; }
+#inventory-section button:disabled { opacity: .5; }
+#inventory-section button:focus-visible, #inventory-section input:focus-visible, #inventory-section select:focus-visible { outline: 3px solid #93c5fd; outline-offset: 1px; }
+#st-tabs button { background: #f1f3f6; color: #334155; padding: 8px 14px; font-size: .95rem; }
+#st-tabs button b { background: #fff; border-radius: 999px; padding: 1px 8px; font-size: .82rem; color: #111827; margin-inline-start: 4px; }
+#st-tabs button[aria-pressed="true"] { background: #c8102e; color: #fff; }
+.st-find { display: flex; gap: 8px; margin-bottom: 10px; }
+#inventory-section .st-find input, #inventory-section .st-find select { box-sizing: border-box; margin: 0; padding: 11px 12px; border: 2px solid #cbd5e1; border-radius: 12px; font: 700 1rem 'Tajawal','Cairo',sans-serif; background: #fff; color: #111827; min-width: 0; }
+.st-find input { flex: 2; } .st-find select { flex: 1; }
+#st-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#st-tools:not(:empty) { margin-bottom: 10px; }
+#st-tools button { padding: 9px 14px; font-size: .95rem; }
+#st-tools small { color: #64748b; }
+#inventory-section #inventory-table-body { display: grid; gap: 8px; }
+.st-row { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 10px 12px; }
+.st-name { flex: 1; min-width: 0; }
+.st-name b { display: block; color: #111827; font-size: 1.02rem; overflow-wrap: anywhere; }
+.st-name small { display: block; color: #64748b; font-size: .82rem; overflow-wrap: anywhere; }
+.st-name span { display: inline-block; margin-top: 4px; border-radius: 8px; padding: 1px 8px; font-size: .82rem; font-weight: 700; }
+.st-ok { background: #dcfce7; color: #166534; } .st-no { background: #f1f5f9; color: #475569; } .st-old { background: #ffedd5; color: #9a3412; }
+.st-qty { flex: none; width: 92px; text-align: center; border-radius: 12px; padding: 6px 4px; }
+.st-qty b { display: block; font-size: 1.35rem; line-height: 1.2; } .st-qty small { font-size: .76rem; font-weight: 700; }
+.st-qty.green { background: #dcfce7; color: #166534; } .st-qty.orange { background: #ffedd5; color: #9a3412; } .st-qty.red { background: #fee2e2; color: #b91c1c; } .st-qty.gray { background: #f1f5f9; color: #475569; }
+.st-act { flex: none; display: flex; align-items: center; gap: 6px; }
+.st-act button { background: #f1f3f6; color: #334155; padding: 0 11px; font-size: .92rem; }
+.st-act .st-buy { background: #fef3c7; color: #92400e; min-width: 92px; }
+#inventory-section .st-act input { box-sizing: border-box; width: 62px; height: 40px; margin: 0; padding: 4px; border: 2px solid #cbd5e1; border-radius: 10px; text-align: center; font: 800 1rem 'Tajawal','Cairo',sans-serif; background: #fff; color: #111827; }
+#inventory-section .st-on input { border-color: #f59e0b; background: #fffbeb; }
+.st-on { white-space: nowrap; font-weight: 800; }
+.st-add { display: inline-flex; gap: 4px; } .st-add button { background: #16a34a !important; color: #fff !important; }
+.st-empty { text-align: center; color: #64748b; padding: 22px; font-weight: 700; }
+#st-more { width: 100%; margin-top: 10px; background: #e2e8f0; color: #1f2937; padding: 11px; font-size: .95rem; }
+@media (max-width: 700px) { .st-row { flex-wrap: wrap; } .st-act { width: 100%; justify-content: space-between; } .st-find { flex-direction: column; } .st-qty { width: 78px; } #st-tabs button { flex: 1 0 40%; } }
 #ap-find { width: 100%; box-sizing: border-box; padding: 14px 16px; border: 2px solid #c8102e; border-radius: 14px; font: 700 1.05rem 'Tajawal','Cairo',sans-serif; }
 #ap-found { display: grid; gap: 6px; margin-top: 8px; }
 .ap-row { display: flex; align-items: center; gap: 10px; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 12px; padding: 8px 12px; cursor: pointer; font-family: inherit; text-align: right; color: #111827; }
@@ -125,6 +165,7 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
             title('شغل كل يوم'),
             cards([
                 card('✏️', '#c8102e', 'عدّل أو زيد صنف', 'السعر، الاسم، الكمية، الصورة', go('products')),
+                card('📦', '#b45309', 'المخزون والطلبيات', 'شو انجرد، شو ناقص، ولائحة الطلبية', go('products', () => B.stock.scrollIntoView({ block: 'start' }))),
                 card('🛵', '#2563eb', 'الطلبات الجارية', 'طلبات الموقع والتقييمات', () => openActiveOrders()),
                 card('🚚', '#0891b2', 'طلبية مندوب', 'سجّل فاتورة بضاعة كبيرة', () => openSupplierModal()),
                 card('💰', '#16a34a', 'المالية والأرباح', 'بدها رمز المالية', () => openFinancePage())

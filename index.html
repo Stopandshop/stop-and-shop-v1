@@ -536,31 +536,17 @@
             </tbody>
     </table>
 </div>
-<div id="inventory-section" class="admin-card">
-    <h3 style="padding: 10px;"><i class="fas fa-boxes"></i> مراقبة الجرد والمخزن</h3>
-    
-    <div style="padding: 0 10px 15px 10px;">
-        <div style="position: relative; display: flex; align-items: center;">
-            <i class="fas fa-search" style="position: absolute; right: 15px; color: #aaa;"></i>
-            <input type="text" id="inventory-search-input" onkeyup="searchInventoryTable()" placeholder="ابحث عن اسم الصنف هنا..." 
-                   style="width: 100%; padding: 12px 40px 12px 15px; border: 1px solid #ddd; border-radius: 8px; font-family: 'Cairo'; font-size: 0.95rem; box-sizing: border-box; outline: none; box-shadow: inset 0 1px 3px rgba(0,0,0,0.05);">
-        </div>
+<div id="inventory-section" class="admin-card" onclick="stockClick(event)" onchange="stockChange(event)" onkeydown="stockKey(event)">
+    <h3><i class="fas fa-boxes"></i> المخزون والطلبيات</h3>
+    <div id="st-progress"></div>
+    <div id="st-tabs" role="group" aria-label="شو بدك تشوف"></div>
+    <div class="st-find">
+        <input type="search" id="inventory-search-input" oninput="searchInventoryTable()" autocomplete="off" placeholder="🔎 اسم الصنف أو الباركود">
+        <select id="st-cat" onchange="searchInventoryTable()" aria-label="القسم"></select>
     </div>
-    
-    <div class="inventory-container">
-        <table style="width: 100%; border-collapse: collapse; text-align: right;">
-            <thead class="inventory-header">
-                <tr>
-                    <th style="padding: 12px; border-bottom: 2px solid #ddd;">الصنف</th>
-                    <th style="padding: 12px; border-bottom: 2px solid #ddd; text-align: center;">الكمية</th>
-                    <th style="padding: 12px; border-bottom: 2px solid #ddd; text-align: center;">الحالة</th>
-                    <th style="padding: 12px; border-bottom: 2px solid #ddd; text-align: center;">إضافة</th>
-                </tr>
-            </thead>
-            <tbody id="inventory-table-body">
-            </tbody>
-        </table>
-    </div>
+    <div id="st-tools"></div>
+    <div id="inventory-table-body"></div>
+    <button type="button" id="st-more" data-do="more" style="display:none;"></button>
 </div>
             <div style="background: white; padding: 15px; border-radius: 10px; margin-top: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); font-family: 'Cairo';">
     <h4 style="margin: 0 0 10px 0; color: #2c3e50;"><i class="fas fa-calendar-alt"></i> تحديد الفترة الزمنية للتقرير:</h4>

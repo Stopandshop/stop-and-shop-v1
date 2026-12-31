@@ -1185,7 +1185,6 @@ function enterAdminMode() {
         if (toast) toast.style.display = 'block';
 
         displayedProductsCount = 50;
-        if (typeof adminDisplayedCount !== 'undefined') adminDisplayedCount = 50;
 
         const steps = [
             () => {
@@ -2278,193 +2277,214 @@ function closePassModal() {
 }
 
 // =========================================================
-// متغيرات عالمية مضافة للتحكم بالعرض السريع بصفحة الـ Admin
+// 📦 المخزون والطلبيات: شو انجرد، شو لازم ينطلب، ولائحة الطلبية (بقسم «الأصناف»)
+// كلو من الأصناف المحمّلة أصلاً: ما في قراءة لكل صنف
 // =========================================================
-let adminDisplayedCount = 50; // عرض 50 منتجاً فقط كدفعة أولى لمنع التعليق
-let adminOriginalProducts = []; // حفظ نسخة من كافة بضائع المستودع للبحث السريع
-let adminFilteredProducts = []; // حفظ نسخة للبضائع التي تمت تصفيتها
+const STOCK_ORDER_KEY = 'stopshop_stock_order_v1'; // { رقم الصنف: الكمية } على هالجهاز
+const stockView = { tab: 'counted', shown: 40 };
+const stockNum = v => Math.round((Number(v) || 0) * 1000) / 1000;
+const stockOrder = () => { try { return JSON.parse(localStorage.getItem(STOCK_ORDER_KEY) || '{}') || {}; } catch (e) { return {}; } };
+function setStockOrder(o) {
+    try { localStorage.setItem(STOCK_ORDER_KEY, JSON.stringify(o)); return true; } catch (e) { alert('⚠️ ذاكرة الجهاز ممتلئة، ما انحفظت الطلبية'); return false; }
+}
+// نفس حد «ناقص» تبع الكاشير والجردة: حد الصنف، وإلا الحد العام
+function stockMin(p, general) {
+    return p.minStock !== undefined && p.minStock !== null && p.minStock !== '' ? Number(p.minStock) || 0 : general;
+}
+function stockRows() {
+    let general = 3;
+    try { const t = parseInt(JSON.parse(localStorage.getItem('stopshop_inventory_settings_v1') || '{}').threshold, 10); if (Number.isFinite(t)) general = t; } catch (e) {}
+    const from = countSession ? countSession.from : 0, closed = countSession ? countSession.closed : {}, boxed = new Map();
+    products.forEach(p => { // حبات جوّا صناديق مربوطة
+        if (p.unitType === 'box' && p.linkedPieceId && Number(p.piecesPerBox) > 0) boxed.set(String(p.linkedPieceId), (boxed.get(String(p.linkedPieceId)) || 0) + Math.max(0, Number(p.stock) || 0) * Number(p.piecesPerBox));
+    });
+    return products.map(p => {
+        const at = ProductSync.toMillis(p.lastCountedAt) || 0, counted = at > 0 && at >= from, stock = stockNum(p.stock);
+        const inBox = stockNum((boxed.get(String(p.id)) || 0) + (p.barcode && String(p.barcode) !== String(p.id) ? boxed.get(String(p.barcode)) || 0 : 0));
+        const min = stockMin(p, general);
+        return { p, at, counted, stock, inBox, min, off: !counted && !!closed[p.category || '(بلا قسم)'], low: counted && stock + inBox <= min };
+    });
+}
+const STOCK_TABS = {
+    counted: ['✅ انجرد', r => r.counted, (a, b) => b.at - a.at],
+    low: ['🛒 لازم ينطلب', r => r.low, (a, b) => (a.stock + a.inBox) - (b.stock + b.inBox) || (Number(b.p.soldCount) || 0) - (Number(a.p.soldCount) || 0)],
+    left: ['⚪ بعدو ما انجرد', r => !r.counted && !r.off, (a, b) => (Number(b.p.soldCount) || 0) - (Number(a.p.soldCount) || 0)],
+    all: ['📦 الكل', () => true, (a, b) => String(a.p.name || '').localeCompare(String(b.p.name || ''), 'ar')],
+    order: ['📝 طلبيتي', (r, o) => o[r.p.id] > 0, (a, b) => String(a.p.lastSupplier || '').localeCompare(String(b.p.lastSupplier || ''), 'ar')]
+};
+const stockSuggest = r => Math.max(1, Math.ceil(Math.max(r.min * 2, 1) - r.stock - r.inBox));
+let stockShown = []; // المعروض هلق (كلو، مش بس أول صفحة)
 
-// 1. دالة جلب وترتيب بضائع المخزن المحسنة (صاروخية ولا تعلق)
 async function loadInventory() {
-    const tbody = document.getElementById('inventory-table-body');
-    if (!tbody) return;
-
-    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">جاري ترتيب المخزن... <i class="fas fa-sort-amount-down-alt"></i></td></tr>';
-
-    try {
-        let productsList = [];
-        // توفير القراءات: المنتجات محمّلة أصلاً بالذاكرة (loadProducts)، ما في داعي نقرأ 15,000 صنف مرة تانية
-        if (Array.isArray(products) && products.length > 0) {
-            productsList = products.map(p => ({
-                ...p,
-                stock: (p.stock !== undefined && p.stock !== null) ? p.stock : 0
-            }));
-        } else {
-            const snapshot = await db.collection("products").get();
-            if (snapshot.empty) {
-                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">لا توجد منتجات.</td></tr>';
-                return;
-            }
-            snapshot.forEach(doc => {
-                const data = doc.data();
-                productsList.push({
-                    id: doc.id,
-                    ...data,
-                    stock: (data.stock !== undefined && data.stock !== null) ? data.stock : 0
-                });
-            });
-        }
-
-        // ترتيب المنتجات حسب النواقص لتظهر في الصدارة
-        productsList.sort((a, b) => a.stock - b.stock);
-
-        // الحفاظ على المتغيرات العالمية للتحكم السريع
-        adminOriginalProducts = [...productsList];
-        adminFilteredProducts = [...productsList];
-        adminDisplayedCount = 50; // تصفير العداد عند كل تحميل جديد
-
-        // استدعاء الدالة الفرعية لرسم الجدول مجزأً
-        renderInventoryTable();
-
-    } catch (error) {
-        console.error("Sorting Error:", error);
-        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:red;">خطأ في الترتيب: ${error.message}</td></tr>`;
-    }
-}
-
-// 2. دالة فرعية تم عزلها لرسم أسطر الجدول بالتجزئة الذكية (بدون حذف أي منطق خاص بك)
-function renderInventoryTable() {
-    const tbody = document.getElementById('inventory-table-body');
-    if (!tbody) return;
-
-    tbody.innerHTML = ''; 
-
-    // أخذ الشريحة المطلوبة فقط بناءً على العداد الحالي (50، 100، 150...)
-    const sliceToDisplay = adminFilteredProducts.slice(0, adminDisplayedCount);
-
-    if (sliceToDisplay.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px; color:#999;">لم يتم العثور على نتائج مطابقة للبحث.</td></tr>';
-        removeAdminMoreBtn();
-        return;
-    }
-
-    sliceToDisplay.forEach(product => {
-        const id = product.id;
-        const stock = product.stock;
-        
-        const statusClass = stock <= 5 ? 'stock-low' : 'stock-ok';
-        const statusText = stock <= 0 ? '❌ نافذ' : (stock <= 5 ? '📉 منخفض' : '✅ متوفر');
-
-        const row = `
-            <tr style="border-bottom: 1px solid #eee; background: ${stock <= 5 ? '#fff5f5' : 'transparent'};">
-                <td style="padding: 15px; font-weight: bold;">${product.name || 'بدون اسم'}</td>
-                <td style="padding: 15px; text-align: center;"><span class="${statusClass}">${stock}</span></td>
-                <td style="padding: 15px; text-align: center;">${statusText}</td>
-                <td style="padding: 15px; text-align: center;">
-                    <div style="display: flex; gap: 5px; justify-content: center;">
-                        <input type="number" id="add-qty-${id}" placeholder="+" style="width: 60px; padding: 6px; border-radius: 6px; border: 1px solid #ddd; text-align: center;">
-                        <button onclick="updateStock('${id}', ${stock})" style="background: #27ae60; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer;">
-                            <i class="fas fa-plus"></i>
-                        </button>
-                    </div>
-                </td>
-            </tr>`;
-        tbody.insertAdjacentHTML('beforeend', row);
-    });
-
-    // التحكم بظهور وإخفاء زر "عرض المزيد" بأسفل الجدول تلقائياً
-    handleAdminMoreButton();
-}
-
-// 3. دالة البحث الاحترافية السريعة جداً (تبحث في الذاكرة بدلاً من تعليق العناصر)
-function searchInventory() {
-    let input = document.getElementById('inventorySearch').value.toLowerCase().trim();
-    
-    // البحث الفوري في المصفوفة الأصلية المخزنة بالذاكرة 
-    adminFilteredProducts = adminOriginalProducts.filter(product => {
-        const name = (product.name || "").toLowerCase();
-        const barcode = (product.barcode || "").toLowerCase();
-        const cat = (product.category || "").toLowerCase();
-        return name.includes(input) || barcode === input || cat.includes(input);
-    });
-
-    // عند البحث نقوم بإعادة تصفير عداد المشاهدة لعرض أول 50 نتيجة مطابقة بسرعة فائقة
-    adminDisplayedCount = 50;
+    const box = document.getElementById('inventory-table-body');
+    if (!box) return;
+    if (!box.children.length) box.innerHTML = '<p class="st-empty">⏳ عم نحضّر المخزون...</p>';
+    // ما مننطر النت أكتر من 4 ثواني. إذا وصلت بعدين منرجع منرسم
+    let late = false;
+    const session = loadCountSession().then(() => { if (late) renderInventoryTable(); });
+    await Promise.race([session, new Promise(r => setTimeout(r, 4000))]);
+    late = true;
     renderInventoryTable();
 }
+let stockTimer = null;
+function refreshStockPanel() { // تغيّر صنف من الكاشير أو الجردة
+    clearTimeout(stockTimer);
+    stockTimer = setTimeout(() => { if (isAdmin && document.getElementById('inventory-table-body')?.children.length) loadInventory(); }, 500);
+}
 
-// 4. دالة إدارة زر "عرض المزيد" المضافة لحماية الشاشة
+function renderInventoryTable() {
+    const box = document.getElementById('inventory-table-body');
+    if (!box || !Array.isArray(products)) return;
+    const $ = id => document.getElementById(id), order = stockOrder(), rows = stockRows();
+    const count = Object.fromEntries(Object.keys(STOCK_TABS).map(k => [k, 0]));
+    let off = 0;
+    const cats = new Map();
+    rows.forEach(r => {
+        for (const k in STOCK_TABS) if (STOCK_TABS[k][1](r, order)) count[k]++;
+        if (r.off) off++;
+        const c = r.p.category || '(بلا قسم)';
+        cats.set(c, (cats.get(c) || 0) + 1);
+    });
+    const done = rows.length ? (count.counted + off) / rows.length * 100 : 0, n = v => v.toLocaleString('en-US');
+    $('st-progress').innerHTML = `<div class="st-bar"><i style="width:${done.toFixed(1)}%"></i></div>
+        <span>انجرد <b>${n(count.counted)}</b> من ${n(rows.length)}${off ? ` · 📂 مش عالرف <b>${n(off)}</b>` : ''} · باقي <b>${n(count.left)}</b></span>`;
+    $('st-tabs').innerHTML = Object.entries(STOCK_TABS).map(([k, t]) => `<button type="button" data-tab="${k}" aria-pressed="${k === stockView.tab}">${t[0]} <b>${n(count[k])}</b></button>`).join('');
+    const sel = $('st-cat'), cat = sel.value;
+    const opts = '<option value="">كل الأقسام</option>' + [...cats].sort((a, b) => a[0].localeCompare(b[0], 'ar')).map(([c, k]) => `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${n(k)})</option>`).join('');
+    if (sel._opts !== opts) { sel._opts = opts; sel.innerHTML = opts; sel.value = cats.has(cat) ? cat : ''; }
 
-async function updateStock(productId, currentStock) {
-    const input = document.getElementById(`add-qty-${productId}`);
-    if(!input) return;
-    const addedValue = parseInt(input.value);
+    const q = $('inventory-search-input').value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean), tab = STOCK_TABS[stockView.tab];
+    stockShown = rows.filter(r => {
+        if (!tab[1](r, order) || (sel.value && (r.p.category || '(بلا قسم)') !== sel.value)) return false;
+        if (!words.length || String(r.p.barcode || '').toLowerCase().includes(q)) return true;
+        const name = String(r.p.name || '').toLowerCase();
+        return words.every(w => name.includes(w));
+    }).sort(tab[2]);
 
-    if (isNaN(addedValue) || addedValue <= 0) {
-        alert("يرجى إدخال كمية صحيحة");
-        return;
+    // الأرقام اللي عم تنكتب ما بتضيع إذا وصل تحديث
+    const typed = new Map([...box.querySelectorAll('input[data-add]')].filter(i => i.value).map(i => [i.dataset.add, i.value]));
+    const act = box.contains(document.activeElement) ? document.activeElement : null, key = act && (act.dataset.add ? ['add', act.dataset.add] : act.dataset.qty ? ['qty', act.dataset.qty] : null), half = key && key[0] === 'qty' ? act.value : null;
+    const empty = { counted: 'ما في أصناف مجرودة هون بعد', low: '👌 ما في نواقص بين الأصناف المجرودة', left: '👏 كل شي هون انجرد', order: 'الطلبية فاضية. اكبس «🛒 اطلب» حد أي صنف', all: 'ما لقينا شي' }[stockView.tab];
+    box.innerHTML = stockShown.length ? stockShown.slice(0, stockView.shown).map(r => stockRowHtml(r, order)).join('') : `<p class="st-empty">${q ? 'ما لقينا شي بهالاسم هون. جرّب «📦 الكل»' : empty}</p>`;
+    box.querySelectorAll('input[data-add]').forEach(i => { if (typed.has(i.dataset.add)) i.value = typed.get(i.dataset.add); });
+    if (key) { const i = [...box.querySelectorAll(`input[data-${key[0]}]`)].find(x => x.dataset[key[0]] === key[1]); if (i) { if (half !== null) i.value = half; i.focus({ preventScroll: true }); } }
+
+    const more = $('st-more');
+    more.style.display = stockShown.length > stockView.shown ? '' : 'none';
+    more.textContent = `عرض المزيد (باقي ${n(Math.max(0, stockShown.length - stockView.shown))})`;
+    const fresh = stockShown.filter(r => !order[r.p.id]).length;
+    $('st-tools').innerHTML = stockView.tab === 'order' && stockShown.length ? `<button type="button" data-do="wa" style="background:#15803d;color:#fff;">📲 ابعت الطلبية واتساب (${n(stockShown.length)})</button>
+            <button type="button" data-do="got" style="background:#0891b2;color:#fff;">🚚 وصلت البضاعة</button>
+            <button type="button" data-do="clear" style="background:#fff1f2;color:#be123c;">🗑️ فضّيها</button>
+            <small>إذا اخترت قسم أو فتّشت، بينبعت المعروض بس</small>`
+        : stockView.tab === 'low' && fresh ? `<button type="button" data-do="all" style="background:#fef3c7;color:#92400e;">🛒 زيد كل المعروض عالطلبية (${n(fresh)})</button>` : '';
+}
+function stockRowHtml(r, order) {
+    const p = r.p, id = escapeHtml(String(p.id)), qty = order[p.id], total = r.stock + r.inBox;
+    const look = !r.counted ? 'gray' : total <= 0 ? 'red' : r.low ? 'orange' : 'green';
+    const when = r.at ? new Date(r.at).toLocaleString('ar-LB', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    const by = p.lastCountedBy ? ' · 👤 ' + escapeHtml(p.lastCountedBy) : '', q = p.lastCount && p.lastCount.q !== undefined && p.lastCount.q !== null ? ` · انعدّ <bdi>${stockNum(p.lastCount.q)}</bdi>` : '';
+    const state = r.counted ? `<span class="st-ok">✅ انجرد ${when}${q}${by}</span>` : r.off ? '<span class="st-no">📂 قسمو خالص وما انمسح: مش عالرف</span>' : r.at ? `<span class="st-old">🕘 آخر جرد قديم: ${when}</span>` : '<span class="st-no">⚪ بعدو ما انجرد</span>';
+    return `<div class="st-row">
+        <div class="st-name"><b>${escapeHtml(p.name || 'بدون اسم')}</b><small>${[p.barcode ? `<bdi>${escapeHtml(p.barcode)}</bdi>` : '', escapeHtml(p.category || ''), p.lastSupplier ? '🚚 ' + escapeHtml(p.lastSupplier) : ''].filter(Boolean).join(' · ')}</small>${state}</div>
+        <div class="st-qty ${look}"><b><bdi>${r.stock}</bdi></b><small>${r.inBox ? `+${r.inBox} بالصناديق` : !r.counted ? 'مش أكيد' : total <= 0 ? 'خالص' : r.low ? 'ناقص' : 'موجود'}</small></div>
+        <div class="st-act">${qty > 0 ? `<label class="st-on">🛒 <input type="number" min="0" step="any" inputmode="decimal" data-qty="${id}" value="${qty}" aria-label="كمية الطلبية"></label><button type="button" data-do="drop" data-id="${id}" aria-label="شيلو من الطلبية">✕</button>` : `<button type="button" data-do="order" data-id="${id}" class="st-buy">🛒 اطلب</button>`}
+            <span class="st-add"><input type="number" min="0" step="any" inputmode="decimal" data-add="${id}" placeholder="+" aria-label="كمية وصلت"><button type="button" data-do="add" data-id="${id}">زيد</button></span>
+            <button type="button" data-do="edit" data-id="${id}" aria-label="تعديل الصنف" title="تعديل الصنف">✏️</button></div></div>`;
+}
+
+function stockClick(e) {
+    const tab = e.target.closest('#st-tabs button');
+    if (tab) { stockView.tab = tab.dataset.tab; stockView.shown = 40; renderInventoryTable(); return; }
+    const b = e.target.closest('[data-do]');
+    if (!b) return;
+    const id = b.dataset.id, o = stockOrder(), row = stockShown.find(r => String(r.p.id) === id);
+    switch (b.dataset.do) {
+        case 'more': stockView.shown += 40; break;
+        case 'order': if (!row) return; o[id] = stockSuggest(row); setStockOrder(o); break;
+        case 'drop': delete o[id]; setStockOrder(o); break;
+        case 'all': stockShown.forEach(r => { if (!o[r.p.id]) o[r.p.id] = stockSuggest(r); }); setStockOrder(o); break;
+        case 'clear': if (!confirm(`تفضّي ${stockShown.length} صنف من الطلبية؟ المخزون ما بيتغيّر.`)) return; stockShown.forEach(r => delete o[r.p.id]); setStockOrder(o); break;
+        case 'add': updateStock(id); return;
+        case 'edit': editProduct(id); return;
+        case 'wa': {
+            const list = stockShown.map((r, i) => `${i + 1}- ${r.p.name || r.p.barcode} × ${o[r.p.id]}`);
+            window.open('https://wa.me/?text=' + encodeURIComponent(`🛒 طلبية Stop & Shop\n📅 ${new Date().toLocaleDateString('en-GB')}\n------------------\n${list.join('\n')}\n------------------\nالمجموع: ${list.length} صنف`), '_blank');
+            return;
+        }
+        case 'got': stockOrderArrived(); return;
     }
+    renderInventoryTable();
+}
+function stockChange(e) {
+    const i = e.target;
+    if (i.dataset.qty === undefined) return;
+    const o = stockOrder(), v = parseFloat(i.value);
+    if (v > 0) o[i.dataset.qty] = stockNum(v); else delete o[i.dataset.qty];
+    setStockOrder(o);
+    // ما منعيد الرسم فوراً: الكبسة على زر بعد الكتابة كانت بتضيع
+    if (!(v > 0)) setTimeout(renderInventoryTable, 250);
+}
+function stockKey(e) {
+    if (e.key !== 'Enter') return;
+    if (e.target.dataset.add) { e.preventDefault(); updateStock(e.target.dataset.add); }
+    else if (e.target.dataset.qty) { e.preventDefault(); e.target.blur(); }
+}
+function searchInventoryTable() { stockView.shown = 40; renderInventoryTable(); }
 
+// 🚚 الطلبية وصلت: بتعبّي نافذة فاتورة المورّد، وهونيك بتصحّح الكميات والكلفة وبتحفظ
+function stockOrderArrived() {
+    const o = stockOrder(), body = document.getElementById('supplier-items-body');
+    if ([...body.querySelectorAll('.item-name')].some(i => i.value.trim()) && !confirm('في فاتورة مورّد مفتوحة وما انحفظت. تبدّلها بهالطلبية؟')) return;
+    if (stockShown.length > 200) return alert('الطلبية أكتر من 200 صنف. اختار قسم وسجّل كل قسم لحالو.');
+    body.innerHTML = '';
+    stockShown.forEach(r => {
+        // الاسم أوضح، بس إذا في صنفين بنفس الاسم منحط الباركود أو الرقم حتى ما يغلط
+        const key = [r.p.name, r.p.barcode, r.p.id].find(k => k && findProductForSupplierRow(k) === r.p) || r.p.id;
+        addSupplierRow(String(key), o[r.p.id], Number(r.p.cost) || 0);
+    });
+    const sup = new Set(stockShown.map(r => String(r.p.lastSupplier || '').trim()));
+    if (sup.size === 1 && [...sup][0]) document.getElementById('supplier-name-input').value = [...sup][0];
+    openSupplierModal();
+}
+function stockOrderDone(ids) { // انحفظت الفاتورة: اللي وصل بينشال من الطلبية
+    const o = stockOrder(), n = Object.keys(o).length;
+    ids.forEach(id => delete o[id]);
+    if (Object.keys(o).length !== n) setStockOrder(o);
+    refreshStockPanel();
+}
+
+const stockSaving = new Set();
+async function updateStock(id) {
+    const find = () => [...document.querySelectorAll('#inventory-table-body input[data-add]')].find(i => i.dataset.add === id);
+    const input = find(), add = stockNum(parseFloat(input?.value)), p = products.find(x => String(x.id) === id);
+    if (!input || !p || stockSaving.has(id)) return;
+    if (!(add > 0)) { alert('اكتب الكمية اللي وصلت'); input.focus(); return; }
+    if (!navigator.onLine) return alert('📴 ما في نت. الكمية ما انزادت، جرّب لما يرجع النت.');
+    const before = Number(p.stock) || 0, btn = input.nextElementSibling;
+    stockSaving.add(id);
+    btn.disabled = true;
     try {
-        const newStock = currentStock + addedValue;
-        
-        // 1. الحفظ الذكي والآمن في الفايربيس (كودك المحدث)
-        await db.collection("products").doc(productId).update({
-            stock: firebase.firestore.FieldValue.increment(addedValue),
+        await db.collection('products').doc(id).update({
+            stock: firebase.firestore.FieldValue.increment(add),
+            ...(before + add > 0 ? { isOutOfStock: false } : {}),
             ...productStamp()
         });
-        
-        // 🛠️ التحديث الذكي: تحديث القيمة داخل المصفوفات المحلية فوراً
-        if (typeof adminOriginalProducts !== 'undefined') {
-            let p1 = adminOriginalProducts.find(p => p.id === productId);
-            if (p1) p1.stock = newStock;
-            // 🎯 إعادة ترتيب المصفوفة الأصلية لتصعد الكميات الأقل والنواقص للأعلى دائماً
-            adminOriginalProducts.sort((a, b) => a.stock - b.stock);
-        }
-        if (typeof adminFilteredProducts !== 'undefined') {
-            let p2 = adminFilteredProducts.find(p => p.id === productId);
-            if (p2) p2.stock = newStock;
-            // 🎯 إعادة ترتيب مصفوفة التصفية (البحث) لضمان استقرار الترتيب بالكمية
-            adminFilteredProducts.sort((a, b) => a.stock - b.stock);
-        }
-        
-        alert("تم تحديث المخزن بنجاح");
-        
-        // 🛠️ الإصلاح السحري: تصفير قيمة الخانة في الواجهة أولاً قبل إعادة بناء الجدول
-        input.value = '';
-        
-        // 2. تحديث المخزن وإعادة رسم الجدول بالكميات والترتيب الجديد حياً
-        if (typeof renderInventoryTable === 'function') {
-            renderInventoryTable();
-        } else {
-            loadInventory(); 
-        }
-        
-    } catch (error) {
-        alert("حدث خطأ أثناء التحديث");
+        const now = products.find(x => String(x.id) === id); // ممكن التحديث يكون وصل لحالو قبلنا
+        if (now && (Number(now.stock) || 0) === before) { now.stock = stockNum(before + add); now.isOutOfStock = now.stock <= 0; }
+        const i = find();
+        if (i) i.value = '';
+        renderInventoryTable();
+        const again = find();
+        if (again) again.placeholder = '✅ +' + add;
+    } catch (e) {
+        console.error('updateStock', e);
+        alert(/quota|exhausted|429/i.test(e?.message || '') ? '⛔ حصة Firebase خلصت لليوم. الكمية ما انزادت، بترجع الساعة 10 الصبح.' : '❌ ما انزادت الكمية: ' + (e?.message || e));
+    } finally {
+        stockSaving.delete(id);
+        const i = find();
+        if (i) i.nextElementSibling.disabled = false;
     }
-}
-function handleAdminMoreButton() {
-    removeAdminMoreBtn(); // مسح القديم أولاً لمنع التكرار
-
-    if (adminDisplayedCount < adminFilteredProducts.length) {
-        const table = document.querySelector('.inventory-container') || document.getElementById('inventory-table-body').parentElement;
-        const btn = document.createElement('button');
-        btn.id = 'admin-load-more-btn';
-        btn.innerHTML = `<i class="fas fa-plus-circle"></i> عرض المزيد من المنتجات (${adminFilteredProducts.length - adminDisplayedCount} صنف متبقي)`;
-        btn.style = "width: 94%; margin: 15px 3%; padding: 12px; background: #e74c3c; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-family: 'Tajawal', sans-serif; display: block; text-align: center;";
-        
-        btn.onclick = function() {
-            adminDisplayedCount += 50; // زيادة 50 منتجاً إضافياً عند الضغط
-            renderInventoryTable();
-        };
-        table.after(btn);
-    }
-}
-
-function removeAdminMoreBtn() {
-    const existingBtn = document.getElementById('admin-load-more-btn');
-    if (existingBtn) existingBtn.remove();
 }
 // 🔥 تحديث الدالة لفتح النافذة السرية بدلاً من الـ prompt دون حذف أكوادك الأصلية 🔥
 function openFinancePage() {
@@ -3541,33 +3561,6 @@ window.processAndUploadCSV = function() {
 
     reader.readAsText(file, 'UTF-8');
 };
-// 🔥 دالة البحث الفوري داخل جدول الجرد دون التأثير على جلب البيانات الأصلي 🔥
-function searchInventoryTable() {
-    // قراءة النص المكتوب في خانة البحث وتحويله للاحرف الصغيرة
-    const filter = document.getElementById("inventory-search-input").value.toLowerCase().trim();
-    const tbody = document.getElementById("inventory-table-body");
-    
-    if (!tbody) return;
-    
-    // الحصول على جميع السطور (rows) بداخل الـ tbody
-    const rows = tbody.getElementsByTagName("tr");
-    
-    for (let i = 0; i < rows.length; i++) {
-        // العمود الأول (index 0) هو المسؤول عن اسم الصنف
-        const itemCell = rows[i].getElementsByTagName("td")[0];
-        
-        if (itemCell) {
-            const itemName = itemCell.textContent || itemCell.innerText;
-            
-            // إذا كان اسم الصنف يحتوي على الكلمة المكتوبة يظهر، وإلا يختفي
-            if (itemName.toLowerCase().indexOf(filter) > -1) {
-                rows[i].style.display = "";
-            } else {
-                rows[i].style.display = "none";
-            }
-        }
-    }
-}
 // 🔥 دالة تصفية وحساب أرباح فترة معينة دون مساس بأكوادك السابقة 🔥
 async function filterProfitByPeriod() {
     const startDateVal = document.getElementById("report-start-date").value;
@@ -4316,6 +4309,7 @@ async function saveSupplierOrderFromModal() {
         } catch (e) {}
 
         alert(`✅ انحفظت فاتورة المورّد بـ Firebase!\n• أصناف انزاد مخزونها: ${result.updated}\n• أصناف جديدة: ${result.created}\n• إجمالي المدفوع: $${grandTotal.toFixed(2)}\n\nالكاشير والموقع رح يشوفوا الكميات الجديدة تلقائياً.`);
+        stockOrderDone(lines.filter(l => l.product).map(l => String(l.product.id)));
         document.getElementById('supplier-items-body').innerHTML = '';
         document.getElementById('supplier-name-input').value = '';
         document.getElementById('supplier-invoice-input').value = '';

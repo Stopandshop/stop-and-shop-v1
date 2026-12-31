@@ -3677,14 +3677,16 @@
         const local = JSON.parse(localStorage.getItem('stopshop_day_closings_v1') || '[]').filter(x => x.id !== docId);
         local.push({ id: docId, ...record });
         localStorage.setItem('stopshop_day_closings_v1', JSON.stringify(local.slice(-60)));
+        // الطباعة دغري: إذا استنّينا النت البطيء، المتصفح بيمنع نافذة الطباعة وما بيبيّن شي
+        showToast('🔒 انحفظ الإغلاق عالجهاز، عم نرفعه...', 'success');
+        printShiftSummary();
         try {
             if (!navigator.onLine) throw new Error('offline');
-            await db.collection('day_closings').doc(docId).set({ ...record, savedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+            await cloudWithin(db.collection('day_closings').doc(docId).set({ ...record, savedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }), 8000);
             showToast('🔒 تم إغلاق اليوم وحفظه بالسحابة', 'success');
         } catch (e) {
             showToast('🔒 تم حفظ الإغلاق على الجهاز (تعذر رفعه للسحابة الآن)', 'warning');
         }
-        printShiftSummary();
         // 💾 نسخة احتياطية تلقائية آخر النهار (ملف على الكمبيوتر)
         if (typeof runDailyBackup === 'function') setTimeout(() => runDailyBackup({ auto: true }), 1500);
         // 📲 ملخص النهار عالواتساب

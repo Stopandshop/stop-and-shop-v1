@@ -5955,7 +5955,7 @@
                 const totalAvailable = getTotalAvailablePieces(liveProd);
                 const remainingStock = Math.round((totalAvailable - item.qty) * 1000) / 1000;
                 const linkedBox = findLinkedBoxForPiece(liveProd);
-                const boxNote = linkedBox ? ` <span style="color:#0284c7; font-size:0.74rem; font-weight:700;">[إجمالي المتاح مع الصندوق: ${totalAvailable}]</span>` : '';
+                const boxNote = linkedBox && Number.isFinite(totalAvailable) ? ` <span style="color:#0284c7; font-size:0.74rem; font-weight:700;">[إجمالي المتاح مع الصندوق: ${totalAvailable}]</span>` : '';
 
                 if (remainingStock <= 0) {
                     rowStateClass = 'out-stock-row';

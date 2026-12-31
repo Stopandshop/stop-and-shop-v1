@@ -389,12 +389,12 @@
 <!-- نافذة قرار عند وجود مبيعات غير مرفوعة لنفس المنتج -->
 <div class="modal" id="pending-modal">
     <div class="modal-box">
-        <h3 style="color:var(--warn)"><i class="fas fa-shield-halved"></i> انتبه: في مبيعات مش مرفوعة لهالمنتج</h3>
+        <h3 style="color:var(--warn)"><i class="fas fa-circle-question"></i> تأكد من العدد</h3>
         <p id="pending-modal-text" style="line-height:1.8;font-size:.95rem;"></p>
         <div style="display:flex;flex-direction:column;gap:8px;">
-            <button class="btn btn-info btn-big" onclick="resolvePending('wait')"><i class="fas fa-hourglass-half"></i> <span>استنى المزامنة (الأضمن) — بينحفظ لحاله لما تنرفع الفواتير</span></button>
-            <button class="btn btn-warn btn-big" onclick="resolvePending('compensate')"><i class="fas fa-scale-balanced"></i> <span id="pending-comp-label">احفظ هلق مع التعويض</span></button>
-            <button class="btn btn-light" onclick="resolvePending('cancel')">إلغاء</button>
+            <button class="btn btn-info btn-big" onclick="resolvePending('wait')"><span id="pending-wait-label"></span></button>
+            <button class="btn btn-warn btn-big" onclick="resolvePending('fix')">✏️ لأ، بدي صلّح العدد</button>
+            <button class="btn btn-light" onclick="resolvePending('compensate')"><span id="pending-comp-label"></span></button>
         </div>
     </div>
 </div>
@@ -1540,13 +1540,15 @@ function startPosStatusWatch() {
     setInterval(onPendingChanged, 30000); // لتحديث "مش متصل من X دقيقة"
 }
 
-let pendingResolver = null;
+let pendingResolver = null, pendingItem = null;
 function askPendingDecision(item, qty) {
+    const n = item.counted;
     document.getElementById('pending-modal-text').innerHTML =
-        `<b>${esc(item.name)}</b>: في منه <b>${qty}</b> قطعة انباعت عالكاشير وفواتيرها <b>لسا مش مرفوعة</b>.<br>` +
-        `إذا حفظت الجرد هلق (${item.counted})، لما تنرفع الفواتير رح ينخصموا <b>مرة تانية</b> ويصير المخزون ${Math.max(0, item.counted - qty)} بدل ${item.counted}.`;
-    document.getElementById('pending-comp-label').textContent =
-        `احفظ هلق مع التعويض: بحط ${item.counted + qty} وبعد رفع الفواتير بيصير ${item.counted}`;
+        `<b style="font-size:1.1rem;">${esc(item.name)}</b><br>الكاشير باع منو <b>${qty}</b>، وفاتورتها بعدها ما انرفعت.<br>` +
+        `إنت كتبت <b style="font-size:1.3rem;">${n}</b>. موجود قدامك هلق <b>${n}</b>؟`;
+    document.getElementById('pending-wait-label').innerHTML = `✓ إي، موجود <b>${n}</b><br><small>بينحفظ لحالو لما تنرفع الفاتورة</small>`;
+    document.getElementById('pending-comp-label').textContent = `إي، موجود ${n}، واحفظو هلق بلا ما تستنى`;
+    pendingItem = item;
     document.getElementById('pending-modal').classList.add('on');
     return new Promise(res => { pendingResolver = res; });
 }
@@ -1554,6 +1556,8 @@ function resolvePending(choice) {
     document.getElementById('pending-modal').classList.remove('on');
     if (pendingResolver) { pendingResolver(choice); pendingResolver = null; }
     focusScan();
+    const p = choice === 'fix' && pendingItem && productById(pendingItem.productId);
+    if (p) setTimeout(() => showProduct(p, false), 0); // منرجّع البطاقة، والعدد محدّد لينكتب فوقو
 }
 
 // ================== تعديل منتج ==================

@@ -1731,6 +1731,7 @@ function editProduct(idOrBarcode) {
     if (formTitle) {
         formTitle.innerText = "تعديل: " + (product.name || '');
     }
+    openFormExtras(product);
     if (typeof showCountBadge === 'function') showCountBadge();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3219,7 +3220,7 @@ function calculateInventoryDetails() {
 
     // تحديث الواجهة
     if (document.getElementById('remaining-stock-val')) {
-        document.getElementById('remaining-stock-val').innerText = `${remaining} قطعة`;
+        document.getElementById('remaining-stock-val').innerText = `${Math.round(remaining * 1000) / 1000} قطعة`;
     }
     if (document.getElementById('profit-percentage-val')) {
         document.getElementById('profit-percentage-val').innerText = `${profitPercentage}%`;
@@ -3236,6 +3237,20 @@ function calculateInventoryDetails() {
     if (document.getElementById('expected-profit-val')) {
         document.getElementById('expected-profit-val').innerText = `$${expectedProfit.toFixed(2)}`;
     }
+}
+// الخانات النادرة مسكّرة، وبتفتح لحالها إذا الصنف فيه شي منها
+function openFormExtras(p) {
+    const set = (id, on) => { const d = document.getElementById(id); if (d) d.open = !!on; };
+    set('pf-offer', p && (Number(p.oldPrice) > 0 || Number(p.wholesalePrice) > 0));
+    set('pf-link', p && p.unitType === 'box');
+    set('pf-stats', false);
+}
+// الأقسام الموجودة فعلاً بالمحل، حتى ما يصير قسم جديد من غلطة كتابة
+function fillCategoryList() {
+    // لائحة لحالها: category-list الثابتة بيستعملها ملف الأقسام
+    const dl = document.getElementById('category-live'), n = new Map();
+    products.forEach(p => { const c = String(p.category || '').trim(); if (c) n.set(c, (n.get(c) || 0) + 1); });
+    if (dl && n.size) dl.innerHTML = [...n].sort((a, b) => b[1] - a[1]).map(([c]) => `<option value="${escapeHtml(c)}">`).join('');
 }
 function toggleBoxLinkFields() {
     const unitType = document.getElementById('product-unit-type')?.value || 'piece';

@@ -95,6 +95,47 @@
 #admin-rate-control { margin: 0 !important; box-shadow: none !important; }
 .ap-label { display: block; font-size: .85rem; font-weight: 700; color: #475569; margin: 10px 0 4px; }
 #admin-dashboard #add-product-form { margin: 0 0 16px !important; scroll-margin-top: calc(var(--ap-top, 0px) + 76px); }
+#admin-dashboard #add-product-form { padding: 16px !important; background: #f8fafc; }
+#admin-dashboard #add-product-form #form-title { margin: 0 0 12px; font-size: 1.2rem; color: #111827; overflow-wrap: anywhere; }
+.pf-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; align-items: start; }
+.pf-main { display: grid; gap: 12px; min-width: 0; }
+.pf-box { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 14px; min-width: 0; }
+.pf-box h4 { margin: 0 0 10px; font-size: 1.02rem; color: #111827; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.pf-box h4 small { color: #64748b; font-weight: 700; font-size: .84rem; }
+.pf-box label { display: block; font-size: .88rem; font-weight: 700; color: #475569; margin: 0 0 4px; }
+#admin-dashboard #add-product-form .pf-box input, #admin-dashboard #add-product-form .pf-box select { box-sizing: border-box; width: 100%; min-height: 46px; margin: 0 0 10px; padding: 10px 12px; font: 700 1.05rem 'Tajawal','Cairo',sans-serif; background: #fff; color: #111827; border: 2px solid #cbd5e1 !important; }
+#admin-dashboard #add-product-form .pf-box input:focus, #admin-dashboard #add-product-form .pf-box select:focus { border-color: #c8102e !important; }
+#admin-dashboard #add-product-form .pf-box input::placeholder { color: #94a3b8; font-weight: 500; }
+#admin-dashboard #add-product-form .pf-box input[readonly] { background: #f1f5f9; border-color: #e2e8f0 !important; }
+#admin-dashboard #add-product-form .pf-box input[dir="ltr"] { text-align: left; }
+.pf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 10px; }
+.pf-money { display: grid; grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.pf-money > b { text-align: center; color: #64748b; font-size: .85rem; }
+.pf-money label { margin: 0; }
+.pf-money label.pf-key { color: #111827; font-size: 1rem; font-weight: 800; }
+#admin-dashboard #add-product-form .pf-money input { margin: 0; text-align: center; }
+#admin-dashboard #add-product-form .pf-money input.pf-key { border-color: #16a34a !important; background: #f0fdf4; font-size: 1.2rem; font-weight: 800; }
+.pf-profit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; color: #475569; font-size: .92rem; font-weight: 700; }
+.pf-profit label { margin: 0; }
+#admin-dashboard #add-product-form .pf-profit input { width: 92px; min-height: 36px; margin: 0; padding: 4px; text-align: center; font-weight: 800; }
+#admin-dashboard #add-product-form .pf-check { display: flex; align-items: center; gap: 10px; margin: 0; min-height: 40px; cursor: pointer; color: #b91c1c; font-size: .95rem; }
+#admin-dashboard #add-product-form .pf-check input { width: 22px; min-height: 22px; height: 22px; margin: 0; padding: 0; flex: none; }
+details.pf-box { padding: 0 14px; }
+details.pf-box > summary { cursor: pointer; padding: 13px 0; font-weight: 800; color: #334155; }
+details.pf-box[open] { padding-bottom: 10px; }
+.pf-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; font-size: .9rem; color: #475569; }
+.pf-stats div { display: flex; justify-content: space-between; gap: 8px; background: #f8fafc; border-radius: 8px; padding: 7px 10px; }
+.pf-stats b { color: #111827; }
+#new-image-preview { width: 100%; max-height: 200px; box-sizing: border-box; object-fit: contain; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; margin-bottom: 8px; }
+#photo-upload-status { display: block; font-weight: 700; font-size: .9rem; }
+.pf-btn { display: block; width: 100%; min-height: 44px; border: 0; border-radius: 10px; margin: 0 0 8px; color: #fff; font: 800 .98rem 'Tajawal','Cairo',sans-serif; cursor: pointer; }
+.pf-photo small { display: block; color: #64748b; font-size: .82rem; margin-bottom: 10px; }
+.pf-save { position: sticky; bottom: 0; z-index: 20; display: flex; gap: 10px; margin: 12px -16px 12px; padding: 12px 16px; background: #fff; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; box-shadow: 0 -6px 16px rgba(15,23,42,.07); }
+.pf-save button { min-height: 50px; font: 800 1.05rem 'Tajawal','Cairo',sans-serif; }
+#admin-dashboard .pf-save #save-btn { flex: 3; font-size: 1.1rem; }
+.pf-save .btn-cancel { flex: 1; background: #e2e8f0; color: #334155; }
+#admin-dashboard #add-product-form button:focus-visible, #admin-dashboard #add-product-form summary:focus-visible { outline: 3px solid #93c5fd; outline-offset: 1px; }
+@media (max-width: 800px) { .pf-grid { grid-template-columns: minmax(0, 1fr); } .pf-money { grid-template-columns: 74px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 6px; } }
 #ap-back { display: none; position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 2500; background: #c8102e; box-shadow: 0 8px 24px rgba(0,0,0,.3); font-family: 'Tajawal','Cairo',sans-serif; }
 body.ap-closed #ap-back { display: block; }
 body.ap-open .shop-hero, body.ap-open .shop-stories, body.ap-open #reward-section, body.ap-open #offers-banner, body.ap-open .points-checker-container, body.ap-open .floating-social, body.ap-open .install-tip { display: none !important; }
@@ -180,9 +221,6 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
 
         // ---- الأصناف ----
         const finder = el(`<div class="ap-box"><input id="ap-find" type="search" autocomplete="off" placeholder="🔎 امسح الباركود أو اكتب اسم الصنف لتعدّلو..."><div id="ap-found"></div></div>`);
-        [['new-name', 'اسم الصنف'], ['new-barcode', 'الباركود'], ['new-stock', 'الكمية الحالية'], ['new-category', 'القسم'], ['new-image', 'رابط الصورة'], ['product-old-price', 'السعر قبل العرض (اختياري)']].forEach(([id, t]) => {
-            $(id)?.before(el(`<label class="ap-label" for="${id}">${t}</label>`));
-        });
         B.stock.classList.add('ap-box');
         panels.products.append(finder, form, cards([
             card('👯', '#be123c', 'أصناف مسجّلة مرتين', 'نفس الباركود بسعرين: ادمجهن بسجل واحد', () => openDupMerge())
@@ -197,9 +235,9 @@ body.ap-open:not([data-ap-tab="products"]) .controls, body.ap-open:not([data-ap-
         // زر صورة الصنف: بيفتح بحث Google
         const finderBtn = form.querySelector('#find-product-image-btn'); // الفورم بهاللحظة برّا الصفحة، فـ $ ما بتلاقيه
         if (finderBtn) {
-            finderBtn.textContent = '🔎 فتّش عن صورة بـ Google';
+            finderBtn.textContent = '🔎 فتّش بـ Google';
             const note = finderBtn.nextElementSibling;
-            if (note && note.tagName === 'SMALL') note.textContent = 'بتفتح صفحة صور Google: انسخ رابط الصورة وحطّو بخانة رابط الصورة، وبعدين احفظ.';
+            if (note && note.tagName === 'SMALL') note.textContent = 'انسخ رابط الصورة من Google وحطّو تحت، وبعدين احفظ.';
             finderBtn.addEventListener('click', () => {
                 const q = $('new-name').value.trim() || $('new-barcode').value.trim();
                 if (!q) return alert('اكتب اسم الصنف أو الباركود أول شي');

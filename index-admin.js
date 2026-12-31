@@ -1341,6 +1341,7 @@ if (document.getElementById('product-unit-type')) document.getElementById('produ
 if (document.getElementById('linked-piece-id')) document.getElementById('linked-piece-id').value = '';
 if (document.getElementById('pieces-per-box')) document.getElementById('pieces-per-box').value = '';
 toggleBoxLinkFields();
+    openFormExtras(null);
     document.getElementById('new-name').focus();
 }
 async function saveProduct() {

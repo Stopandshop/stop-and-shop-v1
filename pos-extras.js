@@ -1637,7 +1637,7 @@ async function takeWebOrder(btn, docId, received) {
             showToast('✅ انخصم المخزون', 'success');
             if (notes.length) alert(notes.join('\n'));
         }
-    } catch (e) { alert('⚠️ ما انخصم المخزون: ' + (e.message || e)); }
+    } catch (e) { alert('⚠️ ما انخصم المخزون: ' + OrderStatus.errorText(e)); }
     btn.disabled = false;
 }
 

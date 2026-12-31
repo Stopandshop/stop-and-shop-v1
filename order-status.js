@@ -27,6 +27,36 @@
         return ['Stop & Shop', ''];
     }
 
+    // 📶 النت بيقطع لحظة ("Connection failed"): منعيد لحالنا. كل خطوة هون آمنة إذا انعادت (الخصم مرة وحدة)
+    const isNetError = e => /unavailable|deadline|connection|offline|network|timeout|failed to fetch/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || e));
+    async function withRetry(run) {
+        for (let i = 0; ; i++) {
+            let timer;
+            try {
+                return await Promise.race([run(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), 12000); })]);
+            } catch (e) {
+                if (!isNetError(e) || i >= 3) throw e;
+                await new Promise(r => setTimeout(r, 1000 * (i + 1)));
+            } finally { clearTimeout(timer); }
+        }
+    }
+    function errorText(e) {
+        if (isNetError(e)) return 'النت ضعيف أو مقطوع. تأكد من النت واكبس مرة تانية (المخزون ما بينخصم مرتين).';
+        if (/quota|exhausted|429/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || e))) return 'خلصت حصة Firebase المجانية لليوم. بترجع الساعة 10 الصبح.';
+        return (e && e.message) || String(e);
+    }
+    function busyBar(text) {
+        document.getElementById('order-busy-bar')?.remove();
+        if (!text) return;
+        const bar = document.createElement('div');
+        bar.id = 'order-busy-bar';
+        bar.dir = 'rtl';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483000;background:#1e293b;color:#fff;border-radius:999px;padding:10px 20px;font-family:Tajawal,Cairo,sans-serif;font-weight:bold;box-shadow:0 8px 24px rgba(0,0,0,.35);';
+        bar.textContent = text;
+        document.body.appendChild(bar);
+    }
+
     // ============================================================
     // 📦 قبول الطلب = خصم المخزون + النقاط (مرة وحدة بس، من أي جهاز). والإلغاء بيرجّعهن
     // المجموع الحقيقي بينحسب من أسعار المحل، مش من اللي بعتو متصفح الزبون
@@ -51,11 +81,12 @@
     async function settleOrder(docId) {
         const db = firebase.firestore(), now = () => firebase.firestore.FieldValue.serverTimestamp();
         const orderRef = db.collection('orders').doc(docId);
-        return db.runTransaction(async tx => {
+        let mine = null; // نتيجة محاولة سابقة: يمكن وصلت والجواب ضاع
+        return withRetry(() => db.runTransaction(async tx => {
             const snap = await tx.get(orderRef);
             if (!snap.exists) throw new Error('الطلب مش موجود');
             const o = snap.data() || {};
-            if (o.status === 'confirmed') return { already: true };
+            if (o.status === 'confirmed') return mine || { already: true };
             if (o.status === 'cancelled' || (o.delivery && o.delivery.status === 'cancelled')) throw new Error('هالطلب ملغى');
 
             const qty = orderQty(o), ids = [...qty.keys()];
@@ -101,15 +132,15 @@
                 stockShortages: shortages,
                 stockTaken
             });
-            return { claimed: Number(o.total) || 0, realTotal, points, missing, shortages, phoneOk };
-        });
+            return mine = { claimed: Number(o.total) || 0, realTotal, points, missing, shortages, phoneOk };
+        }));
     }
 
     // إلغاء طلب انخصم: البضاعة بترجع عالرف بالمخزون، والنقاط بتنشال
     async function unsettleOrder(docId) {
         const db = firebase.firestore();
         const orderRef = db.collection('orders').doc(docId);
-        return db.runTransaction(async tx => {
+        return withRetry(() => db.runTransaction(async tx => {
             const snap = await tx.get(orderRef);
             const o = snap.exists ? snap.data() || {} : {};
             if (o.status !== 'confirmed') return false;
@@ -138,7 +169,7 @@
                 Math.max(0, pointsOf(userSnap.data()) - points), {});
             tx.update(orderRef, { status: 'cancelled', stockReturned: true, pointsCredited: 0 });
             return true;
-        });
+        }));
     }
 
     function settleNotes(r) {
@@ -175,6 +206,7 @@
         } else if (status === 'delivered') {
             etaAt = null;
         }
+        busyBar('⏳ عم نحفظ...');
         // المخزون أول شي: إذا ما زبط، الحالة ما بتتغيّر والموظف بيعرف
         if (status === 'cancelled') await unsettleOrder(docId);
         else if (order.status !== 'confirmed') {
@@ -186,7 +218,7 @@
         const items = Array.isArray(order.items) ? order.items : [];
         const pieces = items.reduce((s, it) => s + (Number(it.quantity != null ? it.quantity : it.qty) || 1), 0);
         const db = firebase.firestore();
-        const batch = db.batch();
+        const save = () => { const batch = db.batch();
         const upd = { 'delivery.status': status, ['delivery.times.' + status]: now, 'delivery.etaAt': etaAt };
         if (note) upd['delivery.note'] = note;
         batch.update(db.collection('orders').doc(docId), upd);
@@ -202,7 +234,9 @@
             createdAt: order.timestamp && order.timestamp.toMillis ? order.timestamp.toMillis() : (cur.createdAt || now),
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
-        await batch.commit();
+        return batch.commit(); };
+        await withRetry(save);
+        busyBar('');
         // إشعار للزبون (إذا سمح بالإشعارات)
         try {
             if (window.PushClient && PushClient.adminKey()) {
@@ -303,11 +337,14 @@
 
     // كاش آخر طلب انفتح (لحتى الزر يعرف معلومات الطلب)
     const cache = new Map();
+    const working = new Set(); // كبستين ورا بعض = مرة وحدة
     async function setFromButton(docId, status) {
+        if (working.has(docId)) return;
+        working.add(docId);
         let order = cache.get(docId);
         try {
             if (!order) {
-                const d = await firebase.firestore().collection('orders').doc(docId).get();
+                const d = await withRetry(() => firebase.firestore().collection('orders').doc(docId).get());
                 order = d.exists ? d.data() : {};
             }
             const ok = await setDeliveryStatus(docId, order, status);
@@ -318,8 +355,10 @@
                 if (typeof window.onDeliveryStatusChanged === 'function') window.onDeliveryStatusChanged(docId, status);
             }
         } catch (e) {
-            alert('⚠️ ما زبط تغيير الحالة: ' + (e.message || e));
-        }
+            console.warn('order status', e);
+            busyBar('');
+            alert('⚠️ ما زبط تغيير الحالة: ' + errorText(e));
+        } finally { working.delete(docId); busyBar(''); }
     }
 
     // ============================================================
@@ -403,7 +442,7 @@
         STEPS, ORDER,
         renderActiveList, countActive, isActive,
         set: setFromButton,
-        settle: settleOrder, settleNotes,
+        settle: settleOrder, settleNotes, errorText,
         setDeliveryStatus,
         controlsHtml: (docId, order) => { cache.set(docId, order); return deliveryControlsHtml(docId, order); },
         shareLocation: startDriverShare,

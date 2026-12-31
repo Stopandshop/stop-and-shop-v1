@@ -887,7 +887,7 @@ async function confirmWebOrder(orderDocId) {
             .concat(OrderStatus.settleNotes(result), result.phoneOk ? `🏆 نقاط مضافة: ${result.points}` : []).join('\n'));
     } catch (e) {
         console.error('confirmWebOrder', e);
-        alert('❌ ما زبط التأكيد: ' + (e && e.message ? e.message : e));
+        alert('❌ ما زبط التأكيد: ' + OrderStatus.errorText(e));
     }
 }
 window.confirmWebOrder = confirmWebOrder;

@@ -2141,9 +2141,7 @@ function openToolsHub() {
 }
 
 async function setPointsRate() {
-    const entered = prompt('رمز الإدارة:');
-    if (entered === null) return;
-    if (!(await AuthGate.checkPin('admin', entered, 'الإدارة'))) { showToast('❌ الرمز غلط', 'error'); return; }
+    if (!(await askPin('admin', 'الإدارة', 'رمز الإدارة، لتغيير سعر النقاط'))) return;
     const v = parseInt(prompt('كم نقطة = $1 خصم؟', String(getPointsRate())), 10);
     if (!(v >= 1)) return;
     tWrite(T_LS.pointsRate, v);

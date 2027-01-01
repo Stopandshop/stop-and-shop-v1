@@ -973,18 +973,12 @@ async function runDailyBackup(opts = {}) {
             const snap = await db.collection('debts').where('balanceUSD', '>', 0).get();
             data.debts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         } catch (e) { data.notes.push('debts: ' + e.message); data.debts = refreshDebtCache(); }
-        try {
-            const start = new Date(); start.setHours(0, 0, 0, 0);
-            const snap = await db.collection('sales').where('time', '>=', start).get();
-            data.todaySales = snap.docs.map(d => {
-                const x = d.data();
-                return { id: d.id, ...x, time: x.time && x.time.toDate ? x.time.toDate().toISOString() : x.time };
-            });
-        } catch (e) { data.notes.push('sales: ' + e.message); }
     } else {
         data.notes.push('offline: debts/sales from local cache only');
         data.debts = refreshDebtCache();
     }
+    // فواتير اليوم من الجهاز (سكّرنا الوردية يعني صاروا كلهم هون): بلا ما نصرف قراءات من الحصة
+    { const start = new Date(); start.setHours(0, 0, 0, 0); data.todaySales = await InvoiceStore.list(start, null, 50000); }
     try {
         const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -1220,29 +1214,12 @@ function applyEmployeeSwitch(name) {
 }
 
 async function switchEmployee() {
-    const pin = prompt(`🔄 تبديل الموظف (هلق: ${currentEmployee})\nأدخل رمز الموظف:`);
-    if (!pin) { focusBarcodeInput(); return; }
-    const s = await findStaffByPin(pin);
-    if (!s) { showToast('❌ الرمز خطأ', 'error'); focusBarcodeInput(); return; }
+    let s = null;
+    if (!(await askPin('', '', `هلق: ${currentEmployee}. اكتب رمز الموظف الجديد`, { title: 'تبديل الموظف', check: async pin => !!(s = await findStaffByPin(pin)) })) || !s) return;
     applyEmployeeSwitch(s.name);
 }
 
 let staffCache = [];
-
-async function openStaffModal() {
-    const entered = prompt('رمز الإدارة لإدارة الموظفين:');
-    if (entered === null) return;
-    if (!(await AuthGate.checkPin('admin', entered, 'الإدارة'))) { showToast('❌ الرمز غلط', 'error'); return; }
-    xModal('staffModal', '👥 الموظفين', `
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
-            <input id="staff-new-name" placeholder="اسم الموظف" style="${X_INPUT}flex:1;min-width:150px;">
-            <input id="staff-new-pin" type="password" inputmode="numeric" placeholder="رمز (4-8 أرقام)" style="${X_INPUT}width:150px;">
-            <button type="button" onclick="addStaffMember()" style="${X_BTN}background:#16a34a;">➕ زيد موظف</button>
-        </div>
-        <div id="staff-list"><p style="text-align:center;color:#64748b;">جاري التحميل...</p></div>
-        <p style="font-size:.8rem;color:#64748b;">🔒 الرموز بتنحفظ مشفّرة. كل موظف إلو سلة لحالو، وبتبدّل بينهم من "(🔄 تبديل)" تحت جنب اسم الموظف — ومبيعات كل واحد بتبين بالوردية وبتقرير "أداء الموظفين".</p>`, 720);
-    await loadStaffList();
-}
 
 async function loadStaffList() {
     try {
@@ -1252,31 +1229,6 @@ async function loadStaffList() {
         showToast('⚠️ ما قدرنا نجيب الموظفين: ' + (e.message || e), 'error');
     }
     renderStaffList();
-}
-
-function renderStaffList() {
-    const box = document.getElementById('staff-list');
-    if (!box) return;
-    const today = xToday();
-    const entries = (typeof getShiftEntries === 'function' ? getShiftEntries() : []).filter(e => localDateKey(e.date) === today && !e.isRefund && !e.kind && !e.voided);
-    const stat = name => {
-        const mine = entries.filter(e => e.employee === name);
-        return { n: mine.length, usd: mine.reduce((s, e) => s + (Number(e.totalUSD) || 0), 0) };
-    };
-    box.innerHTML = staffCache.length ? `<table class="report-table" style="width:100%;">
-        <thead><tr><th>الموظف</th><th>الرمز</th><th>اليوم (هالجهاز)</th><th></th></tr></thead>
-        <tbody>${staffCache.map(s => {
-            const st = stat(s.name);
-            return `<tr style="${s.active === false ? 'opacity:.5;' : ''}">
-                <td><b>${xEsc(s.name)}</b>${s.name === currentEmployee ? ' 🟢' : ''}</td>
-                <td>${s.pinHash ? '🔒 مشفّر' : s.pin ? '⚠️ قديم (بيتشفّر بأول دخول)' : '—'}</td>
-                <td>${st.n} فاتورة — $${st.usd.toFixed(2)}</td>
-                <td style="white-space:nowrap;">
-                    <button type="button" onclick="changeStaffPin('${xEsc(s.docId)}')" style="${X_BTN}background:#475569;">🔑 رمز</button>
-                    <button type="button" onclick="toggleStaffActive('${xEsc(s.docId)}')" style="${X_BTN}background:#ea580c;">${s.active === false ? '▶️ فعّل' : '⏸️ وقّف'}</button>
-                    <button type="button" onclick="deleteStaffMember('${xEsc(s.docId)}')" style="${X_BTN}background:#dc2626;">🗑️</button>
-                </td></tr>`;
-        }).join('')}</tbody></table>` : '<p style="text-align:center;">ما في موظفين</p>';
 }
 
 async function pinIsTaken(pin, exceptDocId) {
@@ -1305,15 +1257,15 @@ async function addStaffMember() {
 async function changeStaffPin(docId) {
     const s = staffCache.find(x => x.docId === docId);
     if (!s) return;
-    const pin = (prompt(`رمز جديد لـ ${s.name} (4-8 أرقام):`) || '').trim();
-    if (!pin) return;
-    if (!/^\d{4,8}$/.test(pin)) { alert('الرمز لازم يكون 4 لـ 8 أرقام'); return; }
-    try {
-        if (await pinIsTaken(pin, docId)) { alert('هالرمز مستعمل لموظف تاني'); return; }
-        await db.collection('staff').doc(docId).update({ pinHash: await empPinHash(pin), pin: firebase.firestore.FieldValue.delete() });
-        showToast('🔑 تغيّر رمز ' + s.name, 'success');
-        loadStaffList();
-    } catch (e) { showToast('⚠️ ' + (e.message || e), 'error'); }
+    const check = async pin => {
+        if (!/^\d{4,8}$/.test(pin)) return 'الرمز لازم يكون 4 لـ 8 أرقام';
+        if (await cloudWithin(pinIsTaken(pin, docId), 12000)) return 'هالرمز مستعمل لموظف تاني';
+        await cloudWithin(db.collection('staff').doc(docId).update({ pinHash: await empPinHash(pin), pin: firebase.firestore.FieldValue.delete() }), 12000);
+        return true;
+    };
+    if (!(await askPin('', '', `رمز جديد لـ ${s.name}، من 4 لـ 8 أرقام`, { title: 'تغيير الرمز', show: true, ok: 'حفظ', check }))) return;
+    showToast('🔑 تغيّر رمز ' + s.name, 'success');
+    loadStaffList();
 }
 
 async function toggleStaffActive(docId) {

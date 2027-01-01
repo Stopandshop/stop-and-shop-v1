@@ -680,12 +680,6 @@
         .side-arrow { margin-inline-start: auto; font-size: .8rem; color: #94a3b8; }
         .side-dot { display: none; width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
         .sidebar-actions:has(#tools-alert-badge:not([style*="display:none"]):not([style*="display: none"])) .side-dot { display: inline-block; }
-        .side-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-        .side-card { display: flex; align-items: center; gap: 12px; text-align: right; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px; min-height: 78px; cursor: pointer; font-family: Cairo, sans-serif; }
-        .side-card:hover, .side-card:focus-visible { border-color: #0891b2; box-shadow: 0 6px 18px rgba(8, 145, 178, .18); outline: none; }
-        .side-card .ic { flex-shrink: 0; width: 46px; height: 46px; border-radius: 12px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; }
-        .side-card b { color: #1e293b; font-size: 1rem; }
-        .side-card small { color: #64748b; display: block; font-size: .8rem; }
         .brand-section { position: relative; }
         .brand-section .made-by { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); height: 50px; width: auto; border: 0; border-radius: 0; box-shadow: none; background: none; object-fit: contain; }
         .brand-section:has(.made-by) { justify-content: flex-start; }
@@ -898,29 +892,26 @@
     </button>
         </div>
         <div id="side-menu-manager" data-title="المدير والتقارير">
-    <button data-desc="مبيعات الوردية وعدّ الصندوق" class="btn-action btn-shift" onclick="openShiftSummaryModal()">
+    <button data-desc="مبيعات الوردية وعدّ الصندوق" data-hero="linear-gradient(135deg,#0f766e,#134e4a)" class="btn-action btn-shift" onclick="openShiftSummaryModal()">
         <i class="fas fa-clipboard-check"></i> إغلاق اليوم / الوردية
     </button>
-    <button data-desc="مبيعات وأرباح أي يوم أو شهر، وأكتر الأصناف" class="btn-action btn-reports" onclick="openReportsCenterModal()">
+    <button data-desc="مبيعات وأرباح أي يوم أو شهر، وأكتر الأصناف" data-hero="linear-gradient(135deg,#1d4ed8,#312e81)" class="btn-action btn-reports" onclick="openReportsCenterModal()">
         <i class="fas fa-chart-bar"></i> التقارير الشاملة
     </button>
-    <button data-desc="كل فواتير اليوم" class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="showDailyReview()">
-        <i class="fas fa-calendar-day"></i> أرشيف مبيعات اليوم
-    </button>
-    <button data-desc="كل فواتير الشهر" class="btn-action btn-secondary" style="background: #2980b9; color: white;" onclick="showMonthlyReview()">
-        <i class="fas fa-chart-line"></i> أرشيف المبيعات الشهري
+    <button data-desc="رزنامة الشهر، وكل فواتير أي يوم" class="btn-action btn-secondary" style="background: #27ae60; color: white;" onclick="openInvoiceArchive()">
+        <i class="fas fa-calendar-days"></i> أرشيف الفواتير
     </button>
     <button data-desc="أسماء الموظفين ورموزهم" class="btn-action" style="background: #475569; color: white;" onclick="openStaffModal()">
         <i class="fas fa-users"></i> الموظفين
     </button>
-    <button data-desc="ملف حماية على الكمبيوتر" class="btn-action" style="background: #1e293b; color: white;" onclick="runDailyBackup()">
+    <button data-desc="ملف حماية على الكمبيوتر" class="btn-action" style="background: #1e293b; color: white;" onclick="openBackupModal()">
         <i class="fas fa-download"></i> نسخة احتياطية
     </button>
-    <button data-desc="المنتجات والأسعار والأقسام" onclick="openAdminPassModal()" class="btn-to-admin">
+    <button data-desc="المنتجات والأسعار والأقسام" onclick="openAdminPage()" class="btn-to-admin">
         <i class="fas fa-user-shield"></i> لوحة الإدارة
     </button>
-    <button data-desc="الجديد أو القديم، على هالجهاز بس" class="btn-action" style="background: #0e7490; color: white;" onclick="switchCashierLook()">
-        <i class="fas fa-palette"></i> بدّل شكل الشاشة
+    <button data-desc="الجديد أو القديم، على هالجهاز بس" class="btn-action" style="background: #0e7490; color: white;" onclick="openLookModal()">
+        <i class="fas fa-palette"></i> شكل الشاشة
     </button>
         </div>
     </div>
@@ -1152,30 +1143,37 @@
 
 <!-- 📊 نافذة ملخص نهاية الوردية -->
 <div id="shiftSummaryModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content" style="max-width: 520px; max-height: 92vh; overflow-y: auto; font-family: 'Cairo'; text-align: right;">
-        <h3 style="margin-top: 0; color: #0f766e;"><i class="fas fa-clipboard-check"></i> إغلاق اليوم / ملخص الوردية</h3>
-        <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; align-items:center; font-size:.84rem; font-weight:bold;">
-            <label>التاريخ: <input type="date" id="shift-date" onchange="openShiftDay()" style="padding:5px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';"></label>
-            <label>لمين: <select id="shift-who" onchange="shiftWho = this.value; renderShiftSummary()" style="padding:5px;border:2px solid #e4e7eb;border-radius:8px;font-family:'Cairo';font-weight:bold;"></select></label>
+    <div class="mg-box" role="dialog" aria-modal="true" aria-label="إغلاق اليوم">
+        <div class="mg-head">
+            <span class="mg-ic"><svg class="mg-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/></svg></span>
+            <div><h3>إغلاق اليوم</h3><div id="shift-src" style="font-size:.84rem;font-weight:700;color:#cbd5e1;"></div></div>
+            <button type="button" class="mg-x" onclick="closeShiftSummaryModal()" aria-label="إغلاق">✕</button>
         </div>
-        <div id="shift-src" style="font-size:.8rem;font-weight:bold;color:#64748b;margin-bottom:8px;"></div>
-        <div id="shift-summary-body" style="background: #f8fafc; padding: 14px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 12px; line-height: 1.9;"></div>
-
-        <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:12px; margin-bottom:12px;">
-            <div style="font-weight:900; color:#92400e; margin-bottom:6px;"><i class="fas fa-cash-register"></i> عدّ الصندوق (الكاش فقط)</div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:.82rem; font-weight:bold;">
-                <label>رصيد البداية $<input type="number" id="drawer-open-usd" step="0.01" min="0" value="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #e4e7eb;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
-                <label>رصيد البداية ل.ل<input type="number" id="drawer-open-lbp" step="1000" min="0" value="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #e4e7eb;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
-                <label>المعدود بالصندوق $<input type="number" id="drawer-count-usd" step="0.01" min="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #f59e0b;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
-                <label>المعدود بالصندوق ل.ل<input type="number" id="drawer-count-lbp" step="1000" min="0" oninput="updateDrawerDiff()" style="width:100%;padding:7px;border:2px solid #f59e0b;border-radius:8px;box-sizing:border-box;font-weight:bold;"></label>
+        <div class="mg-body">
+            <div class="sh-grid">
+                <div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px;">
+                        <input type="date" id="shift-date" class="mg-in" aria-label="التاريخ" onchange="openShiftDay()">
+                        <select id="shift-who" class="mg-in" aria-label="لمين" onchange="shiftWho = this.value; renderShiftSummary()"></select>
+                    </div>
+                    <div id="shift-summary-body"></div>
+                </div>
+                <div class="mg-card">
+                    <div style="font-weight:900;font-size:1.08rem;color:#0f172a;">💰 عدّ الصندوق <small style="color:#526077;font-weight:700;">(الكاش بس)</small></div>
+                    <div class="sh-in" style="margin-top:8px;">
+                        <label>بداية النهار $<input type="number" id="drawer-open-usd" class="mg-in" step="0.01" min="0" value="0" oninput="updateDrawerDiff()"></label>
+                        <label>بداية النهار ل.ل<input type="number" id="drawer-open-lbp" class="mg-in" step="1000" min="0" value="0" oninput="updateDrawerDiff()"></label>
+                        <label>عدّيت $<input type="number" id="drawer-count-usd" class="mg-in hot" step="0.01" min="0" oninput="updateDrawerDiff()"></label>
+                        <label>عدّيت ل.ل<input type="number" id="drawer-count-lbp" class="mg-in hot" step="1000" min="0" oninput="updateDrawerDiff()"></label>
+                    </div>
+                    <details class="sh-bills"><summary>🧮 عدّ بالفئات: اكتب كم ورقة من كل فئة</summary><div id="sh-bills-body"></div></details>
+                    <div id="drawer-diff" class="sh-diff"></div>
+                </div>
             </div>
-            <div id="drawer-diff" style="margin-top:8px; font-weight:900; font-size:.95rem;"></div>
         </div>
-
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" onclick="closeDayAndSave()" class="btn-confirm-pay" style="flex: 2; background: #b45309;"><i class="fas fa-lock"></i> إغلاق اليوم وحفظه</button>
-            <button type="button" onclick="printShiftSummary()" class="btn-confirm-pay" style="flex: 1; background: #0f766e;"><i class="fas fa-print"></i> طباعة</button>
-            <button type="button" onclick="closeShiftSummaryModal()" class="btn-cancel-pay" style="flex: 1;">إغلاق</button>
+        <div class="mg-foot">
+            <button type="button" onclick="closeDayAndSave()" class="mg-btn go" style="flex:2;padding:13px;font-size:1.05rem;">🔒 سكّر اليوم واطبع</button>
+            <button type="button" onclick="printShiftSummary()" class="mg-btn" style="flex:1;">🖨️ طباعة بس</button>
         </div>
     </div>
 </div>
@@ -1848,15 +1846,6 @@
         }
     }
 
-    function openAdminPassModal() {
-        const modal = document.getElementById('adminPasswordModal');
-        const input = document.getElementById('adminLoginInput');
-        if (!modal) return;
-        if (input) input.value = '';
-        modal.style.display = 'flex';
-        setTimeout(() => input?.focus(), 80);
-    }
-
     function closeAdminPassModal() {
         const modal = document.getElementById('adminPasswordModal');
         if (modal) modal.style.display = 'none';
@@ -2016,124 +2005,9 @@
         document.body.appendChild(modal);
     }
 
-    // --- أرشيف اليوم، الأرشيف الشهري، ومراجعة الفواتير ---
-    async function showDailyReview() {
-        if (!(await verifyReportsArchivePin())) return;
-        document.getElementById('daily-archive-modal')?.remove();
-        const modal = document.createElement('div');
-        modal.id = 'daily-archive-modal';
-        modal.className = 'modal-overlay';
-        modal.style.display = 'flex';
-        modal.innerHTML = `
-            <div class="modal-content" style="max-width:520px;font-family:'Cairo';text-align:right;">
-                <h3 style="margin-top:0;color:#27ae60;"><i class="fas fa-calendar-day"></i> أرشيف مبيعات اليوم</h3>
-                <div id="daily-archive-body" style="max-height:320px;overflow-y:auto;margin-bottom:14px;">جاري تحميل مبيعات اليوم...</div>
-                <button type="button" onclick="document.getElementById('daily-archive-modal')?.remove();focusBarcodeInput();" class="btn-cancel-pay" style="width:100%;">إغلاق</button>
-            </div>
-        `;
-        document.body.appendChild(modal);
-
-        try {
-            const now = new Date();
-            const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const { sales, offline } = await loadArchiveSales(startOfDay, q => q.where("time", ">=", startOfDay).orderBy("time", "desc").limit(1000));
-            const t = archiveTotals(sales);
-            const rows = [];
-
-            sales.forEach(d => {
-                const dt = new Date(d.date);
-                const usd = Number(d.totalUSD) || 0;
-                rows.push(`<div style="padding:7px 8px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;font-size:0.84rem;">
-                    <span><b>#${escapeQuickHtml(d.invoiceNumber)}</b> (${dt.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })})</span>
-                    <span style="font-weight:800;color:${d.isRefund ? '#be123c' : '#0f766e'};">$${usd.toFixed(2)}</span>
-                </div>`);
-            });
-
-            document.getElementById('daily-archive-body').innerHTML = `${offline ? ARCHIVE_OFFLINE_NOTE : ''}
-                <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:10px;border-radius:10px;margin-bottom:10px;">
-                    <div><b>عدد فواتير اليوم:</b> ${t.count}</div>
-                    ${t.backHtml}
-                    <div><b>صافي اليوم ($):</b> $${t.usd.toFixed(2)}</div>
-                    <div><b>صافي اليوم (ل.ل):</b> ${t.lbp.toLocaleString()} L.L</div>
-                </div>
-                ${rows.length ? rows.join('') : '<p style="text-align:center;color:#64748b;">لا توجد فواتير لليوم بعد.</p>'}
-            `;
-        } catch (err) {
-            document.getElementById('daily-archive-body').innerHTML = `<p style="text-align:center;color:#e74c3c;">تعذر تحميل أرشيف اليوم حالياً.</p>`;
-        }
-    }
-
-    async function showMonthlyReview() {
-        if (!(await verifyReportsArchivePin())) return;
-        document.getElementById('archive-modal')?.remove();
-        const modal = document.createElement('div');
-        modal.id = 'archive-modal';
-        modal.className = 'modal-overlay';
-        modal.style.display = 'flex';
-        modal.innerHTML = `
-            <div class="modal-content" style="max-width:520px;font-family:'Cairo';text-align:right;">
-                <h3 style="margin-top:0;color:#2980b9;"><i class="fas fa-chart-line"></i> أرشيف المبيعات الشهري</h3>
-                <div id="monthly-archive-body" style="max-height:320px;overflow-y:auto;margin-bottom:14px;">جاري تحميل المبيعات الشهرية...</div>
-                <button type="button" onclick="document.getElementById('archive-modal')?.remove();focusBarcodeInput();" class="btn-cancel-pay" style="width:100%;">إغلاق</button>
-            </div>
-        `;
-        document.body.appendChild(modal);
-
-        try {
-            const now = new Date();
-            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-            const { sales, offline, cut } = await loadArchiveSales(startOfMonth, q => q.orderBy("time", "desc").limit(300), 300);
-            const t = archiveTotals(sales);
-
-            document.getElementById('monthly-archive-body').innerHTML = `${offline ? ARCHIVE_OFFLINE_NOTE : ''}${cut ? '<div style="background:#fffbeb;border:1px solid #fde68a;padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:.84rem;">⚠️ الفواتير كتار هالشهر: المجموع فيه فواتير هالجهاز + آخر 300 فاتورة من كل الأجهزة، فممكن يكون ناقص.</div>' : ''}
-                <div style="background:#eff6ff;border:1px solid #bfdbfe;padding:14px;border-radius:12px;line-height:1.9;">
-                    <div><b>الشهر:</b> ${now.toLocaleDateString('ar-LB', { month: 'long', year: 'numeric' })}</div>
-                    <div><b>عدد الفواتير الناجحة:</b> ${t.count} فاتورة</div>
-                    ${t.backHtml}
-                    <div style="color:#1d4ed8;font-size:1.05rem;"><b>صافي الشهر ($):</b> $${t.usd.toFixed(2)}</div>
-                    <div style="color:#0f766e;font-size:1.05rem;"><b>صافي الشهر (ل.ل):</b> ${t.lbp.toLocaleString()} L.L</div>
-                </div>
-            `;
-        } catch (err) {
-            document.getElementById('monthly-archive-body').innerHTML = `<p style="text-align:center;color:#e74c3c;">تعذر تحميل الأرشيف الشهري.</p>`;
-        }
-    }
-
     // ---------- مراجعة الفواتير: من الجهاز أولاً، بلا نت ----------
-    const ARCHIVE_OFFLINE_NOTE = '<div style="background:#fff7ed;border:1px solid #fed7aa;padding:8px 10px;border-radius:10px;margin-bottom:10px;font-size:.84rem;">📴 بلا نت: هودي الفواتير المحفوظة على هالجهاز بس. فواتير الأجهزة التانية ممكن تكون ناقصة.</div>';
-
     function cloudWithin(promise, ms) {
         return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
-    }
-
-    // مجموع الفترة بعد طرح المرتجع. الفاتورة الملغاة ما بتنحسب أبداً، وإذا كانت من فترة قبل بتنطرح
-    function archiveTotals(sales) {
-        const sold = new Set(sales.filter(d => !d.isRefund).map(d => String(d.invoiceNumber)));
-        const isVoid = d => d.isRefund && String(d.invoiceNumber).startsWith('VOID-') && sold.has(String(d.refundOf));
-        const voided = new Set(sales.filter(isVoid).map(d => String(d.refundOf)));
-        const t = { count: 0, usd: 0, lbp: 0, back: 0, backUSD: 0 };
-        sales.forEach(d => {
-            if (isVoid(d) || voided.has(String(d.invoiceNumber))) return;
-            const usd = Number(d.totalUSD) || 0;
-            t.usd += usd;
-            t.lbp += Number(d.totalLBP) || 0;
-            if (d.isRefund || usd < 0) { t.back++; t.backUSD += Math.abs(usd); } else t.count++;
-        });
-        t.backHtml = t.back ? `<div style="color:#be123c;"><b>↩️ مرتجع (مطروح):</b> ${t.back} — $${t.backUSD.toFixed(2)}</div>` : '';
-        return t;
-    }
-
-    // مبيعات الفترة: السحابة + هالجهاز. إذا ما في نت (أو Firebase مسكّر) من الجهاز بس
-    async function loadArchiveSales(from, build, limit = 0) {
-        let offline = false, cut = false;
-        try {
-            if (!navigator.onLine) throw new Error('offline');
-            const snap = await cloudWithin(build(db.collection("sales")).get({ source: 'server' }), 10000);
-            const list = snap.docs.map(InvoiceStore.fromCloud).filter(Boolean);
-            await InvoiceStore.put(list);
-            cut = limit > 0 && snap.docs.length >= limit && list.length > 0 && new Date(list[list.length - 1].date) > from;
-        } catch (e) { console.warn('archive', e); offline = true; }
-        return { sales: await InvoiceStore.list(from, null, 50000), offline, cut };
     }
 
     let reviewDay = ''; // اليوم المعروض YYYY-MM-DD: كل فواتيره، بلا حد
@@ -3100,6 +2974,7 @@
         document.getElementById('drawer-open-lbp').value = opening.lbp ?? 0;
         document.getElementById('drawer-count-usd').value = '';
         document.getElementById('drawer-count-lbp').value = '';
+        modal.querySelectorAll('[data-bill]').forEach(i => { i.value = ''; });
         modal.style.display = 'flex';
         await openShiftDay();
     }
@@ -3117,7 +2992,7 @@
 
     async function refreshShiftCloud() {
         const day = shiftDay(), src = document.getElementById('shift-src');
-        const again = ' <button type="button" onclick="refreshShiftCloud()" style="background:#e2e8f0;border:none;border-radius:8px;padding:3px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;">🔄 حدّث</button>';
+        const again = ' <button type="button" onclick="refreshShiftCloud()" style="background:rgba(255,255,255,.16);color:#fff;border:none;border-radius:8px;padding:2px 10px;cursor:pointer;font-family:Cairo;font-weight:bold;">🔄 حدّث</button>';
         if (!navigator.onLine) {
             shiftLoading = '';
             src.innerHTML = '📴 بلا نت: هودي فواتير هالجهاز بس' + again;
@@ -3132,8 +3007,8 @@
         if (shiftDay() !== day) return; // تغيّر التاريخ بهالوقت
         shiftLoading = '';
         src.innerHTML = (!why ? '☁️ كل الأجهزة، لحد الساعة ' + new Date().toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' })
-            + (missing.length ? ` <span style="color:#b45309;">⚠️ الفواتير وصلت، بس ناقص: ${missing.join('، ')}</span>` : '')
-            : `<span style="color:#b45309;">⚠️ ما قدرنا نجيب كل فواتير باقي الأجهزة، المجموع ممكن يكون ناقص.<br>السبب: ${escapeQuickHtml(why)}</span>`) + again;
+            + (missing.length ? ` <span style="color:#fcd34d;">⚠️ الفواتير وصلت، بس ناقص: ${missing.join('، ')}</span>` : '')
+            : `<span style="color:#fcd34d;">⚠️ ما قدرنا نجيب كل فواتير باقي الأجهزة، المجموع ممكن يكون ناقص.<br>السبب: ${escapeQuickHtml(why)}</span>`) + again;
         await renderShiftSummary();
     }
 
@@ -3157,38 +3032,30 @@
         const timeFmt = d => d ? d.toLocaleTimeString('ar-LB', { hour: '2-digit', minute: '2-digit' }) : '-';
         const queueCount = getOfflineQueue().length;
 
+        const line = (label, value, color = '#1e293b') => `<div class="sh-line"><span>${label}</span><b style="color:${color};"><bdi>${value}</bdi></b></div>`, usd = v => '$' + v.toFixed(2);
+        const kpi = (label, value) => `<div class="mg-kpi"><small>${label}</small><strong><bdi>${value}</bdi></strong></div>`;
+        const pays = [['💵 كاش', s.cashUSD], ['📱 Wish', s.wishUSD], ['💳 بطاقة', s.cardUSD], ['📒 دين', s.debtUSD]].filter((x, i) => i < 2 || x[1] > 0), most = Math.max(...pays.map(x => x[1]), 0.01);
+        const warn = t => `<div class="mg-note" style="margin:8px 0 0;">⚠️ ${t}</div>`;
         body.innerHTML = `
-            <div><b>الموظف:</b> ${escapeQuickHtml(s.employee)}</div>
-            <div><b>التاريخ:</b> ${new Date(dateKey + 'T12:00:00').toLocaleDateString('ar-LB', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</div>
-            <div><b>من / إلى:</b> ${timeFmt(s.firstAt)} — ${timeFmt(s.lastAt)}</div>
-            <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;">
-                <div><b>عدد الفواتير:</b> ${s.invoices}</div>
-                <div><b>عدد القطع:</b> ${+s.items.toFixed(2)}</div>
-                <div><b>متوسط الفاتورة:</b> $${avg.toFixed(2)}</div>
-                <div><b>الخصومات:</b> $${s.discountUSD.toFixed(2)}</div>
+            <div class="sh-net"><small>صافي المبيعات · ${escapeQuickHtml(s.employee)}</small><strong><bdi>${usd(s.netUSD)}</bdi></strong><small>${s.netLBP.toLocaleString()} ل.ل · من ${timeFmt(s.firstAt)} لـ ${timeFmt(s.lastAt)}</small></div>
+            <div class="sh-four">${kpi('الفواتير', s.invoices)}${kpi('القطع', +s.items.toFixed(2))}${kpi('معدل الفاتورة', usd(avg))}${kpi('الخصومات', usd(s.discountUSD))}</div>
+            <div class="mg-card">
+                ${pays.map(([n, v]) => `<div class="sh-pay"><span>${n}</span><i><u style="width:${(Math.max(0, v) / most * 100).toFixed(1)}%"></u></i><b><bdi>${usd(v)}</bdi></b></div>`).join('')}
+                ${s.cardBackUSD > 0 ? line('↩️ رجع عالبطاقة', usd(s.cardBackUSD), '#b45309') : ''}
+                ${s.debtCardUSD > 0 ? line('💳 كل اللي انسحب عالمكنة (مع الديون)', usd(s.cardUSD + s.debtCardUSD)) : ''}
+                ${s.wishChangeUSD > 0 || s.debtWishUSD > 0 ? line(`📱 وصل عالـ Wish ${s.debtWishUSD > 0 ? 'مع الديون' + (s.wishChangeUSD > 0 ? ' والزيادة' : '') : 'مع الزيادة'}`, usd(s.wishUSD + s.wishChangeUSD + s.debtWishUSD)) : ''}
+                ${s.wishChangeUSD > 0 ? line(`🔄 باقي انعطى كاش لزباين Wish (${s.wishChangeCount})`, '-' + usd(s.wishChangeUSD), '#b45309') : ''}
+                ${s.wholesaleUSD > 0 ? line('🏷️ منها مبيعات جملة', usd(s.wholesaleUSD)) : ''}
+                ${s.debtCollectedUSD > 0 ? line(`💰 تحصيل ديون (${s.debtPaymentsCount})${s.debtWishUSD + s.debtCardUSD > 0 ? ': ' + ['كاش ' + usd(Math.max(0, s.debtCollectedUSD - s.debtWishUSD - s.debtCardUSD)), s.debtWishUSD > 0 ? 'Wish ' + usd(s.debtWishUSD) : '', s.debtCardUSD > 0 ? 'بطاقة ' + usd(s.debtCardUSD) : ''].filter(Boolean).join(' · ') : ''}`, usd(s.debtCollectedUSD), '#15803d') : ''}
+                ${s.expensesUSD > 0 ? line(`💸 مصاريف من الصندوق (${s.expensesCount})`, '-' + usd(s.expensesUSD), '#b45309') : ''}
+                ${s.supplierPaymentsUSD > 0 ? line(`🚚 دفعات لموردين من الصندوق (${s.supplierPaymentsCount})`, '-' + usd(s.supplierPaymentsUSD), '#b45309') : ''}
+                ${s.refundsCount ? line(`↩️ الإرجاعات (${s.refundsCount})`, '-' + usd(s.refundsUSD), '#be123c') : ''}
+                ${s.voidedCount ? line(`🗑️ فواتير ملغاة، مش محسوبة (${s.voidedCount})`, usd(s.voidedUSD), '#be123c') : ''}
+                ${shiftWho === SHIFT_ALL && each.length > 1 ? each.map(x => line(`👤 <bdi>${escapeQuickHtml(x.employee)}</bdi>: ${x.invoices} فاتورة`, usd(x.netUSD))).join('') : ''}
+                ${others.length ? line(`باقي الموظفين (مش محسوبين فوق): ${others.reduce((n, x) => n + x.invoices, 0)} فاتورة`, usd(others.reduce((n, x) => n + x.netUSD, 0)), '#526077') : ''}
             </div>
-            <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
-            <div><b>💵 نقداً (Cash):</b> $${s.cashUSD.toFixed(2)}</div>
-            <div><b>📱 Wish Money:</b> $${s.wishUSD.toFixed(2)}</div>
-            ${s.cardUSD > 0 || s.cardBackUSD > 0 ? `<div><b>💳 بطاقة (المكنة):</b> $${s.cardUSD.toFixed(2)}${s.cardBackUSD > 0 ? ` <small style="color:#b45309;">رجع عالبطاقة: $${s.cardBackUSD.toFixed(2)}</small>` : ''}</div>` : ''}
-            ${s.debtCardUSD > 0 ? `<div style="color:#0e7490;font-size:.9rem;">كل اللي انسحب عالمكنة (مع الديون): $${(s.cardUSD + s.debtCardUSD).toFixed(2)}</div>` : ''}
-            ${s.wishChangeUSD > 0 || s.debtWishUSD > 0 ? `<div style="color:#6c5ce7;font-size:.9rem;">وصل عالـ Wish ${s.debtWishUSD > 0 ? 'مع الديون' + (s.wishChangeUSD > 0 ? ' والزيادة' : '') : 'مع الزيادة'}: $${(s.wishUSD + s.debtWishUSD + s.wishChangeUSD).toFixed(2)}</div>` : ''}
-            ${s.wishChangeUSD > 0 ? `<div style="color:#b45309;"><b>🔄 باقي انعطى كاش لزباين Wish (طلع من الصندوق):</b> ${s.wishChangeCount} — $${s.wishChangeUSD.toFixed(2)}</div>` : ''}
-            <div style="color:#64748b;font-size:.85rem;">(منها مبيعات جملة: $${s.wholesaleUSD.toFixed(2)})</div>
-            ${s.debtUSD > 0 ? `<div style="color:#7c3aed;"><b>📒 مبيع بالدين (ما دخل الصندوق):</b> $${s.debtUSD.toFixed(2)}</div>` : ''}
-            ${s.debtCollectedUSD > 0 ? `<div style="color:#15803d;"><b>💰 تحصيل ديون${s.debtWishUSD + s.debtCardUSD > 0 ? '' : ' (دخل الصندوق)'}:</b> ${s.debtPaymentsCount} — $${s.debtCollectedUSD.toFixed(2)}${s.debtWishUSD + s.debtCardUSD > 0 ? `<div style="font-size:.88rem;">${[`💵 دخل الصندوق: $${Math.max(0, s.debtCollectedUSD - s.debtWishUSD - s.debtCardUSD).toFixed(2)}`, s.debtWishUSD > 0 && `📱 Wish: $${s.debtWishUSD.toFixed(2)}`, s.debtCardUSD > 0 && `💳 بطاقة: $${s.debtCardUSD.toFixed(2)}`].filter(Boolean).join(' · ')}</div>` : ''}</div>` : ''}
-            ${s.expensesUSD > 0 ? `<div style="color:#b45309;"><b>💸 مصاريف من الصندوق:</b> ${s.expensesCount} — $${s.expensesUSD.toFixed(2)}</div>` : ''}
-            ${s.supplierPaymentsUSD > 0 ? `<div style="color:#b45309;"><b>🚚 دفعات لموردين من الصندوق:</b> ${s.supplierPaymentsCount} — $${s.supplierPaymentsUSD.toFixed(2)}</div>` : ''}
-            <div style="color:#be123c;"><b>↩️ الإرجاعات:</b> ${s.refundsCount} — $${s.refundsUSD.toFixed(2)}</div>
-            ${s.voidedCount ? `<div style="color:#be123c;"><b>🗑️ فواتير ملغاة (مش محسوبة):</b> ${s.voidedCount} — $${s.voidedUSD.toFixed(2)}</div>` : ''}
-            <hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">
-            <div style="color:#0f766e;font-size:1.1rem;"><b>صافي المبيعات:</b> $${s.netUSD.toFixed(2)}</div>
-            <div style="color:#334155;"><b>الصافي بالليرة:</b> ${s.netLBP.toLocaleString()} L.L</div>
-            ${shiftWho === SHIFT_ALL && each.length > 1 ? `<hr style="border:none;border-top:1px dashed #cbd5e1;margin:8px 0;">${each.map(x => `<div>👤 <b>${escapeQuickHtml(x.employee)}:</b> ${x.invoices} فاتورة — $${x.netUSD.toFixed(2)}</div>`).join('')}` : ''}
-            ${others.length ? `<div style="margin-top:6px;color:#64748b;font-size:.85rem;">باقي الموظفين (مش محسوبين فوق): ${others.reduce((n, x) => n + x.invoices, 0)} فاتورة — $${others.reduce((n, x) => n + x.netUSD, 0).toFixed(2)}</div>` : ''}
-            ${queueCount ? `<div style="margin-top:6px;color:#b45309;font-weight:bold;">⚠️ يوجد ${queueCount} فاتورة لم تُرفع للسحابة بعد</div>` : ''}
-            ${waiting.map(w => `<div style="margin-top:6px;color:#b45309;font-weight:bold;">⚠️ كاشير "${escapeQuickHtml(w.employee)}" على جهاز تاني عندو ${w.n} فاتورة ما انرفعت: المجموع ناقص</div>`).join('')}
+            ${queueCount ? warn(`في ${queueCount} فاتورة لسا ما انرفعت للسحابة`) : ''}
+            ${waiting.map(w => warn(`كاشير "${escapeQuickHtml(w.employee)}" على جهاز تاني عندو ${w.n} فاتورة ما انرفعت: المجموع ناقص`)).join('')}
         `;
         updateDrawerDiff();
     }
@@ -3206,17 +3073,18 @@
 
         const expected = openUSD + openLBP / r + lastShiftStats.expectedCashUSD;
         if (cUSDraw === '' && cLBPraw === '') {
-            el.innerHTML = `<span style="color:#92400e;">المتوقع بالصندوق: $${expected.toFixed(2)} (${Math.round(expected * r).toLocaleString()} ل.ل)</span>`;
+            el.className = 'sh-diff';
+            el.innerHTML = `لازم يكون بالصندوق:<div class="big"><bdi>$${expected.toFixed(2)}</bdi></div><small>${Math.round(expected * r).toLocaleString()} ل.ل</small>`;
             lastShiftStats.drawer = { openUSD, openLBP, expected, counted: null, diff: null, rate: r };
             return;
         }
         const counted = (parseFloat(cUSDraw) || 0) + (parseFloat(cLBPraw) || 0) / r;
         const diff = counted - expected;
-        const color = Math.abs(diff) < 0.5 ? '#16a34a' : diff > 0 ? '#2563eb' : '#dc2626';
+        el.className = 'sh-diff ' + (Math.abs(diff) < 0.5 ? 'good' : diff > 0 ? 'more' : 'less');
         const label = Math.abs(diff) < 0.5 ? '✓ الصندوق مطابق' : diff > 0 ? 'زيادة بالصندوق' : 'نقص بالصندوق';
         el.innerHTML = `
             <div>المتوقع: $${expected.toFixed(2)} — المعدود: $${counted.toFixed(2)}</div>
-            <div style="color:${color};font-size:1.1rem;">${label}: ${diff >= 0 ? '+' : '-'}$${Math.abs(diff).toFixed(2)} (${Math.round(Math.abs(diff) * r).toLocaleString()} ل.ل)</div>`;
+            <div class="big">${label}: ${diff >= 0 ? '+' : '-'}$${Math.abs(diff).toFixed(2)} (${Math.round(Math.abs(diff) * r).toLocaleString()} ل.ل)</div>`;
         lastShiftStats.drawer = { openUSD, openLBP, countUSD: parseFloat(cUSDraw) || 0, countLBP: parseFloat(cLBPraw) || 0, expected, counted, diff, rate: r };
     }
 
@@ -3276,8 +3144,8 @@
         if (!win) return;
         win.document.write(`
             <html lang="ar" dir="rtl"><head><title>ملخص الوردية</title>
-            <style>@page{margin:0;size:80mm auto;}body{width:72mm;margin:0 auto;padding:6mm 3mm;font-family:sans-serif;}</style></head>
-            <body><h3 style="text-align:center;">ملخص الوردية - Stop & Shop</h3>${content}
+            <style>@page{margin:0;size:80mm auto;}body{width:72mm;box-sizing:border-box;margin:0 auto;padding:6mm 3mm;font:600 13px/1.6 sans-serif;color:#000;}*{color:#000!important;}h3{text-align:center;margin:0;}.d{text-align:center;margin-bottom:6px;}.sh-net{text-align:center;border:2px solid #000;border-radius:6px;padding:4px;margin-bottom:6px;}.sh-net small,.sh-net strong{display:block;}.sh-net strong{font-size:24px;line-height:1.3;}.mg-kpi,.sh-pay,.sh-line{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #999;padding:2px 0;}.mg-kpi small{font-size:13px;}.sh-pay i{display:none;}.mg-note{border:1px solid #000;padding:4px;margin-top:6px;}.big{font-size:16px;font-weight:800;}</style></head>
+            <body><h3>ملخص الوردية - Stop & Shop</h3><div class="d">${(document.getElementById('shift-date')?.value || '').split('-').reverse().join('/')}</div>${content}
             <script>window.onload=()=>{window.print();setTimeout(()=>window.close(),400);}<\/script></body></html>
         `);
         win.document.close();
@@ -4464,30 +4332,6 @@
             !!document.getElementById('daily-archive-modal') ||
             !!document.getElementById('held-modal')
         );
-    }
-
-    // 🗂️ شاشة بنص الصفحة فيها أزرار المجموعة. كل بطاقة بتكبس الزر الأصلي المخفي
-    function openSideMenu(name) {
-        const store = document.getElementById('side-menu-' + name);
-        if (!store) return;
-        const buttons = [...store.querySelectorAll('button')];
-        const wrap = xModal('sideMenu', store.dataset.title, '<div class="side-cards">' + buttons.map((b, i) => {
-            const badge = b.querySelector('span[id$="-badge"]');
-            const count = badge && badge.style.display !== 'none' ? badge.textContent.trim() : '';
-            const label = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim();
-            const st = getComputedStyle(b);
-            const bg = st.backgroundImage !== 'none' ? st.backgroundImage : st.backgroundColor === 'rgba(0, 0, 0, 0)' ? '#334155' : st.backgroundColor;
-            return `<button type="button" class="side-card" data-i="${i}"><span class="ic" style="background:${bg};"><i class="${b.querySelector('i').className}"></i></span>
-                <span><b>${escapeQuickHtml(label)}</b>${count ? ` <span style="background:#ef4444;color:#fff;border-radius:999px;padding:0 7px;font-size:.75rem;">${escapeQuickHtml(count)}</span>` : ''}<small>${escapeQuickHtml(b.dataset.desc || '')}</small></span></button>`;
-        }).join('') + '</div>', 780);
-        document.activeElement?.blur();
-        wrap.addEventListener('click', e => {
-            const card = e.target.closest('.side-card');
-            if (!card) return;
-            wrap.remove();
-            buttons[card.dataset.i].click();
-            setTimeout(focusBarcodeInput, 60);
-        });
     }
 
     function focusBarcodeInput() {
@@ -6922,19 +6766,6 @@
 
     }
 // 🔑 رمز التقارير محفوظ مشفّر بـ Firebase (secure/pins) — مش مكتوب بالكود
-async function verifyReportsArchivePin(message = "أدخل الرمز السري للوصول إلى التقارير والأرشيف والوردية:") {
-    const entered = prompt(message);
-    if (entered === null) {
-        focusBarcodeInput();
-        return false;
-    }
-    if (await AuthGate.checkPin('reports', entered, 'التقارير والأرشيف')) {
-        return true;
-    }
-    showToast("❌ الرمز السري غير صحيح", "error");
-    focusBarcodeInput();
-    return false;
-}   
 // ============================================================
 // 🚀 طبقة تسريع الأداء والأوفلاين (بدون حذف أي كود سابق)
 // ============================================================
@@ -7061,6 +6892,7 @@ async function verifyReportsArchivePin(message = "أدخل الرمز السري
 <script src="order-status.js"></script>
 <script src="pos-tools.js"></script>
 <script src="pos-reports.js"></script>
+<script src="pos-manager.js"></script>
 <script src="sw-update.js"></script>
 </body>
 </html>

@@ -3610,6 +3610,7 @@ window.addEventListener('load', () => {
     try {
         const params = new URLSearchParams(location.search);
         const oid = params.get('order');
+        if (params.get('admin') && !isAdmin) { history.replaceState(null, '', location.pathname); setTimeout(() => { if (!isAdmin) toggleAdmin(); }, 300); }
         if (oid) {
             history.replaceState(null, '', location.pathname);
             handleOrderFromNotification(oid.slice(0, 40));

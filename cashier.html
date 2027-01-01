@@ -6061,6 +6061,7 @@
                 changeCashLBP: split.lbp,
                 withPrevUSD: prevDue.prevUSD, withPrevLBP: prevDue.prevLBP
             };
+            if (typeof pushCustomerDisplay === 'function') pushCustomerDisplay(); // الزبون بيشوف "دفعت" و"الباقي إلك"
         } catch (err) {
             console.error("خطأ بحساب الحاسبة:", err);
         }

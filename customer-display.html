@@ -4,95 +4,152 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stop & Shop — شاشة الزبون</title>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&display=swap" rel="stylesheet">
 <style>
+    /* كل القياسات على قد الشاشة: 1rem بيكبر ويصغر معها */
     * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; font-family: Cairo, Tahoma, sans-serif; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    html { font-size: clamp(9px, min(1.17vw, 2.08vh), 30px); }
+    html, body { margin: 0; height: 100%; background: #0b1220; color: #0f172a; overflow: hidden; }
+    body { font-family: Cairo, Tahoma, sans-serif; font-weight: 700; }
+    .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .screen { position: absolute; inset: 0; display: none; }
-    .screen.on { display: flex; }
+    .screen.on { display: flex; animation: in .35s ease; }
+    @keyframes in { from { opacity: 0; } to { opacity: 1; } }
+    .tile { background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; }
+    .tile img { width: 136%; height: 136%; object-fit: cover; }
+    .dark { color: #fff; background: radial-gradient(90% 120% at 85% 0, #7f1d1d 0, transparent 55%), radial-gradient(80% 110% at 0 100%, #0e4a5c 0, transparent 60%), #0b1220; }
 
-    /* شاشة الترحيب */
-    #idle { flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle at center, #1e3a8a 0%, #0f172a 70%); }
-    #idle img.shop { width: 220px; height: 220px; object-fit: cover; border-radius: 50%; border: 6px solid #fbbf24; box-shadow: 0 0 60px rgba(251,191,36,.35); }
-    #idle h1 { margin: 0; font-size: 3.2rem; font-weight: 900; }
-    #idle p { margin: 0; font-size: 1.5rem; color: #cbd5e1; }
-    #clock { font-size: 1.3rem; color: #94a3b8; }
+    /* ---------- الترحيب ---------- */
+    #idle { flex-direction: column; align-items: center; justify-content: center; gap: 1.6rem; padding: 2rem 3rem 7rem; text-align: center; }
+    #idle .hero { display: flex; align-items: center; justify-content: center; gap: 4rem; }
+    #idle .tile { width: 19rem; height: 19rem; border-radius: 3.4rem; box-shadow: 0 1.4rem 4rem rgba(0,0,0,.5); }
+    #idle h1 { margin: 0; font-size: 5rem; font-weight: 900; line-height: 1.25; }
+    #idle p { margin: 0; font-size: 2rem; color: #e2e8f0; }
+    #clock { font-size: 4.4rem; font-weight: 900; line-height: 1.3; color: #fcd34d; }
+    #date { font-size: 1.6rem; color: #cbd5e1; }
+    #promo { display: none; align-items: center; gap: 2rem; background: #fff; color: #0f172a; border-radius: 2.2rem; padding: 1.3rem 2.4rem; min-width: 46rem; max-width: 90vw; box-shadow: 0 1rem 3rem rgba(0,0,0,.4); }
+    #promo.on { display: flex; animation: up .5s ease; }
+    #promo small { display: block; font-size: 1.25rem; color: #9a3412; font-weight: 800; }
+    #promo b { flex: 1; text-align: right; font-size: 2.1rem; font-weight: 800; line-height: 1.4; }
+    #promo strong { background: #dc2626; color: #fff; border-radius: 1.4rem; padding: .5rem 1.8rem; font-size: 2.3rem; font-weight: 900; white-space: nowrap; }
+    @keyframes up { from { transform: translateY(1.5rem); opacity: 0; } to { transform: none; opacity: 1; } }
 
-    /* شاشة السلة */
-    #cart { flex-direction: row; }
-    #items { flex: 1.4; padding: 22px; overflow: hidden; display: flex; flex-direction: column; }
-    #items h2 { margin: 0 0 12px; font-size: 1.6rem; color: #fbbf24; display: flex; align-items: center; gap: 10px; }
-    #items h2 img { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; }
-    #list { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
-    .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; margin-top: 6px; background: #1e293b; border-radius: 10px; font-size: 1.35rem; }
-    .row.last { background: #1d4ed8; animation: pop .35s ease; }
-    .row .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .row .q { color: #fbbf24; font-weight: 700; min-width: 70px; text-align: center; }
-    .row .p { font-weight: 700; min-width: 140px; text-align: left; direction: ltr; }
-    @keyframes pop { from { transform: scale(.96); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+    /* ---------- الفاتورة ---------- */
+    #cart { background: #f1f5f9; }
+    #items { flex: 1.45; min-width: 0; padding: 1.6rem 1.8rem; display: flex; flex-direction: column; }
+    #items .top { display: flex; align-items: center; gap: 1.1rem; margin-bottom: 1rem; }
+    #items .tile { width: 4.6rem; height: 4.6rem; border-radius: 1.2rem; border: 1px solid #e2e8f0; }
+    #items h2 { margin: 0; font-size: 2.1rem; font-weight: 900; flex: 1; }
+    #count { background: #fff; border: 1px solid #e2e8f0; border-radius: 99rem; padding: .3rem 1.4rem; font-size: 1.35rem; color: #334155; }
+    #list { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .7rem; }
+    .row { display: flex; align-items: center; gap: 1.2rem; flex: none; height: 5.3rem; padding: 0 1.4rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 1.3rem; }
+    .row .q { flex: none; min-width: 4.6rem; text-align: center; background: #f1f5f9; border-radius: .9rem; padding: .25rem .8rem; font-size: 1.5rem; font-weight: 900; color: #334155; }
+    .row .n { flex: 1; min-width: 0; }
+    .row .n b { display: block; font-size: 1.7rem; font-weight: 800; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row .n small { display: block; font-size: 1.1rem; color: #526077; line-height: 1.4; }
+    .row .p { text-align: left; font-size: 1.7rem; font-weight: 900; line-height: 1.3; }
+    .row .p small { display: block; font-size: 1.1rem; font-weight: 700; color: #526077; }
+    .row.last { background: #0f766e; border-color: #0f766e; color: #fff; animation: pop .35s ease; }
+    .row.last small, .row.last .p small { color: #d1fae5; }
+    .row.last .q { background: #fff; color: #0f766e; }
+    .more { flex: none; text-align: center; font-size: 1.25rem; color: #475569; }
+    @keyframes pop { from { transform: scale(.97); opacity: .5; } to { transform: none; opacity: 1; } }
 
-    #totals { flex: 1; background: #020617; padding: 28px; display: flex; flex-direction: column; justify-content: center; gap: 14px; border-right: 4px solid #fbbf24; }
-    .t-line { display: flex; justify-content: space-between; font-size: 1.4rem; color: #cbd5e1; }
-    .t-line.disc { color: #4ade80; }
-    #offers { font-size: 1.1rem; color: #4ade80; }
-    .big { margin-top: 10px; background: #fbbf24; color: #0f172a; border-radius: 18px; padding: 20px; text-align: center; }
-    .big small { display: block; font-size: 1.3rem; font-weight: 700; }
-    .big .lbp { font-size: 3.4rem; font-weight: 900; line-height: 1.2; direction: ltr; }
-    .big .usd { font-size: 2rem; font-weight: 700; direction: ltr; }
-    #count { text-align: center; color: #94a3b8; font-size: 1.1rem; }
+    #totals { flex: 1; min-width: 0; color: #fff; padding: 2rem 2.2rem 1.2rem; display: flex; flex-direction: column; justify-content: center; gap: 1rem; }
+    .t-line { display: flex; justify-content: space-between; align-items: center; font-size: 1.75rem; color: #e2e8f0; }
+    .t-line.disc { color: #86efac; font-weight: 800; }
+    #offers { font-size: 1.35rem; color: #86efac; line-height: 1.6; max-height: 6.6rem; overflow: hidden; }
+    .big { background: #fbbf24; color: #1c1917; border-radius: 2rem; padding: 1.3rem 1rem 1.5rem; text-align: center; box-shadow: 0 1rem 2.6rem rgba(0,0,0,.35); }
+    .big small { display: block; font-size: 1.7rem; font-weight: 800; }
+    .big .lbp { font-size: 4.3rem; font-weight: 900; line-height: 1.25; }
+    .big .lbp i { font-style: normal; font-size: 2rem; }
+    .big .usd { font-size: 2.9rem; font-weight: 900; line-height: 1.25; }
+    #saved { align-self: center; background: #14532d; color: #dcfce7; border-radius: 99rem; padding: .4rem 1.8rem; font-size: 1.5rem; font-weight: 800; }
+    #pay { display: none; border-radius: 2rem; overflow: hidden; background: #fff; color: #0f172a; }
+    #pay > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .9rem 1.6rem; font-size: 1.7rem; font-weight: 800; }
+    #pay > div b { font-size: 2rem; font-weight: 900; }
+    #pay .res { background: #15803d; color: #fff; flex-direction: column; gap: 0; padding: 1rem; }
+    #pay .res b { font-size: 3.1rem; line-height: 1.35; }
+    #pay.short .res { background: #be123c; }
+    #totals.paying .big .lbp { font-size: 3.2rem; } #totals.paying .big .usd { font-size: 2.1rem; } #totals.paying .big { padding: .7rem 1rem .9rem; }
+    #totals.paying #offers { display: none; }
 
-    /* شاشة الشكر */
-    #thanks { flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: linear-gradient(135deg, #065f46, #0f172a); text-align: center; }
-    #thanks h1 { margin: 0; font-size: 4rem; }
-    #thanks .amt { font-size: 2.4rem; font-weight: 900; direction: ltr; }
-    #thanks .chg { font-size: 2rem; background: #fbbf24; color: #0f172a; padding: 10px 30px; border-radius: 16px; font-weight: 900; }
-    #thanks .debt { font-size: 1.6rem; color: #fecaca; }
-
-    /* شاشة الدفع بـ Wish: الـ QR والمبلغ المطلوب */
-    #wish { align-items: center; justify-content: center; gap: 6vw; background: linear-gradient(135deg, #4c1d95, #0f172a); padding: 24px; }
-    #wish img { width: min(62vh, 40vw); height: auto; background: #fff; border-radius: 24px; }
+    /* ---------- Wish / البطاقة ---------- */
+    #wish { align-items: center; justify-content: center; gap: 5rem; padding: 2rem; color: #fff; background: radial-gradient(90% 120% at 85% 0, #5b21b6 0, transparent 60%), #1e1040; }
+    #wish img { width: min(66vh, 40vw); height: auto; background: #fff; border-radius: 2.4rem; box-shadow: 0 1.4rem 4rem rgba(0,0,0,.5); }
     #wish .side { text-align: center; }
-    #wish h1 { margin: 0 0 10px; font-size: 2.4rem; }
-    #wish .usd { background: #fbbf24; color: #0f172a; border-radius: 20px; padding: 6px 34px; font-size: 5rem; font-weight: 900; direction: ltr; line-height: 1.35; }
-    #wish .lbp { margin-top: 10px; font-size: 1.6rem; color: #cbd5e1; }
-    #wish p { font-size: 1.6rem; font-weight: 700; margin: 14px 0 0; }
+    #wish h1 { margin: 0 0 1.2rem; font-size: 3.2rem; font-weight: 900; }
+    #wish .usd { background: #fbbf24; color: #1c1917; border-radius: 2.2rem; padding: .6rem 3.4rem; font-size: 7.4rem; font-weight: 900; line-height: 1.35; }
+    #wish .lbp { margin-top: 1rem; font-size: 2.1rem; color: #ede9fe; }
+    #wish-steps { display: flex; flex-direction: column; gap: .8rem; margin-top: 1.8rem; font-size: 2rem; text-align: right; }
+    #wish-steps span { display: flex; align-items: center; gap: 1rem; background: rgba(255,255,255,.1); border-radius: 1.3rem; padding: .6rem 1.4rem; }
+    #wish-steps i { font-style: normal; flex: none; width: 3.2rem; height: 3.2rem; border-radius: 50%; background: #fff; color: #5b21b6; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+
+    /* ---------- الشكر ---------- */
+    #thanks { flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; color: #fff; text-align: center; padding: 1rem 2rem 7.4rem; background: radial-gradient(90% 120% at 50% 0, #15803d 0, transparent 65%), #052e1c; }
+    #thanks .ok { width: 7.4rem; height: 7.4rem; flex: none; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; animation: pop .5s ease; }
+    #thanks .ok svg { width: 4.4rem; height: 4.4rem; fill: none; stroke: #15803d; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+    #thanks h1 { margin: 0; font-size: 4.6rem; font-weight: 900; line-height: 1.3; }
+    #th-boxes { display: flex; align-items: stretch; justify-content: center; gap: 1.4rem; flex-wrap: wrap; }
+    #th-boxes div { background: rgba(255,255,255,.12); border-radius: 1.8rem; padding: 1rem 2.4rem; font-size: 1.6rem; color: #dcfce7; display: flex; flex-direction: column; justify-content: center; }
+    #th-boxes b { font-size: 2.4rem; font-weight: 900; color: #fff; }
+    #th-boxes .chg { background: #fbbf24; color: #1c1917; font-size: 1.9rem; }
+    #th-boxes .chg b { font-size: 4rem; line-height: 1.3; color: #1c1917; }
+    #th-boxes .debt { background: #fff1f2; color: #9f1239; } #th-boxes .debt b { color: #9f1239; }
+    #thanks p { margin: 0; font-size: 1.8rem; color: #dcfce7; }
 
     /* لوغو مطوّر النظام */
-    .made { display: flex; align-items: center; justify-content: center; gap: 16px; color: #d9a95a; font-weight: 700; font-size: 1.05rem; }
-    .made img { height: 96px; width: auto; }
-    #idle .made, #thanks .made { position: absolute; bottom: 18px; left: 0; right: 0; }
-    #totals .made { margin-top: 6px; font-size: .95rem; }
-    #totals .made img { height: 74px; }
-    @media (max-height: 640px) { .made img { height: 64px; } #totals .made img { height: 54px; } #idle img.shop { width: 160px; height: 160px; } #idle { padding-bottom: 80px; } }
+    .made { display: flex; align-items: center; justify-content: center; gap: 1.2rem; color: #e3b76c; font-size: 1.2rem; }
+    .made img { height: 5.6rem; width: auto; }
+    #idle .made, #thanks .made { position: absolute; bottom: 1rem; left: 0; right: 0; }
+    #totals .made img { height: 4.4rem; }
+    #totals.paying .made { display: none; }
 
-    #fs { position: fixed; bottom: 10px; left: 10px; background: rgba(255,255,255,.08); color: #94a3b8; border: 0; border-radius: 8px; padding: 6px 12px; font-family: inherit; cursor: pointer; }
+    /* شاشة بالطول (تابلت واقف) */
+    @media (orientation: portrait) {
+        html { font-size: clamp(8px, min(2vw, 1.3vh), 30px); }
+        #cart, #wish, #idle .hero { flex-direction: column; }
+        #items { flex: 1; min-height: 0; } #totals { flex: none; }
+        #idle .hero { gap: 2rem; } #wish { gap: 2.4rem; } #wish img { width: min(46vh, 70vw); } #promo { min-width: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+    #fs { position: fixed; bottom: 10px; left: 10px; background: rgba(15,23,42,.75); color: #e2e8f0; border: 0; border-radius: 8px; padding: 6px 12px; font: 700 13px Cairo, Tahoma, sans-serif; cursor: pointer; }
+    @media (display-mode: fullscreen) { #fs { display: none; } body { cursor: none; } }
 </style>
 </head>
 <body>
 
-<div id="idle" class="screen on">
-    <img class="shop" src="logo.jpg" alt="" onerror="this.style.display='none'">
-    <h1>أهلاً وسهلاً 👋</h1>
-    <p>Stop & Shop — نوّرتونا</p>
-    <div id="clock"></div>
+<div id="idle" class="screen dark on">
+    <div class="hero">
+        <div class="tile"><img src="logo.jpg" alt="Stop & Shop" onerror="this.parentNode.style.display='none'"></div>
+        <div>
+            <h1>أهلاً وسهلاً 👋</h1>
+            <p>نوّرتو Stop &amp; Shop</p>
+            <div id="clock"></div>
+            <div id="date"></div>
+        </div>
+    </div>
+    <div id="promo"></div>
     <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
 </div>
 
 <div id="cart" class="screen">
     <div id="items">
-        <h2><img src="logo.jpg" alt="" onerror="this.style.display='none'"> فاتورتك</h2>
+        <div class="top"><div class="tile"><img src="logo.jpg" alt="" onerror="this.parentNode.style.display='none'"></div><h2>فاتورتك</h2><span id="count"></span></div>
         <div id="list"></div>
     </div>
-    <div id="totals">
-        <div class="t-line"><span id="sub-t">المجموع</span><span id="sub" dir="ltr"></span></div>
-        <div class="t-line disc" id="disc-line"><span id="disc-t">الحسم</span><span id="disc" dir="ltr"></span></div>
+    <div id="totals" class="dark">
+        <div class="t-line" id="sub-line"><span id="sub-t">قبل الحسم</span><span id="sub" class="num"></span></div>
+        <div class="t-line disc" id="disc-line"><span id="disc-t">الحسم</span><span id="disc" class="num"></span></div>
         <div id="offers"></div>
         <div class="big">
             <small id="due-t">المطلوب</small>
             <div class="lbp" id="tot-lbp"></div>
-            <div class="usd" id="tot-usd"></div>
+            <div class="usd num" id="tot-usd"></div>
         </div>
-        <div id="count"></div>
+        <div id="saved"></div>
+        <div id="pay"></div>
         <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
     </div>
 </div>
@@ -101,31 +158,34 @@
     <img src="wshish.jpg" alt="QR">
     <div class="side">
         <h1 id="wish-h">الدفع عبر Wish Money</h1>
-        <div class="usd" id="wish-usd"></div>
+        <div class="usd num" id="wish-usd"></div>
         <div class="lbp" id="wish-lbp"></div>
-        <p id="wish-steps">1. امسح الكود&nbsp;&nbsp; 2. اكتب هالمبلغ بالدولار</p>
+        <div id="wish-steps"></div>
     </div>
 </div>
 
 <div id="thanks" class="screen">
+    <div class="ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg></div>
     <h1>شكراً لزيارتكم ❤️</h1>
-    <div class="amt" id="th-amt"></div>
-    <div class="chg" id="th-chg"></div>
-    <div class="debt" id="th-debt"></div>
-    <p style="font-size:1.4rem;color:#cbd5e1;margin:0;">نراكم قريباً 🌟</p>
+    <div id="th-boxes"></div>
+    <p id="th-bye"></p>
     <div class="made"><span>تصميم وتطوير</span><img src="webcraft.png" alt="WebCraft by Muhammad"></div>
 </div>
 
 <button id="fs" onclick="document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()">⛶ ملء الشاشة</button>
 
 <script>
-    const KEY = 'stopshop_customer_display_v1';
-    let thanksTimer = null;
+    const KEY = 'stopshop_customer_display_v1', OFFERS = 'stopshop_pos_offers_v1';
+    const g = id => document.getElementById(id);
+    let thanksTimer = null, promoAt = -1;
 
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function lbp(n) { return Math.round(Number(n) || 0).toLocaleString('en-US') + ' ل.ل'; }
     function usd(n) { return '$' + (Number(n) || 0).toFixed(2); }
+    const num = s => `<span class="num">${s}</span>`, lira = n => `<bdi>${Math.round(Number(n) || 0).toLocaleString('en-US')}</bdi> ل.ل`;
+    const count = n => n === 1 ? 'صنف واحد' : n === 2 ? 'صنفين' : n > 10 ? n + ' صنف' : n + ' أصناف';
     function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
+    const box = (t, v, cls = '') => `<div class="${cls}">${t}<b>${v}</b></div>`;
 
     function render() {
         let d = null;
@@ -134,64 +194,93 @@
         if (!d) { show('idle'); return; }
 
         if (d.type === 'thanks') {
-            const left = 8000 - (Date.now() - (d.at || 0));
+            const stay = d.changeLBP > 0 ? 12000 : 8000, left = stay - (Date.now() - (d.at || 0)); // مع باقي: وقت أطول ليعدّهن
             if (left <= 0) { show('idle'); return; }
-            document.getElementById('th-amt').textContent = lbp(d.totalLBP) + '  •  ' + usd(d.totalUSD);
-            const chg = document.getElementById('th-chg');
-            chg.style.display = d.changeLBP > 0 ? 'block' : 'none';
-            chg.textContent = 'الباقي إلك: ' + (d.changeText || lbp(d.changeLBP));
-            const debt = document.getElementById('th-debt');
-            debt.style.display = d.debtUSD > 0 ? 'block' : 'none';
-            debt.textContent = 'انسجّل عالحساب: ' + usd(d.debtUSD);
+            g('th-boxes').innerHTML = box('المجموع', `${lira(d.totalLBP)}<br>${num(usd(d.totalUSD))}`)
+                + (d.paidText ? box('دفعت', `<bdi>${esc(d.paidText)}</bdi>`) : '')
+                + (d.changeLBP > 0 ? box('الباقي إلك', `<bdi>${esc(d.changeText || lbp(d.changeLBP))}</bdi>`, 'chg') : '')
+                + (d.debtUSD > 0 ? box('انسجّل عالحساب', num(usd(d.debtUSD)), 'debt') : '');
+            g('th-bye').innerHTML = (d.savedUSD > 0.004 ? `🎉 وفّرت اليوم ${num(usd(d.savedUSD))} · ` : '') + 'نراكم قريباً 🌟';
             show('thanks');
             thanksTimer = setTimeout(render, left + 50);
             return;
         }
 
-        const items = Array.isArray(d.items) ? d.items : [];
+        const items = Array.isArray(d.items) ? d.items : [], rate = Number(d.rate) || 0;
         if (!items.length) { show('idle'); return; }
 
         if (d.wish) {
             const card = d.via === 'card';
             document.querySelector('#wish img').style.display = card ? 'none' : '';
-            document.getElementById('wish-h').textContent = card ? '💳 الدفع بالبطاقة' : 'الدفع عبر Wish Money';
-            document.getElementById('wish-steps').textContent = card ? 'مرّر بطاقتك عالمكنة' : '1. امسح الكود\u00a0\u00a0 2. اكتب هالمبلغ بالدولار';
-            document.getElementById('wish-usd').textContent = usd(d.wishUSD || d.totalUSD);
-            document.getElementById('wish-lbp').textContent = d.wishUSD ? 'والباقي كاش: ' + lbp(d.wishCashLBP) : lbp(d.totalLBP);
+            g('wish-h').textContent = card ? '💳 الدفع بالبطاقة' : 'الدفع عبر Wish Money';
+            g('wish-steps').innerHTML = (card ? ['مرّر بطاقتك عالمكنة'] : ['امسح الكود من تطبيق Wish', 'اكتب هالمبلغ بالدولار', 'فرجي الكاشير إنو انبعت'])
+                .map((t, i) => `<span><i>${card ? '✓' : i + 1}</i>${t}</span>`).join('');
+            g('wish-usd').textContent = usd(d.wishUSD || d.totalUSD);
+            g('wish-lbp').textContent = d.wishUSD ? 'والباقي كاش: ' + lbp(d.wishCashLBP) : lbp(d.totalLBP);
             show('wish');
             return;
         }
 
-        // آخر 9 أصناف بس (الأحدث تحت ومضوّى)
-        const shown = items.slice(-9);
-        document.getElementById('list').innerHTML = shown.map((it, i) => `
-            <div class="row${i === shown.length - 1 ? ' last' : ''}">
-                <span class="n">${esc(it.name)}</span>
-                <span class="q">${esc(it.label || ('×' + (Number(it.qty) || 0)))}</span>
-                <span class="p">${lbp((Number(it.totalUSD) || 0) * (Number(d.rate) || 0))}</span>
-            </div>`).join('');
-
-        document.getElementById('sub').textContent = usd(d.subtotalUSD);
-        const disc = Number(d.discountUSD) || 0;
-        document.getElementById('disc-line').style.display = disc > 0.0001 ? 'flex' : 'none';
-        document.getElementById('disc').textContent = '-' + usd(disc);
-        const cut = disc > 0.0001 && d.subtotalUSD > 0, pct = cut ? +(disc / d.subtotalUSD * 100).toFixed(1) : 0;
-        document.getElementById('sub-t').textContent = cut ? 'قبل الحسم' : 'المجموع';
-        document.getElementById('disc-t').textContent = 'الحسم' + (pct > 0 ? ' \u2068' + pct + '%\u2069' : '');
-        document.getElementById('due-t').textContent = cut ? 'المطلوب بعد الحسم' : 'المطلوب';
-        const offers = Array.isArray(d.offers) ? d.offers : [];
-        document.getElementById('offers').innerHTML = offers.map(o => '🎁 ' + esc(o)).join('<br>');
-        document.getElementById('tot-lbp').textContent = lbp(d.totalLBP);
-        document.getElementById('tot-usd').textContent = usd(d.totalUSD);
-        document.getElementById('count').textContent = items.length + ' صنف';
         show('cart');
+        const disc = Number(d.discountUSD) || 0, cut = disc > 0.0001 && d.subtotalUSD > 0, pct = cut ? +(disc / d.subtotalUSD * 100).toFixed(1) : 0, pay = d.pay;
+        g('sub-line').style.display = g('disc-line').style.display = cut ? 'flex' : 'none';
+        g('saved').style.display = cut && !pay ? '' : 'none';
+        g('sub').textContent = usd(d.subtotalUSD);
+        g('disc').textContent = '-' + usd(disc);
+        g('disc-t').textContent = 'الحسم' + (pct > 0 ? ' \u2068' + pct + '%\u2069' : '');
+        g('saved').innerHTML = `🎉 وفّرت ${lira(disc * rate)}`;
+        g('due-t').textContent = cut ? 'المطلوب بعد الحسم' : 'المطلوب';
+        g('offers').innerHTML = (Array.isArray(d.offers) ? d.offers : []).map(o => '🎁 ' + esc(o)).join('<br>');
+        g('tot-lbp').innerHTML = `<bdi>${Math.round(Number(d.totalLBP) || 0).toLocaleString('en-US')}</bdi> <i>ل.ل</i>`;
+        g('tot-usd').textContent = usd(d.totalUSD);
+        g('count').textContent = count(items.length);
+        // 💵 الكاشير عم يكتب شو دفع الزبون
+        g('totals').classList.toggle('paying', !!pay);
+        g('pay').style.display = pay ? 'block' : 'none';
+        g('pay').className = pay && pay.shortLBP > 0 ? 'short' : '';
+        g('pay').innerHTML = pay ? `<div>دفعت<b><bdi>${esc(pay.paidText)}</bdi></b></div><div class="res">${pay.shortLBP > 0 ? `بعد ناقص<b>${lira(pay.shortLBP)}</b>` : pay.changeLBP > 0 ? `الباقي إلك<b><bdi>${esc(pay.changeText)}</bdi></b>` : '<b>✓ المبلغ مظبوط</b>'}</div>` : '';
+
+        // الأصناف آخر شي: منقيس كم سطر بيساع بعد ما انرسمت لوحة المجموع
+        const em = parseFloat(getComputedStyle(document.documentElement).fontSize), room = g('list').clientHeight, step = 6 * em;
+        const last = d.last >= 0 && d.last < items.length ? d.last : items.length - 1;
+        let fit = Math.max(1, Math.floor((room + .7 * em) / step));
+        if (items.length > fit) fit = Math.max(1, Math.floor((room - 3.1 * em) / step)); // مكان لسطر "وقبلهن"
+        const from = Math.max(0, Math.min(items.length - fit, last)), shown = items.slice(from, from + fit), hidden = items.length - shown.length;
+        g('list').innerHTML = (hidden > 0 ? `<div class="more">وكمان ${count(hidden)} بالفاتورة</div>` : '') + shown.map((it, i) => {
+            const total = Number(it.totalUSD) || 0, qty = Number(it.qty) || 0;
+            return `<div class="row${from + i === last ? ' last' : ''}"><span class="q"><bdi>${esc(it.label || '×' + Math.round(qty * 1000) / 1000)}</bdi></span>
+                <span class="n"><b>${esc(it.name)}</b>${!it.label && qty > 1 ? `<small>الواحدة ${lira(total / qty * rate)}</small>` : ''}</span>
+                <span class="p">${lira(total * rate)}<small class="num">${usd(total)}</small></span></div>`;
+        }).join('');
+    }
+
+    // 🎁 عروض المحل الشغّالة اليوم، وحدة ورا التانية وقت ما في زبون
+    function promo() {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(OFFERS) || '[]'); } catch (e) {}
+        const n = new Date(), today = [n.getFullYear(), String(n.getMonth() + 1).padStart(2, '0'), String(n.getDate()).padStart(2, '0')].join('-');
+        list = (Array.isArray(list) ? list : []).filter(o => o && o.active !== false && (o.productName || o.name) && !(o.startsAt && today < o.startsAt) && !(o.endsAt && today > o.endsAt));
+        const el = g('promo');
+        el.className = '';
+        if (!list.length) return;
+        const o = list[promoAt = (promoAt + 1) % list.length];
+        el.innerHTML = `<b><small>🎁 عرض اليوم</small>${esc(o.productName || o.name)}</b><strong>${o.type === 'percent' ? `خصم <bdi>${esc(o.percent)}%</bdi>` : `<bdi>${esc(o.qty)}</bdi> بـ <bdi>${usd(o.priceUSD)}</bdi>`}</strong>`;
+        void el.offsetWidth; // لترجع الحركة
+        el.className = 'on';
+    }
+    function tick() {
+        const now = new Date();
+        const h = now.getHours();
+        g('clock').innerHTML = `<bdi>${h % 12 || 12}:${String(now.getMinutes()).padStart(2, '0')}</bdi> ${h < 12 ? 'ص' : 'م'}`;
+        g('date').textContent = now.toLocaleDateString('ar-LB-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
     }
 
     window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) render(); });
-    setInterval(() => {
-        const c = document.getElementById('clock');
-        if (c) c.textContent = new Date().toLocaleString('ar-LB', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
-    }, 1000);
+    window.addEventListener('resize', render);
+    setInterval(tick, 1000);
+    setInterval(() => { if (g('idle').classList.contains('on')) promo(); }, 7000);
+    tick();
+    promo();
     render();
 </script>
 </body>

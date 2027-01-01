@@ -2051,15 +2051,29 @@ function openCustomerDisplay() {
     pushCustomerDisplay(true);
     showToast('🖥️ اسحب النافذة عالشاشة التانية واكبس F11 لتصير كاملة', 'info');
 }
+// شو كتب الكاشير بنافذة الدفع: "دفعت" و"الباقي إلك" بيطلعو للزبون دغري
+const cdPaid = (usd, lbp) => [usd > 0 ? '$' + (usd % 1 ? usd.toFixed(2) : usd) : '', lbp > 0 ? Math.round(lbp).toLocaleString('en-US') + ' ل.ل' : ''].filter(Boolean).join(' + ');
+function cdPayNow() {
+    if (document.getElementById('calcModal')?.style.display !== 'flex') return null;
+    const s = getCalcPaymentState();
+    if (!s.hasInput) return null;
+    const c = splitChange(s);
+    return { paidText: cdPaid(s.usdIn, s.lbpIn), shortLBP: s.shortLBP, changeLBP: s.changeLBP, changeText: changeText({ changeLBP: s.changeLBP, changeCashUSD: c.usd, changeCashLBP: c.lbp }) };
+}
+window.addEventListener('load', () => { // فتح نافذة الدفع أو سكّرت (Esc، زر، حفظ)
+    const m = document.getElementById('calcModal');
+    let was = '';
+    if (m) new MutationObserver(() => { if (m.style.display !== was) { was = m.style.display; pushCustomerDisplay(); } }).observe(m, { attributes: true, attributeFilter: ['style'] });
+});
 function pushCustomerDisplay(force) {
     if (!force && localStorage.getItem(T_LS.cdEnabled) !== '1') return;
     if (!force && (!cart || !cart.length) && Date.now() < cdThanksUntil) return;
     clearTimeout(cdTimer);
     cdTimer = setTimeout(() => {
-        const t = getCurrentInvoiceTotals(), d = dueTotals();
+        const t = getCurrentInvoiceTotals(), d = dueTotals(), before = d.prevUSD && (cart.length || billGroup.length) ? 1 : 0;
         tWrite(T_LS.cdData, {
-            type: 'cart', at: Date.now(), rate: xRate(), wish: document.getElementById('wishPayModal')?.style.display === 'flex', via: payVia, ...(w => w && w.short > 0 ? { wishUSD: w.received, wishCashLBP: w.cashLBP } : {})(document.getElementById('wishPayModal')?.style.display === 'flex' && getWishState()),
-            items: (d.prevUSD && (cart.length || billGroup.length) ? [{ name: billGroup.length ? `فواتير قبل (${billGroup.length})` : 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
+            type: 'cart', at: Date.now(), rate: xRate(), pay: cdPayNow(), last: lastAddedIndex >= 0 && lastAddedIndex < cart.length ? lastAddedIndex + before : -1, wish: document.getElementById('wishPayModal')?.style.display === 'flex', via: payVia, ...(w => w && w.short > 0 ? { wishUSD: w.received, wishCashLBP: w.cashLBP } : {})(document.getElementById('wishPayModal')?.style.display === 'flex' && getWishState()),
+            items: (before ? [{ name: billGroup.length ? `فواتير قبل (${billGroup.length})` : 'الفاتورة السابقة', qty: 1, label: '', totalUSD: d.prevUSD }] : []).concat((cart || []).map(i => ({ name: i.name || '', qty: i.qty, label: i.scaleLabel || '', totalUSD: xRound2((Number(i.price) || 0) * (Number(i.qty) || 0)) }))),
             subtotalUSD: t.subtotal + d.prevUSD, discountUSD: t.totalDiscountUSD, totalUSD: d.totalUSD, totalLBP: d.totalLBP,
             offers: (t.offerLines || []).map(o => `${o.name}: ${o.label}`)
         });
@@ -2067,11 +2081,14 @@ function pushCustomerDisplay(force) {
 }
 function pushCustomerDisplayThanks(totalLBP, totalUSD, meta) {
     if (localStorage.getItem(T_LS.cdEnabled) !== '1') return;
-    cdThanksUntil = Date.now() + 8000;
+    const change = meta && meta.changeLBP || 0;
+    cdThanksUntil = Date.now() + (change > 0 ? 12000 : 8000);
     clearTimeout(cdTimer);
     tWrite(T_LS.cdData, {
         type: 'thanks', at: Date.now(), totalLBP, totalUSD,
-        changeLBP: meta && meta.changeLBP || 0, changeText: meta && meta.changeLBP > 0 ? changeText(meta) : '', debtUSD: meta && meta.debtUSD || 0
+        paidText: meta ? cdPaid(Number(meta.receivedCashUSD) || (meta.receivedLBP > 0 ? 0 : Number(meta.receivedUSD) || 0), Number(meta.receivedLBP) || 0) : '',
+        savedUSD: cart && cart.length ? getCurrentInvoiceTotals().totalDiscountUSD : 0,
+        changeLBP: change, changeText: meta && meta.changeLBP > 0 ? changeText(meta) : '', debtUSD: meta && meta.debtUSD || 0
     });
 }
 

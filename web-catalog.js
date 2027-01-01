@@ -65,7 +65,10 @@
 
     function emit(partial) {
         if (state.stopped || !state.onProducts) return;
-        try { state.onProducts(Array.from(state.map.values()), !!partial); } catch (e) { console.error(e); }
+        // المتوفر بس (بيلزم كمان للكتالوجات القديمة المحفوظة عالأجهزة)
+        const all = Array.from(state.map.values());
+        const list = global.ProductSync && ProductSync.availableForWeb ? ProductSync.availableForWeb(all) : all;
+        try { state.onProducts(list, !!partial); } catch (e) { console.error(e); }
     }
     function status(s, info) { if (state.onStatus) try { state.onStatus(s, info); } catch (e) {} }
 

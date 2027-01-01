@@ -272,6 +272,21 @@
     const WEB_DROP_KEYS = new Set(['syncAt', 'lastUpdated', 'lastCountedAt', 'lastCountedBy', 'lastCount', 'minStock',
         'soldCount', 'damagedCount', 'firestoreDocId', 'stockWh', 'whCountedAt', 'whCountedBy', 'pushNotifiedPrice', 'adminEditId']);
 
+    /** الأصناف اللي الزبون بيقدر يطلبها هلق: إلها مخزون، أو حبة كرتونتها متوفرة (نفس حساب getTotalAvailablePieces بـ index.js) */
+    function availableForWeb(list) {
+        const n = v => Math.max(0, Number(v) || 0), boxes = new Map();
+        list.forEach(p => {
+            const k = String(p.linkedPieceId || '').trim();
+            if (k && p.unitType === 'box' && n(p.stock) > 0 && n(p.piecesPerBox) > 0 && !boxes.has(k)) boxes.set(k, p);
+        });
+        return list.filter(p => {
+            if (p.isOutOfStock) return false;
+            if (n(p.stock) > 0) return true;
+            const box = boxes.get(String(p.id).trim()) || (p.barcode && boxes.get(String(p.barcode).trim()));
+            return Boolean(box && !box.isOutOfStock);
+        });
+    }
+
     /** نسخة الصنف اللي بتنعرض للزوار: بلا سعر الكلفة/الربح/المورّد وبلا حقول داخلية */
     function compactForWeb(p) {
         const out = {};
@@ -333,7 +348,8 @@
             const top = []; let topBytes = 0; // أول 60 صنف بينحطّوا جوّا الوصف نفسه: الزبون بيشوفهم من أول قراءة
             // الأجدد أول: أول دفعة بتوصل للزبون هي نفسها اللي بتبيّن بأول الصفحة
             const born = p => toMillis(p.createdAt) || 0;
-            const all = Array.from(state.map.values()).sort((a, b) => born(b) - born(a));
+            // الموقع بيعرض المتوفر بس: كتالوج أصغر بكتير وأسرع
+            const all = availableForWeb(Array.from(state.map.values())).sort((a, b) => born(b) - born(a));
             const side = all.filter(isBigInline).length > 150 ? 220 : 360; // صور كتيرة = أصغر، حتى يضل الموقع سريع
             for (const p of all) {
                 const slim = compactForWeb(p);
@@ -371,7 +387,8 @@
                 v: WEB_CATALOG_VERSION,
                 chunks: chunks.length,
                 top: '[' + top.join(',') + ']',
-                count: all.length,
+                count: state.map.size, // كل أصناف المحل: autoWebCatalog بيقارن عليه إذا تغيّر شي
+                shown: all.length,
                 bytes: totalBytes,
                 builtAtMs,
                 builtAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -385,8 +402,8 @@
                 for (let i = 0; i < (old.prevChunks || 0); i++) del.delete(settings.doc(WEB_CHUNK_PREFIX + old.prevBuildId + '_' + i));
                 await withTimeout(del.commit(), 30000, 'catalog cleanup').catch(e => console.warn('[ProductSync] تنظيف الكتالوج القديم', e));
             }
-            console.info(`[ProductSync] كتالوج الموقع: ${state.map.size} صنف في ${chunks.length} أجزاء (${Math.round(totalBytes / 1024)}KB)`);
-            return { count: state.map.size, chunks: chunks.length, bytes: totalBytes };
+            console.info(`[ProductSync] كتالوج الموقع: ${all.length} صنف متوفر من ${state.map.size} في ${chunks.length} أجزاء (${Math.round(totalBytes / 1024)}KB)`);
+            return { count: all.length, total: state.map.size, chunks: chunks.length, bytes: totalBytes };
         } finally {
             webBuilding = false;
         }
@@ -692,6 +709,7 @@
 
         /** كتالوج الموقع للزوار */
         buildWebCatalog,
+        availableForWeb,
         autoWebCatalog,
         compactForWeb,
         get webCatalogMeta() { return webMeta; },

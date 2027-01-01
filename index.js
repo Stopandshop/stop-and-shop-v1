@@ -362,6 +362,15 @@ function qpBeep(ok) {
     try { if (navigator.vibrate) navigator.vibrate(ok ? 50 : [60, 50, 60]); } catch (e) {}
 }
 
+// الزبون ما بيشوف زر قسم ما فيه ولا صنف متوفر. الإدارة بتشوف كل الأقسام
+function showUsedCategories() {
+    document.querySelectorAll('.categories button').forEach(b => {
+        const c = (/filterByCategory\('([^']+)'/.exec(b.getAttribute('onclick') || '') || [])[1];
+        if (!c || c === 'الكل') return;
+        b.style.display = isAdmin || products.some(p => String(p.category || '').includes(c.trim())) ? '' : 'none';
+    });
+}
+
 let catalogPartial = false;   // وصلت أول دفعة بس، والباقي عم يكمّل
 let shownFirst = null;        // اللي شافهن الزبون من أول دفعة: بيضلوا محلهن لما يكمّل الباقي
 function applyProductsList(list, partial = false) {
@@ -407,6 +416,8 @@ function applyProductsList(list, partial = false) {
             if (count > displayedProductsCount) { displayedProductsCount = count; displayProducts(activeFilteredProducts.slice(0, count)); }
         } else displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
         shownFirst = partial ? new Set(products.slice(0, count).map(p => p.id)) : shownFirst;
+
+        if (!partial) showUsedCategories();
 
         // إخفاء منطقة التحميل بعد ثانية واحدة من الاكتمال
         if (!partial) setTimeout(() => {
@@ -1025,7 +1036,11 @@ function syncCartWithShop() {
     const lbp = usd => (Math.round(usd * (Number(exchangeRate) || 89500) / 500) * 500).toLocaleString('en-US') + ' ل.ل';
     cart = cart.filter(item => {
         const p = productOfCartItem(item);
-        if (!p) return true; // بعدو ما نزل، أو مش بالكتالوج: المحل بيشوفو بالطلب
+        if (!p) {
+            if (catalogPartial || productsSource !== 'web') return true; // بعدو ما نزل: منستنى
+            // الموقع بيعرض المتوفر بس، فاللي مش موجود يعني خلص
+            cartNotes.push(`«${item.name}» مش متوفر هلق، شلناه من السلة`); changed = true; return false;
+        }
         const room = getTotalAvailablePieces(p);
         if (room <= 0) { cartNotes.push(`«${item.name}» خلص من المحل، شلناه من السلة`); changed = true; return false; }
         const qty = Number(item.quantity || item.qty || 1);
@@ -2457,7 +2472,7 @@ function siteScanOnCode(raw, sure) {
         if (!sure) return;                              // مرات بتنقرا صورة غلط: ما منقول "مش موجود" إلا إذا متأكدين
         siteScan.missCode = code;
         qpBeep(false);
-        siteScanHint(`❌ هالصنف مش موجود بالموقع <b dir="ltr">${escapeHtml(code)}</b>`, true);
+        siteScanHint(`❌ هالصنف مش متوفر هلق <b dir="ltr">${escapeHtml(code)}</b>`, true);
     }
     clearTimeout(siteScan.missTimer);
     siteScan.missTimer = setTimeout(() => { siteScan.missCode = ''; siteScanHint(''); }, 2500);
@@ -3322,6 +3337,9 @@ function displayProducts(productsList) {
     const nameCount = {};
     uniqueProducts.forEach(p => { const k = String(p.name || '').trim().toLowerCase(); nameCount[k] = (nameCount[k] || 0) + 1; });
 
+    if (!uniqueProducts.length && !isAdmin && productsSource === 'web' && !catalogPartial) {
+        container.innerHTML = '<p style="grid-column:1/-1;width:100%;text-align:center;padding:40px 16px;color:#64748b;font-weight:bold;">ما في أصناف متوفرة هون هلق. جرّب اسم تاني أو قسم تاني.</p>';
+    }
     uniqueProducts.forEach(product => {
         const priceLBP = (parseFloat(product.price) || 0) * exchangeRate;
 

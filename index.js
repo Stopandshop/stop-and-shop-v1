@@ -1092,6 +1092,15 @@ function showOrderStatus(text, waUrl) {
     box.innerHTML = text ? escapeHtml(text) + (waUrl ? `<a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener">💬 ابعتو عالواتساب</a>` : '') : '';
 }
 
+// الزبون إجا من تطبيق «يا سريع» (‎?from=yasaree): منكتبها بملاحظات الطلب، وبتضل لحد ما يسكّر الصفحة
+const fromYaSaree = (() => {
+    const now = new URLSearchParams(location.search).get('from') === 'yasaree';
+    try {
+        if (now) sessionStorage.setItem('stopshop_from', 'yasaree');
+        return now || sessionStorage.getItem('stopshop_from') === 'yasaree';
+    } catch (e) { return now; }
+})();
+
 async function checkout() {
     if (orderSending || cart.length === 0) return;
     const val = id => String(document.getElementById(id)?.value || '').trim();
@@ -1116,7 +1125,7 @@ async function checkout() {
     const customerLocation = val('location-url').slice(0, 300), typedAddress = val('customer-address').slice(0, 300);
     if (!typedAddress && !customerLocation) return cartFieldError(field('customer-address'), 'اكتب عنوانك، أو اكبس الزر الأخضر ليتحدّد موقعك');
     const manualAddress = typedAddress || 'الموقع عالخريطة 📍';
-    const orderNotes = val('order-notes').slice(0, 500);
+    const orderNotes = [fromYaSaree ? '🛵 عن طريق يا سريع يا جنوب' : '', val('order-notes')].filter(Boolean).join(' — ').slice(0, 500);
     try {
         localStorage.setItem('stopshop_customer_phone', customerPhone);
         if (typedAddress) localStorage.setItem('stopshop_customer_address', typedAddress);

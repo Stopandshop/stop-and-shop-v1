@@ -128,7 +128,7 @@
         </div>
     </div>
 
-    <div class="top-bar">توصيل مجاني للطلبات فوق 50 دولار! 🔥</div>
+    <div class="top-bar">منوصّل للنبطية وبلداتها 🛵 السعر حسب البلدة</div>
 
     <header>
         <div class="header-container">
@@ -629,7 +629,7 @@
             <button class="story-item" type="button" onclick="openShopStory(2)"><span class="story-ring"><span class="story-art story-snacks">🍿<b>YUMMY</b></span></span><span>سناكات لذيذة</span></button>
             <button class="story-item" type="button" onclick="openShopStory(3)"><span class="story-ring"><span class="story-art story-home">🧼<b>HOME</b></span></span><span>للبيت والعائلة</span></button>
             <button class="story-item" type="button" onclick="openShopStory(4)"><span class="story-ring"><span class="story-art story-rewards">🎁<b>POINTS</b></span></span><span>نقاط ومكافآت</span></button>
-            <button class="story-item" type="button" onclick="openShopStory(5)"><span class="story-ring"><span class="story-art story-delivery">🚚<b>FREE</b></span></span><span>التوصيل</span></button>
+            <button class="story-item" type="button" onclick="openShopStory(5)"><span class="story-ring"><span class="story-art story-delivery">🚚<b>FAST</b></span></span><span>التوصيل</span></button>
         </div>
     </section>
 
@@ -641,13 +641,6 @@
             <div class="story-viewer-footer">كل يوم… شيء جديد بانتظارك ❤️</div>
         </div>
     </div>
-
-    <div id="reward-section" style="padding: 15px; background: #fff; border: 1px solid #ddd; border-radius: 10px; margin: 10px 0; text-align: center;">
-    <p id="reward-message" style="font-weight: bold; color: #333;">أضف منتجات بقيمة <span id="remaining-amount" style="color: #e74c3c;">$50</span> للحصول على توصيل مجاني! 🚚</p>
-    <div style="width: 100%; background: #eee; height: 12px; border-radius: 6px; margin-top: 8px; overflow: hidden;">
-        <div id="reward-progress-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #e74c3c, #f1c40f); transition: width 0.5s ease;"></div>
-    </div>
-</div>
 
 <div id="offers-banner" style="display: block; margin: 25px 0; padding: 0 10px;">
     <h3 style="color: #e74c3c; text-align: right; margin-bottom: 12px; font-weight: bold; font-size: 1.3rem;">
@@ -685,7 +678,7 @@ const stopShopStories = [
   {emoji:'🍿',tag:'SNACK TIME',title:'وقت السناكات',text:'دلّل نفسك بشيء لذيذ. اكتشف تشكيلة السكاكر والتسالي.',theme:'snack'},
   {emoji:'🧼',tag:'HOME ESSENTIALS',title:'كل ما يحتاجه بيتك',text:'احتياجات البيت والعائلة في مكان واحد وبخطوات تسوّق سهلة.',theme:'home'},
   {emoji:'🎁',tag:'LOYALTY CLUB',title:'كل مشترياتك لها قيمة',text:'تابع رصيد نقاطك واستفد من مكافآت برنامج الولاء.',theme:'reward'},
-  {emoji:'🚚',tag:'DELIVERY',title:'طلبك لباب بيتك',text:'أضف مشترياتك إلى السلة وتابع حد التوصيل المجاني الظاهر في الموقع.',theme:'delivery'}
+  {emoji:'🚚',tag:'DELIVERY',title:'طلبك لباب بيتك',text:'أضف مشترياتك إلى السلة واختار بلدتك، بيبيّن سعر التوصيل والمجموع قبل ما تبعت الطلب.',theme:'delivery'}
 ];
 function openShopStory(index) {
   const story = stopShopStories[index]; if (!story) return;
@@ -1098,9 +1091,6 @@ window.startStaffDisplayListener = function() {
     .cd-head small { color: #8a8a95; font-weight: 700; }
     .cd-close { width: 38px; height: 38px; border-radius: 50%; border: 0; background: #f1f1f4; font-size: 1.1rem; cursor: pointer; color: #333; }
     .cd-body { flex: 1; overflow-y: auto; padding: 12px 14px 18px; -webkit-overflow-scrolling: touch; }
-    .cd-ship { background: #fff; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; font-size: .88rem; font-weight: 700; color: #333; border: 1px solid #f0e3e6; }
-    .cd-ship-bar { height: 7px; background: #eee; border-radius: 99px; margin-top: 7px; overflow: hidden; }
-    .cd-ship-bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg,#970019,#ed2947); transition: width .4s ease; }
     .cd-item { display: flex; gap: 10px; align-items: center; background: #fff; border-radius: 14px; padding: 9px; margin-bottom: 8px; box-shadow: 0 2px 8px rgba(20,20,30,.04); }
     .cd-img { width: 58px; height: 58px; border-radius: 12px; object-fit: contain; background: #f6f6f8; flex-shrink: 0; }
     .cd-info { flex: 1; min-width: 0; }
@@ -1167,10 +1157,6 @@ window.startStaffDisplayListener = function() {
     </div>
 
     <div class="cd-body">
-        <div class="cd-ship" id="cart-ship">
-            <span id="cart-ship-msg">🚚 توصيل مجاني فوق $50</span>
-            <div class="cd-ship-bar"><i id="cart-ship-bar"></i></div>
-        </div>
 
         <div id="cart-notes" style="display:none;"></div>
         <div id="cart-items-list"></div>

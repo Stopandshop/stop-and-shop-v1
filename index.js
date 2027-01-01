@@ -557,7 +557,6 @@ function updateCartCount() {
 }
 
 // 🚚 سعر التوصيل حسب البلدة والمسافة: نفس بلدات وأسعار تطبيق «يا سريع» (بتتغيّر من هونيك مع سعر البنزين)
-const FREE_DELIVERY_USD = 50;
 const deliveryRates = { list: [], asked: false };
 let deliveryArea = '';
 try {
@@ -591,32 +590,31 @@ async function loadDeliveryRates() {
     } catch (e) { console.warn('delivery rates', e); deliveryRates.asked = false; }
 }
 // fee = null: السعر بعدو مش معروف (ما اختار بلدة، أو بلدتو برّا اللائحة)
-function deliveryQuote(totalUsd) {
+function deliveryQuote() {
     const a = deliveryRates.list.find(x => x.id === deliveryArea);
     const other = deliveryArea === 'other';
-    const free = totalUsd >= FREE_DELIVERY_USD;
-    return { chosen: Boolean(a || other), name: a ? a.name : '', other, free, fee: free ? 0 : a ? a.fee : null };
+    return { chosen: Boolean(a || other), name: a ? a.name : '', other, fee: a ? a.fee : null };
 }
 function pickDeliveryArea(id) {
     deliveryArea = id;
     try { localStorage.setItem('stopshop_area', id); } catch (e) {}
     renderCartItems();
 }
-function renderDelivery(totalUsd, goodsLbp) {
-    const q = deliveryQuote(totalUsd), money = n => n.toLocaleString('en-US') + ' ل.ل';
+function renderDelivery(goodsLbp) {
+    const q = deliveryQuote(), money = n => n.toLocaleString('en-US') + ' ل.ل';
     const sel = document.getElementById('delivery-area');
-    const key = JSON.stringify([deliveryRates.list, q.free]);
+    const key = JSON.stringify(deliveryRates.list);
     if (sel && sel.dataset.key !== key) {
         sel.dataset.key = key;
         sel.innerHTML = '<option value="">اختار بلدتك ليبيّن سعر التوصيل</option>' +
-            deliveryRates.list.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}${q.free ? '' : ' — ' + money(a.fee)}</option>`).join('') +
+            deliveryRates.list.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)} — ${money(a.fee)}</option>`).join('') +
             '<option value="other">بلدة تانية (منخبّرك بالسعر)</option>';
     }
     if (sel) sel.value = q.chosen ? deliveryArea : '';
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
     set('cart-goods', money(goodsLbp));
     set('cart-fee-label', 'التوصيل' + (q.name ? ' إلى ' + q.name : ''));
-    set('cart-fee', q.free ? 'مجاني 🎉' : q.fee != null ? money(q.fee) : q.other ? 'منخبّرك بالسعر' : 'اختار بلدتك');
+    set('cart-fee', q.fee != null ? money(q.fee) : q.other ? 'منخبّرك بالسعر' : 'اختار بلدتك');
     set('cart-total-label', q.fee != null ? 'المجموع' : 'المجموع بلا توصيل');
     return q.fee || 0;
 }
@@ -670,7 +668,7 @@ function renderCartItems() {
     }
 
     const goodsLbp = toLbp(totalUsd);
-    const feeLbp = isAdmin ? 0 : renderDelivery(totalUsd, goodsLbp);
+    const feeLbp = isAdmin ? 0 : renderDelivery(goodsLbp);
     const totalLbp = goodsLbp + feeLbp;
     if (cart.length) loadDeliveryRates();
     const setText = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
@@ -683,18 +681,6 @@ function renderCartItems() {
     if (details) details.style.display = cart.length ? '' : 'none';
     const foot = document.getElementById('cart-foot');
     if (foot) foot.style.display = cart.length ? '' : 'none';
-
-    // شريط التوصيل المجاني جوّا السلة
-    const goal = FREE_DELIVERY_USD;
-    const bar = document.getElementById('cart-ship-bar');
-    const msg = document.getElementById('cart-ship-msg');
-    if (bar) bar.style.width = Math.min(100, (totalUsd / goal) * 100) + '%';
-    if (bar) bar.style.background = totalUsd >= goal ? '#16a34a' : '';
-    if (msg) msg.innerHTML = totalUsd >= goal
-        ? '🎉 <span style="color:#16a34a;">مبروك! التوصيل عنّا مجاناً</span>'
-        : totalUsd > 0
-            ? `🚚 باقي <span style="color:#c8102e;">$${(goal - totalUsd).toFixed(2)}</span> وبيصير التوصيل مجاني`
-            : '🚚 توصيل مجاني للطلبات فوق $50';
 
     renderCartNotes();
 
@@ -1216,13 +1202,13 @@ async function checkout() {
     }
 
     const goodsUsd = Math.round(cart.reduce((s, it) => s + (Number(it.price) || 0) * Number(it.quantity || it.qty || 1), 0) * 100) / 100;
-    const ship = deliveryQuote(goodsUsd);
+    const ship = deliveryQuote();
     if (!ship.chosen) return cartFieldError(field('delivery-area'), 'اختار بلدتك حتى تعرف سعر التوصيل');
     const customerLocation = val('location-url').slice(0, 300), typedAddress = val('customer-address').slice(0, 300);
     if (!typedAddress && !customerLocation) return cartFieldError(field('customer-address'), 'اكتب عنوانك، أو اكبس الزر الأخضر ليتحدّد موقعك');
     const manualAddress = [ship.name, typedAddress || 'الموقع عالخريطة 📍'].filter(Boolean).join('، ').slice(0, 300);
     const goodsLbp = Math.round(goodsUsd * (Number(exchangeRate) || 89500) / 500) * 500;
-    const shipNote = ship.free ? '🚚 التوصيل مجاني' : ship.fee != null
+    const shipNote = ship.fee != null
         ? `🚚 التوصيل إلى ${ship.name}: ${ship.fee.toLocaleString('en-US')} ل.ل، المجموع مع التوصيل: ${(goodsLbp + ship.fee).toLocaleString('en-US')} ل.ل`
         : '🚚 بلدة برّا اللائحة: لازم نخبّر الزبون بسعر التوصيل';
     const orderNotes = [fromYaSaree ? '🛵 عن طريق يا سريع يا جنوب' : '', shipNote, val('order-notes')].filter(Boolean).join(' — ').slice(0, 500);
@@ -2388,37 +2374,8 @@ function showProgress(percent) {
     }
 }
 // --- دالة تحفيز الزبون الجديدة (شريط الـ 50$) ---
-function updateRewardProgress() {
-    // حساب إجمالي السلة الحالية
-    const totalUsd = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    const goal = 50;
-    const progressBar = document.getElementById('reward-progress-bar'); // تأكد أن الـ ID مطابق في الـ HTML
-    const rewardMsg = document.getElementById('reward-message');
-
-    if (!progressBar || !rewardMsg) return;
-
-    let percentage = Math.min((totalUsd / goal) * 100, 100);
-    progressBar.style.width = percentage + "%";
-
-    if (totalUsd === 0) {
-        rewardMsg.innerHTML = `أضف بضاعة بـ <span style="color:#e74c3c">$${goal}</span> لتاخد توصيل مجاني! 🚚`;
-        progressBar.style.background = "#e74c3c";
-    } else if (totalUsd < goal) {
-        const diff = (goal - totalUsd).toFixed(2);
-        rewardMsg.innerHTML = `باقي لك <span style="color:#e74c3c">$${diff}</span> بس وبتربح التوصيل المجاني! 😍`;
-        progressBar.style.background = "linear-gradient(90deg, #e74c3c, #f1c40f)";
-        sessionStorage.removeItem('reward_celebrated'); // إعادة السماح بالاحتفال إذا نقص المبلغ
-    } else {
-        rewardMsg.innerHTML = `<span style="color:#27ae60">🎉 مبروك! طلبيتك صارت مؤهلة للتوصيل المجاني!</span>`;
-        progressBar.style.background = "#27ae60";
-        
-        // إطلاق الاحتفال لمرة واحدة فقط عند الوصول للهدف
-        if (!sessionStorage.getItem('reward_celebrated')) {
-            if (typeof launchConfetti === "function") launchConfetti();
-            sessionStorage.setItem('reward_celebrated', 'true');
-        }
-    }
-}
+// انلغى التوصيل المجاني (كان فوق $50). الاسم باقي لأنو بينستدعى من كذا محل
+function updateRewardProgress() {}
 // =========================================================
 // 📷 سكانر الباركود بالموقع (الأيقونة الحمرا بخانة البحث). القراءة نفسها بملف barcode-reader.js
 // =========================================================

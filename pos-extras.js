@@ -1191,10 +1191,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && we
 function renderWebOrdersState() {
     const el = document.getElementById('web-orders-state');
     if (!el) return;
-    el.style.color = webOrdersLive ? '#15803d' : '#b45309';
+    el.style.color = webOrdersLive ? '#86efac' : '#fcd34d';
     el.textContent = webOrdersLive
         ? '🟢 متصل: أي استلام من التلفون أو من جهاز تاني بيبيّن هون لحالو'
-        : `🟠 عم نتصل بالسيرفر... ${webOrdersAt ? 'هيدي اللائحة من الساعة ' + new Date(webOrdersAt).toLocaleTimeString('ar-LB', { hour: 'numeric', minute: '2-digit' }) : 'ممكن اللائحة تكون قديمة'}`;
+        : `🟠 عم نتصل بالسيرفر... ${webOrdersAt ? 'هيدي اللائحة من الساعة ' + mgTime(webOrdersAt) : 'ممكن اللائحة تكون قديمة'}`;
 }
 
 // الطلبات من السحابة + اللي قبلناه عالجهاز ولسا ما انرفع
@@ -1203,7 +1203,6 @@ function applyWebOrders() {
     window.webRecentOrders = window.OrderStatus ? OrderStatus.overlay(webOrdersRaw) : webOrdersRaw;
     webPendingOrders = window.webRecentOrders.filter(showsInWebOrders);
     updateWebOrdersBadge();
-    if (document.getElementById('cashierDeliveries')) renderCashierDeliveries();
     if (document.getElementById('webOrdersModal')) renderWebOrders();
 }
 window.onOrderQueueChanged = applyWebOrders;
@@ -1347,32 +1346,6 @@ function showNotifPermissionHint() {
     (document.querySelector('.billing-top') || document.body).appendChild(b); // بالشكل الجديد بيقعد جوّا اللوحة، فما بيغطّي المجموع
 }
 
-// 🛵 التوصيل الجاري على الكاشير (نفس آخر 20 طلب اللي الكاشير أصلاً عم يراقبها — بلا قراءات زيادة)
-function openCashierDeliveries() {
-    if (!window.OrderStatus) { alert('ملف order-status.js ناقص'); return; }
-    xModal('cashierDeliveries', '🛵 التوصيل الجاري', `
-        <div id="cashier-deliveries-list"><p style="text-align:center;">⏳...</p></div>
-        <p style="font-size:.8rem;color:#64748b;">💡 كل كبسة بتوصّل إشعار للزبون وبتتغيّر صفحة "تتبّع طلبي" عندو. مشاركة موقع السائق من تلفون السائق (من الموقع).</p>`, 680);
-    refreshWebOrders();
-    renderCashierDeliveries();
-}
-function renderCashierDeliveries() {
-    const box = document.getElementById('cashier-deliveries-list');
-    if (!box || !window.OrderStatus) return;
-    OrderStatus.renderActiveList(box, webOrdersRaw);
-}
-
-function openWebOrdersModal() {
-    stopOrderAlarm();
-    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
-    xModal('webOrdersModal', '🌐 طلبات الموقع', `
-        <button type="button" onclick="xCloseModal('webOrdersModal');openCashierDeliveries()" style="${X_BTN}background:#2563eb;width:100%;margin-bottom:10px;padding:10px;">🛵 التوصيل الجاري (قبول، تجهيز، بالطريق، وصل)</button>
-        <div id="web-orders-state" style="font-size:.82rem;font-weight:700;margin-bottom:8px;"></div>
-        <div id="web-orders-list"></div>`, 820);
-    refreshWebOrders();
-    renderWebOrders();
-}
-
 // قبول من الكاشير، أو خصم لطلب انقبل قبل ما يصير الخصم لحالو
 async function takeWebOrder(btn, docId, received) {
     btn.disabled = true;
@@ -1386,48 +1359,6 @@ async function takeWebOrder(btn, docId, received) {
         }
     } catch (e) { alert('⚠️ ما انخصم المخزون: ' + OrderStatus.errorText(e)); }
     btn.disabled = false;
-}
-
-function renderWebOrders() {
-    const box = document.getElementById('web-orders-list');
-    if (!box) return;
-    renderWebOrdersState();
-    if (!webPendingOrders.length) {
-        box.innerHTML = '<p style="text-align:center;color:#64748b;padding:20px;">✓ ما في طلبات جديدة</p>';
-        return;
-    }
-    box.innerHTML = webPendingOrders.map(o => {
-        const items = Array.isArray(o.items) ? o.items : [];
-        const total = Number(o.total || o.totalPrice) || 0;
-        const loc = String(o.customerLocation || '');
-        const locOk = /^https:\/\/[^\s"'<>]+$/.test(loc);
-        const t = o.timestamp && o.timestamp.toDate ? o.timestamp.toDate() : (o.date && o.date.toDate ? o.date.toDate() : null);
-        const got = webOrderReceived(o), deducted = !isPendingWebOrder(o);
-        const step = o.delivery && o.delivery.status, info = step && step !== 'accepted' && window.OrderStatus && OrderStatus.STEPS[step];
-        const banner = !got ? '' : `<div class="web-order-got" style="background:#dcfce7;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:800;">✅ تم استلام الطلب${info ? ` · ${info.icon} ${info.label}` : ''}${o.waitingUpload ? '<br><small style="color:#92400e;">⏳ محفوظ عالجهاز. بيترفع وبينخصم المخزون لحالو. صفحة التتبّع عند الزبون بتتحدّث وقتها، فابعتلو واتساب.</small>' : deducted ? '' : '<br><small style="color:#92400e;">⚠️ لسا ما انخصم من المخزون: اكبس «خصم المخزون»</small>'}</div>`;
-        return `<div style="border:1px solid ${got ? '#86efac' : '#bfdbfe'};background:${got ? '#f7fef9' : '#f8fbff'};border-radius:10px;padding:10px;margin-bottom:10px;">
-            ${banner}
-            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                <b>🧾 ${xEsc(o.orderId || o.docId)} — <span style="color:#2563eb;">$${total.toFixed(2)}</span> <small>(${xLBP(total).toLocaleString()} ل.ل)</small></b>
-                <span style="color:#64748b;font-size:.85rem;">${t ? xFmtDate(t) : ''}</span>
-            </div>
-            <div style="font-size:.88rem;margin:4px 0;">
-                📱 <b style="direction:ltr;display:inline-block;">${xEsc(o.customerPhone || '-')}</b>
-                ${o.payment ? ` · 💳 ${xEsc(o.payment)}` : ''}
-                ${o.deliveryDate || o.deliveryTime ? ` · 🚚 ${xEsc(o.deliveryDate || '')} ${xEsc(o.deliveryTime || '')}` : ''}
-            </div>
-            ${o.manualAddress ? `<div style="font-size:.88rem;">📍 ${xEsc(o.manualAddress)}</div>` : ''}
-            ${o.orderNotes ? `<div style="font-size:.88rem;color:#92400e;">📝 ${xEsc(o.orderNotes)}</div>` : ''}
-            <div style="font-size:.86rem;margin:6px 0;background:#fff;border-radius:8px;padding:6px 8px;border:1px solid #e2e8f0;">
-                ${items.map(it => `• ${xEsc(it.name)} × ${Number(it.quantity || it.qty) || 1} — $${((Number(it.price) || 0) * (Number(it.quantity || it.qty) || 1)).toFixed(2)}`).join('<br>')}
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                ${o.customerPhone ? `<a href="${xEsc(xWhatsAppUrl(o.customerPhone, `مرحبا 👋 وصلنا طلبك ${o.orderId ? '#' + o.orderId : ''} من Stop & Shop 🛒 وعم نجهّزو.`))}" target="_blank" rel="noopener" style="${X_BTN}background:#25D366;text-decoration:none;">📲 واتساب الزبون</a>` : ''}
-                ${locOk ? `<a href="${xEsc(loc)}" target="_blank" rel="noopener noreferrer" style="${X_BTN}background:#0ea5e9;text-decoration:none;">🗺️ الموقع</a>` : ''}
-                ${deducted ? '' : `<button type="button" onclick="takeWebOrder(this, ${xEsc(JSON.stringify(o.docId))}, ${got})" style="${X_BTN}background:${got ? '#1e293b' : '#16a34a'};">${got ? '📦 خصم المخزون' : '✅ قبول الطلب'}</button>`}
-            </div>
-        </div>`;
-    }).join('') + '<p style="font-size:.8rem;color:#64748b;">💡 قبول الطلب بيخصم المخزون وبيحسب النقاط لحالو. ما تبيعو كمان مرة عالكاشير حتى ما ينخصم مرتين.</p>';
 }
 
 // ============================================================
@@ -1583,64 +1514,6 @@ function rememberWsPrices(who, discountPercent) {
 }
 
 let wsInfo = { id: '', sales: [] };
-async function openWsInfo(id) {
-    const c = wsById(id);
-    if (!c) return;
-    wsInfo = { id: c.id, sales: null };
-    document.getElementById('ws-pick').style.display = document.getElementById('ws-form').style.display = 'none';
-    document.getElementById('ws-info').style.display = 'block';
-    renderWsInfo();
-    const all = await InvoiceStore.list(new Date(Date.now() - 400 * 864e5), null, 50000);
-    if (wsInfo.id !== c.id) return;
-    const name = c.name.trim().toLowerCase(), key = wsKeyOf(c);
-    // فواتير الجملة، وكمان اللي انكتبت عليه بالدين كبيع عادي
-    const onDebt = s => s.debt && s.debt.amountUSD > 0 && ((s.debt.phone && wsKeyOf({ phone: s.debt.phone }) === key) || (s.debt.name && xNormName(s.debt.name) === xNormName(c.name)));
-    const mine = all.filter(s => !s.isRefund && !s.voided && (onDebt(s) || s.saleType === 'wholesale' && (String(s.wholesaleName || (s.wholesaleCustomer && s.wholesaleCustomer.name) || '').trim().toLowerCase() === name || (s.customerPhone && wsKeyOf({ phone: s.customerPhone }) === key))));
-    const nums = new Set(mine.map(s => s.invoiceNumber)), back = all.filter(s => s.isRefund && nums.has(s.refundOf));
-    // فاتورة انلغت: إلغاؤها بيشيلها كلها
-    const gone = new Set(back.filter(s => String(s.invoiceNumber).startsWith('VOID-')).map(s => s.refundOf));
-    wsInfo.sales = mine.filter(s => !gone.has(s.invoiceNumber));
-    wsInfo.back = back.filter(s => !gone.has(s.refundOf)).reduce((n, s) => n + Math.abs(Number(s.totalUSD) || 0), 0);
-    renderWsInfo();
-}
-function renderWsInfo() {
-    const c = getSavedWholesaleCustomers().find(x => x.id === wsInfo.id), box = document.getElementById('ws-info');
-    if (!c || !box) return;
-    const esc = escapeQuickHtml, sales = wsInfo.sales || [], idArg = encodeURIComponent(c.id).replace(/'/g, '%27'), pct = Number(c.extraDiscount) || 0;
-    const debt = refreshDebtCache().filter(d => Number(d.balanceUSD) > 0.004).find(d => wsKeyOf(d) === wsKeyOf(c) || wsKeyOf(d) === wsKeyOf({ name: c.name }));
-    const total = sales.reduce((n, s) => n + (Number(s.totalUSD) || 0), 0) - (wsInfo.back || 0);
-    const bought = new Map();
-    sales.forEach(s => (s.items || []).forEach(i => {
-        if (i.isManual || i.grams > 0 || !i.productId) return;
-        const o = bought.get(String(i.productId)) || { times: 0, qty: 0, n: i.name };
-        o.times++; o.qty += Number(i.qty) || 0;
-        bought.set(String(i.productId), o);
-    }));
-    const own = Object.entries(c.prices || {}).filter(([id]) => wsSpecial(c, id) > 0).sort((a, b) => b[1].at - a[1].at).map(x => x[0]);
-    const usual = [...bought].sort((a, b) => b[1].times - a[1].times).map(x => x[0]).filter(x => !own.includes(x)).slice(0, 30);
-    const cell = (t, v, css = '') => `<div style="flex:1;min-width:0;background:#f1f5f9;border-radius:12px;padding:8px;text-align:center;${css}"><div style="font-size:.8rem;font-weight:700;">${t}</div><div style="font-size:1.1rem;font-weight:900;"><bdi>${v}</bdi></div></div>`;
-    const btn = 'border:none;border-radius:10px;padding:9px 12px;font-family:inherit;font-weight:800;cursor:pointer;';
-    const head = t => `<div style="font-weight:900;color:#0f172a;margin:12px 0 4px;">${t}</div>`;
-    box.innerHTML = `<div style="font-size:1.15rem;font-weight:900;overflow-wrap:anywhere;">${esc(c.name)}</div>
-        <div style="color:#475569;font-size:.88rem;overflow-wrap:anywhere;">${[c.phone ? `📱 <bdi>${esc(c.phone)}</bdi>` : '', c.address ? '📍 ' + esc(c.address) : '', pct > 0 ? `🏷️ خصم ${+pct.toFixed(2)}%` : ''].filter(Boolean).join(' · ')}</div>
-        ${c.note ? `<div style="background:#fef9c3;border-radius:10px;padding:6px 10px;margin-top:6px;font-weight:700;overflow-wrap:anywhere;">📝 ${esc(c.note)}</div>` : ''}
-        <div style="display:flex;gap:8px;margin-top:8px;">${wsInfo.sales ? cell('مشترياتو', '$' + total.toFixed(2)) + cell('عدد الفواتير', sales.length) : cell('مشترياتو', '⏳') + cell('عدد الفواتير', '⏳')}${cell('عليه دين', '$' + (debt ? Number(debt.balanceUSD) : 0).toFixed(2), debt ? 'background:#ffe4e6;color:#be123c;' : '')}</div>
-        <div style="display:flex;gap:8px;margin-top:8px;">
-            <button type="button" onclick="pickWsCustomer('${idArg}')" style="${btn}flex:2;background:#16a34a;color:#fff;">✅ ابدأ فاتورة إلو</button>
-            <button type="button" onclick="openWsForm('${idArg}')" style="${btn}flex:1;background:#eff6ff;color:#1d4ed8;">✏️ تعديل</button>
-            <button type="button" onclick="showWsList()" style="${btn}flex:1;background:#e2e8f0;color:#334155;">↩️ رجوع</button>
-        </div>
-        ${wsRisenList(c).length ? `<div id="ws-rise" style="background:#fff1f2;border:2px solid #fda4af;border-radius:12px;padding:10px 12px;margin-top:10px;">
-            <b style="color:#be123c;">📈 ارتفع سعرها، وانشال سعرو الخاص</b>
-            ${wsRisenList(c).map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;"><span style="overflow-wrap:anywhere;">${esc(x.p.name)}</span><bdi style="white-space:nowrap;"><s style="color:#64748b;">$${x.old.toFixed(2)}</s> ← <b>$${wsNormalNet(x.p, pct).toFixed(2)}</b></bdi></div>`).join('')}
-            <div style="display:flex;gap:8px;margin-top:8px;"><button type="button" onclick="sendWsRise()" style="${btn}flex:2;background:#15803d;color:#fff;">📲 خبّرو عالواتساب</button><button type="button" onclick="clearWsRise()" style="${btn}flex:1;background:#e2e8f0;color:#334155;">✅ خلص، شيل التنبيه</button></div></div>` : ''}
-        ${head('⭐ أسعارو وشو بياخد عادةً')}
-        <input type="text" id="ws-price-search" autocomplete="off" placeholder="🔎 ضيف سعر لصنف: اسمو أو الباركود" oninput="renderWsPriceSearch()" onkeydown="if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); }" style="width:100%;padding:9px;border:2px solid #cbd5e1;border-radius:10px;font-family:inherit;box-sizing:border-box;">
-        <div id="ws-price-found"></div>
-        <div id="ws-price-list">${[...own, ...usual].map(id => wsPriceRow(c, id, bought.get(id))).join('') || '<p style="color:#64748b;text-align:center;">ما في شي بعد. غيّر سعر صنف بفاتورتو وبينحفظ لحالو</p>'}</div>
-        ${head('🧾 آخر فواتيرو <small style="color:#64748b;font-weight:600;">(المعروفة على هالجهاز)</small>')}
-        ${sales.slice(0, 15).map((s, i) => `<div style="display:flex;gap:6px;"><button type="button" class="ws-inv" onclick="showWsInvoice(${i})" style="${btn}display:flex;justify-content:space-between;width:100%;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:4px;color:#1e293b;"><span>${new Date(s.date).toLocaleDateString('ar-LB', { day: '2-digit', month: '2-digit', year: 'numeric' })} · ${(s.items || []).length} أصناف${s.debt && s.debt.amountUSD > 0 ? ' · 📒 دين' : ''}</span><bdi>$${(Number(s.totalUSD) || 0).toFixed(2)}</bdi></button><button type="button" title="احفظ أسعار هالفاتورة كأسعار خاصة إلو" onclick="saveWsInvoicePrices(${i})" style="${btn}flex:none;margin-bottom:4px;background:#fef3c7;color:#92400e;">⭐ احفظ أسعارها</button></div>`).join('') || `<p style="color:#64748b;text-align:center;">${wsInfo.sales ? 'ما في فواتير' : '⏳'}</p>`}`;
-}
 function showWsInvoice(i) {
     const s = wsInfo.sales && wsInfo.sales[i];
     if (!s) return;
@@ -1703,9 +1576,10 @@ function saveWsPrice(arg, raw) {
     if (active && cart.length) { applyWholesalePricesToCart(was); renderCart(false); }
     checkWsRises();
     showToast(val > 0 ? `⭐ سعرو الخاص صار $${+val.toFixed(3)}` : 'رجع للسعر العادي', 'success');
-    const y = document.querySelector('#wholesaleModal .modal-content').scrollTop;
+    const box = document.getElementById('ws-info'), y = box.scrollTop;
     renderWsInfo();
-    document.querySelector('#wholesaleModal .modal-content').scrollTop = y;
+    box.scrollTop = y;
+    renderSavedWholesaleCustomersUI();
 }
 
 // ============================================================

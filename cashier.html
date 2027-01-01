@@ -695,14 +695,6 @@
         /* ============================================================
            🎨 الشكل الجديد (body.v2). بلا الكلاس = الشكل القديم متل ما هو
            ============================================================ */
-        .ws-row { display: flex; align-items: center; gap: 10px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px; margin-bottom: 6px; cursor: pointer; background: #fff; }
-        .ws-row:hover { border-color: #2563eb; background: #f8fafc; }
-        .ws-row.sel { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.18); }
-        .ws-row.on { background: #fffbeb; border-color: #f59e0b; }
-        .ws-row b { font-size: 1.02rem; color: #0f172a; overflow-wrap: anywhere; }
-        .ws-row small { display: block; color: #64748b; font-size: .8rem; }
-        .ws-row small b { font-size: .8rem; color: inherit; }
-        .ws-row button { border: none; background: #f1f5f9; border-radius: 8px; width: 34px; height: 34px; cursor: pointer; }
         .ws-pct { background: #dcfce7; color: #166534; border-radius: 999px; padding: 2px 10px; font-weight: 800; font-size: .84rem; white-space: nowrap; }
         .ws-pct.none { background: #f1f5f9; color: #64748b; }
         .v2-only { display: none; }
@@ -1196,39 +1188,47 @@
 
 <!-- 📦 نافذة تسجيل زبون جملة -->
 <div id="wholesaleModal" class="modal-overlay" style="display: none;">
-    <div class="modal-content" style="max-width: 560px; width: 94vw; max-height: 92vh; overflow-y: auto; box-sizing: border-box; padding: 18px; text-align: right; font-family: 'Cairo';">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-            <h3 style="margin:0;color:#0f172a;">📦 زبائن الجملة</h3>
-            <button type="button" onclick="closeWholesaleModal()" style="background:#f1f5f9;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-family:'Cairo';font-weight:bold;">✕ إغلاق (Esc)</button>
+    <div class="mg-box" role="dialog" aria-modal="true" aria-label="زباين الجملة">
+        <div class="mg-head">
+            <span class="mg-ic"><svg class="mg-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span>
+            <div><h3>زباين الجملة</h3><p>«🛒 فاتورة» بتبدأ البيع بأسعارو. اكبس على الاسم لتشوف تفاصيلو</p></div>
+            <button type="button" class="mg-x" onclick="closeWholesaleModal()" aria-label="إغلاق">✕</button>
         </div>
-        <div id="ws-active" style="display:none;justify-content:space-between;align-items:center;gap:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-weight:800;"></div>
-        <div id="ws-pick">
-            <input type="text" id="ws-search" placeholder="🔍 اسم الزبون أو رقمو — Enter بيختار" autocomplete="off" oninput="wsIndex = this.value.trim() ? 0 : -1; renderSavedWholesaleCustomersUI()" onkeydown="wsSearchKey(event)" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;">
-            <div id="ws-list" style="max-height:46vh;overflow-y:auto;margin:8px 0;"></div>
-            <button type="button" onclick="openWsForm()" style="width:100%;background:#eff6ff;border:2px dashed #2563eb;color:#1d4ed8;border-radius:12px;padding:10px;font-family:'Cairo';font-weight:800;font-size:.95rem;cursor:pointer;">➕ زبون جديد</button>
+        <div class="mg-body" style="display:flex;flex-direction:column;">
+            <div id="ws-active" class="mg-note" style="display:none;align-items:center;gap:10px;"></div>
+            <div class="db-grid" style="flex:1;min-height:0;height:auto;">
+                <div class="db-lst" id="ws-pick">
+                    <div id="ws-kpis" class="cl-3"></div>
+                    <div class="db-tools">
+                        <input type="text" id="ws-search" class="mg-in" placeholder="🔎 الاسم أو الرقم، وEnter بيبدأ فاتورة" autocomplete="off" oninput="wsSearched()" onkeydown="wsSearchKey(event)">
+                        <button type="button" class="mg-btn" style="background:#1d4ed8;color:#fff;" onclick="openWsForm()">➕ زبون جديد</button>
+                    </div>
+                    <div id="ws-list" class="mg-list"></div>
+                </div>
+                <div class="db-det">
+                    <form id="ws-form" class="ws-form" style="display:none;" onsubmit="event.preventDefault(); saveWsForm();">
+                        <div class="mg-month"><b id="ws-form-title"></b></div>
+                        <div class="mg-card">
+                            <label>اسم الزبون أو المحل<input type="text" id="wholesale-name-input" class="mg-in" autocomplete="off" placeholder="مثال: محل أبو علي"></label>
+                            <div class="ws-two">
+                                <label>رقم الهاتف (اختياري)<input type="tel" id="wholesale-phone-input" class="mg-in" autocomplete="off" placeholder="03xxxxxx"></label>
+                                <label>خصم % على كل شي (اختياري)<input type="number" id="wholesale-discount-input" class="mg-in" min="0" max="100" step="any" placeholder="0"></label>
+                            </div>
+                            <div class="ws-two">
+                                <label>العنوان (اختياري)<input type="text" id="ws-address-input" class="mg-in" autocomplete="off" maxlength="120"></label>
+                                <label>ملاحظة (اختياري)<input type="text" id="ws-note-input" class="mg-in" autocomplete="off" maxlength="200" placeholder="مثال: بيدفع آخر الشهر"></label>
+                            </div>
+                        </div>
+                        <div class="ws-acts" style="margin-top:12px;">
+                            <button type="submit" id="ws-save" class="mg-btn start"></button>
+                            <button type="button" class="mg-btn" onclick="showWsList()">رجوع</button>
+                            <button type="button" id="ws-delete" class="mg-btn red" onclick="deleteWsCustomer()">🗑️ احذف</button>
+                        </div>
+                    </form>
+                    <div id="ws-info"></div>
+                </div>
+            </div>
         </div>
-        <form id="ws-form" style="display:none;" onsubmit="event.preventDefault(); saveWsForm();">
-            <label style="font-weight:bold;font-size:.88rem;">اسم الزبون أو المحل
-                <input type="text" id="wholesale-name-input" autocomplete="off" placeholder="مثال: محل أبو علي" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;"></label>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-                <label style="flex:1;font-weight:bold;font-size:.88rem;">رقم الهاتف (اختياري)
-                    <input type="tel" id="wholesale-phone-input" autocomplete="off" placeholder="03xxxxxx" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;text-align:center;"></label>
-                <label style="flex:1;font-weight:bold;font-size:.88rem;">خصم % (اختياري)
-                    <input type="number" id="wholesale-discount-input" min="0" max="100" step="any" placeholder="0" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;text-align:center;font-weight:900;"></label>
-            </div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-                <label style="flex:1;font-weight:bold;font-size:.88rem;">العنوان (اختياري)
-                    <input type="text" id="ws-address-input" autocomplete="off" maxlength="120" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;"></label>
-                <label style="flex:1;font-weight:bold;font-size:.88rem;">ملاحظة (اختياري)
-                    <input type="text" id="ws-note-input" autocomplete="off" maxlength="200" placeholder="مثال: بيدفع آخر الشهر" style="width:100%;padding:10px;border:2px solid #cbd5e1;border-radius:10px;font-family:'Cairo';font-size:.95rem;box-sizing:border-box;margin-top:3px;"></label>
-            </div>
-            <div style="display:flex;gap:8px;margin-top:14px;">
-                <button type="submit" id="ws-save" class="btn-confirm-pay" style="flex:2;padding:12px;background:#16a34a;"></button>
-                <button type="button" onclick="showWsList()" class="btn-cancel-pay" style="flex:1;background:#e2e8f0;color:#334155;">↩️ رجوع</button>
-                <button type="button" id="ws-delete" onclick="deleteWsCustomer()" class="btn-cancel-pay" style="flex:1;background:#fff1f2;color:#be123c;">🗑️ احذف</button>
-            </div>
-        </form>
-        <div id="ws-info" style="display:none;"></div>
     </div>
 </div>
 
@@ -3899,67 +3899,9 @@
         const n = Math.round((new Date(localDateKey(new Date())) - new Date(localDateKey(iso))) / 864e5);
         return n <= 0 ? 'اليوم' : n === 1 ? 'مبارح' : n === 2 ? 'من يومين' : n <= 10 ? `من ${n} أيام` : `من ${n} يوم`;
     }
-    function renderSavedWholesaleCustomersUI() {
-        const box = document.getElementById('ws-list');
-        if (!box) return;
-        const list = wsShown(), pct = n => +Number(n).toFixed(2);
-        wsIndex = Math.min(wsIndex, list.length - 1);
-        const debts = refreshDebtCache();
-        const debtOf = new Map(debts.filter(d => Number(d.balanceUSD) > 0.004).map(d => [wsKeyOf(d), Number(d.balanceUSD)]));
-        box.innerHTML = list.length ? list.map((c, i) => {
-            const last = wsLast.get(c.name.trim().toLowerCase()), debt = debtOf.get(wsKeyOf(c)) || debtOf.get(wsKeyOf({ name: c.name }));
-            const on = wholesaleCustomer && wsKeyOf(wholesaleCustomer) === wsKeyOf(c);
-            const info = [c.phone ? `<bdi>${escapeQuickHtml(c.phone)}</bdi>` : '', last ? `آخر فاتورة ${wsAgo(last.date)}: <bdi>$${last.usd.toFixed(2)}</bdi>` : '', debt ? `<b style="color:#be123c;">📒 عليه <bdi>$${debt.toFixed(2)}</bdi></b>` : ''].filter(Boolean).join(' · ');
-            return `<div class="ws-row${i === wsIndex ? ' sel' : ''}${on ? ' on' : ''}" onclick="pickWsCustomer('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">
-                <div style="flex:1;min-width:0;"><b>${escapeQuickHtml(c.name)}</b><small>${info || '&nbsp;'}</small></div>
-                ${wsPriceCount(c) ? `<span class="ws-pct" style="background:#fef3c7;color:#92400e;">⭐ أسعارو: ${wsPriceCount(c)}</span>` : ''}${c.extraDiscount > 0 ? `<span class="ws-pct">خصم ${pct(c.extraDiscount)}%</span>` : ''}
-                ${wsRisenList(c).length ? `<span class="ws-pct" style="background:#ffe4e6;color:#be123c;">📈 ارتفع: ${wsRisenList(c).length}</span>` : ''}
-                <button type="button" title="تفاصيلو وأسعارو" onclick="event.stopPropagation(); openWsInfo('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">📋</button>
-                <button type="button" title="تعديل" onclick="event.stopPropagation(); openWsForm('${encodeURIComponent(c.id).replace(/'/g, '%27')}')">✏️</button></div>`;
-        }).join('') : `<p style="text-align:center;color:#64748b;font-weight:bold;">${getSavedWholesaleCustomers().length ? 'ما في زبون بهالاسم أو الرقم' : 'ما في زبائن جملة لسا. ضيف أول واحد 👇'}</p>`;
-        box.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
-        const act = document.getElementById('ws-active');
-        act.style.display = wholesaleCustomer ? 'flex' : 'none';
-        act.innerHTML = wholesaleCustomer ? `<span>هالفاتورة لـ: ${escapeQuickHtml(wholesaleCustomer.name)}</span><button type="button" onclick="cancelWholesaleMode()" style="border:none;border-radius:8px;background:#92400e;color:#fff;padding:5px 12px;font-family:Cairo;font-weight:800;cursor:pointer;">رجّعها بيع عادي</button>` : '';
-    }
     const wsById = id => { const x = decodeURIComponent(id || ''); return getSavedWholesaleCustomers().find(c => c.id === x); };
-    function wsSearchKey(e) {
-        const n = wsShown().length;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            if (n) wsIndex = (wsIndex + (e.key === 'ArrowDown' ? 1 : n - 1) + (wsIndex < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n;
-            renderSavedWholesaleCustomersUI();
-        } else if (e.key === 'Enter') {
-            e.preventDefault();
-            e.stopPropagation();
-            const c = wsShown()[wsIndex];
-            if (c) activateWholesale(c);
-        }
-    }
     function pickWsCustomer(id) { const c = wsById(id); if (c) activateWholesale(c); }
 
-    function showWsList() {
-        document.getElementById('ws-form').style.display = 'none';
-        document.getElementById('ws-info').style.display = 'none';
-        document.getElementById('ws-pick').style.display = 'block';
-        renderSavedWholesaleCustomersUI();
-        document.getElementById('ws-search').focus();
-    }
-    function openWsForm(id) {
-        const c = id ? wsById(id) : null, typed = c ? '' : document.getElementById('ws-search').value.trim(), isPhone = /^[+\d\s-]{6,}$/.test(typed);
-        wsEditId = c ? c.id : '';
-        document.getElementById('wholesale-name-input').value = c ? c.name : isPhone ? '' : typed;
-        document.getElementById('wholesale-phone-input').value = c ? c.phone : isPhone ? typed : '';
-        document.getElementById('wholesale-discount-input').value = c && c.extraDiscount ? c.extraDiscount : '';
-        document.getElementById('ws-address-input').value = c ? c.address || '' : '';
-        document.getElementById('ws-note-input').value = c ? c.note || '' : '';
-        document.getElementById('ws-info').style.display = 'none';
-        document.getElementById('ws-save').innerText = c ? '💾 احفظ التعديل' : '✅ احفظ وابدأ الفاتورة';
-        document.getElementById('ws-delete').style.display = c ? '' : 'none';
-        document.getElementById('ws-pick').style.display = 'none';
-        document.getElementById('ws-form').style.display = 'block';
-        document.getElementById('wholesale-name-input').focus();
-    }
     function saveWsForm() {
         const g = id => document.getElementById(id).value.trim();
         const phone = g('wholesale-phone-input'), name = g('wholesale-name-input') || (phone && 'زبون ' + phone), raw = parseFloat(g('wholesale-discount-input')) || 0;
@@ -3989,28 +3931,8 @@
         }
     }
 
-    async function openWholesaleModal() {
-        const modal = document.getElementById('wholesaleModal');
-        if (!modal) return;
-        wsIndex = -1;
-        document.getElementById('ws-search').value = '';
-        modal.style.display = 'flex';
-        showWsList();
-        // آخر فاتورة لكل زبون: من أرشيف هالجهاز، بلا أي قراءة من السحابة
-        try {
-            const last = new Map();
-            (await InvoiceStore.list(new Date(Date.now() - 180 * 864e5), null, 50000)).forEach(s => {
-                const k = String(s.wholesaleName || (s.wholesaleCustomer && s.wholesaleCustomer.name) || '').trim().toLowerCase();
-                if (k && !s.isRefund && !last.has(k)) last.set(k, { date: s.date, usd: Number(s.totalUSD) || 0 });
-            });
-            wsLast = last;
-            renderSavedWholesaleCustomersUI();
-        } catch (e) { console.warn('wholesale last', e); }
-        await syncWholesaleCustomersFromCloud(true);
-        renderSavedWholesaleCustomersUI();
-    }
-
     function closeWholesaleModal() {
+        wsArchive = null; // بيفضّي الذاكرة
         const modal = document.getElementById('wholesaleModal');
         if (modal) modal.style.display = 'none';
         document.activeElement?.blur();
@@ -6894,6 +6816,7 @@
 <script src="pos-reports.js"></script>
 <script src="pos-manager.js"></script>
 <script src="pos-debts.js"></script>
+<script src="pos-clients.js"></script>
 <script src="sw-update.js"></script>
 </body>
 </html>

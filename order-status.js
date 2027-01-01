@@ -305,7 +305,15 @@
         const cur = order.delivery || {};
         let etaAt = cur.etaAt || null;
         let note = '';
-        if (status === 'accepted') {
+        const nice = typeof window.askDelivery === 'function';
+        if (nice) {
+            const a = await window.askDelivery(status, order);
+            if (!a) return false;
+            if (status === 'accepted' || status === 'out') etaAt = Date.now() + Math.max(2, Math.min(600, Number(a.minutes) || 30)) * 60000;
+            else etaAt = null;
+            if (status === 'preparing') etaAt = cur.etaAt || null;
+            note = String(a.note || '').slice(0, 120);
+        } else if (status === 'accepted') {
             const m = prompt('⏱️ قديش دقيقة لحتى يوصل الطلب للزبون؟', '30');
             if (m === null) return false;
             const n = Math.max(5, Math.min(600, parseInt(m, 10) || 30));
@@ -362,7 +370,7 @@
                 PushClient.trackNotify(docId, t, b).catch(() => {});
             }
         } catch (e) {}
-        if (status === 'out') {
+        if (status === 'out' && !nice) { // الكاشير ثابت بالمحل: الموقع المباشر من تلفون السائق
             if (confirm('📍 بدك تشارك موقعك المباشر مع الزبون؟\n(خلّي الصفحة مفتوحة عالتلفون وانت عم توصّل)')) startDriverShare(docId);
         }
         if (status === 'delivered' || status === 'cancelled') stopDriverShare();

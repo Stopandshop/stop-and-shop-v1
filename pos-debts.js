@@ -70,7 +70,7 @@ function openDebtBook(key) {
 function showDebtHistory(key) { if (xFindDebt(key)) openDebtBook(key); return debtView.loading; }
 function pickDebtor(key, quiet) {
     debtView.key = key; debtView.tab = 'all';
-    if (!quiet) document.querySelector('.db-grid')?.classList.add('one');
+    if (!quiet) document.querySelector('#debtBookModal .db-grid')?.classList.add('one');
     document.querySelectorAll('#debt-list [data-who]').forEach(b => b.setAttribute('aria-pressed', b.dataset.who === key));
     renderDebtor();
 }

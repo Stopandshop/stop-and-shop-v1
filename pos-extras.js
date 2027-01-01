@@ -40,16 +40,9 @@ function xModal(id, title, bodyHtml, width = 720) {
     document.getElementById(id)?.remove();
     const wrap = document.createElement('div');
     wrap.id = id;
-    wrap.className = 'pos-x-modal';
-    wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:10000;display:flex;align-items:center;justify-content:center;font-family:Cairo,sans-serif;direction:rtl;';
-    wrap.innerHTML = `
-        <div style="background:#fff;width:min(${width}px,96vw);max-height:92vh;display:flex;flex-direction:column;border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);overflow:hidden;">
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
-                <h3 style="margin:0;font-size:1.05rem;color:#1e293b;">${title}</h3>
-                <button type="button" data-x-close style="background:#e2e8f0;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:bold;">✕</button>
-            </div>
-            <div data-x-body style="padding:14px 16px;overflow:auto;">${bodyHtml}</div>
-        </div>`;
+    wrap.className = 'mg pos-x-modal';
+    const ic = /^(\p{Extended_Pictographic}\uFE0F?)\s*/u.exec(title), name = ic ? title.slice(ic[0].length) : title;
+    wrap.innerHTML = `<div class="mg-box" role="dialog" aria-modal="true" style="max-width:${width}px;"><div class="mg-head">${ic ? `<span class="mg-ic">${ic[1]}</span>` : ''}<div><h3>${name}</h3></div><button type="button" class="mg-x" data-x-close aria-label="إغلاق">✕</button></div><div class="mg-body" data-x-body>${bodyHtml}</div></div>`;
     wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-x-close]')) xCloseModal(id); });
     document.body.appendChild(wrap);
     return wrap;
@@ -405,59 +398,10 @@ function receiptDebtRows(m) {
         </div>`;
 }
 
-function openDebtBook() {
-    const modal = xModal('debtBookModal', '📒 دفتر الديون', `
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-            <input id="debt-search" placeholder="🔍 فتّش بالاسم أو الرقم..." style="${X_INPUT}flex:1;min-width:180px;" oninput="renderDebtBook()">
-            <button type="button" onclick="addManualDebt()" style="${X_BTN}background:#7c3aed;">➕ دين يدوي / قديم</button>
-            <button type="button" onclick="printDebtReport()" style="${X_BTN}background:#0f766e;">🖨️ تقرير الديون</button>
-            <button type="button" onclick="loadDebtBook()" style="${X_BTN}background:#475569;">🔄 تحديث</button>
-        </div>
-        <div id="debt-summary" style="margin-bottom:8px;font-weight:bold;color:#334155;"></div>
-        <div id="debt-list"></div>`, 860);
-    setTimeout(() => modal.querySelector('#debt-search')?.focus(), 50);
-    renderDebtBook();   // فوراً من الجهاز
-    processDebtOps();
-    syncDebts();        // والتغييرات من باقي الأجهزة بتوصل بالخلفية
-}
-
 async function loadDebtBook() {
     processDebtOps();
     const ok = await syncDebts(true);
     showToast(ok ? '✅ الدفتر محدّث' : '📴 ما وصلنا للسحابة، عم نعرض الدفتر المحفوظ عالجهاز', ok ? 'success' : 'warning');
-}
-
-function renderDebtBook() {
-    const list = document.getElementById('debt-list');
-    if (!list) return;
-    refreshDebtCache();
-    const q = (document.getElementById('debt-search')?.value || '').trim().toLowerCase();
-    const rows = debtCache
-        .filter(d => (Number(d.balanceUSD) || 0) > 0.009)
-        .filter(d => !q || String(d.name || '').toLowerCase().includes(q) || String(d.phone || '').includes(q))
-        .sort((a, b) => (Number(b.balanceUSD) || 0) - (Number(a.balanceUSD) || 0));
-    const total = debtCache.reduce((s, d) => s + Math.max(0, Number(d.balanceUSD) || 0), 0);
-    const sum = document.getElementById('debt-summary');
-    if (sum) sum.innerHTML = `مجموع الديون: ${xMoney(total)} — ${debtCache.filter(d => d.balanceUSD > 0.009).length} زبون`
-        + (debtCache.some(d => d.pending) ? '<br><small style="color:#b45309;">⏳ في حركات محفوظة عالجهاز، وبتنرفع لحالها</small>' : '');
-    list.innerHTML = rows.length ? `
-        <table class="report-table" style="width:100%;">
-            <thead><tr><th>الزبون</th><th>الرقم</th><th>الدين</th><th>آخر حركة</th><th></th></tr></thead>
-            <tbody>${rows.map(d => `
-                <tr>
-                    <td><b>${xEsc(xDebtLabel(d))}</b>${d.pending ? ' ⏳' : ''}</td>
-                    <td style="direction:ltr;">${d.phone ? xEsc(d.phone) : '<span style="color:#94a3b8;">—</span>'}</td>
-                    <td style="color:#7c3aed;font-weight:900;">${xMoney(d.balanceUSD)}</td>
-                    <td>${xFmtDate(d.lastAt)}</td>
-                    <td style="white-space:nowrap;">
-                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="openAddDebt(this.dataset.k)" style="${X_BTN}background:#7c3aed;">➕ زيد دين</button>
-                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="payDebt(this.dataset.k)" style="${X_BTN}background:#16a34a;">💰 تسديد</button>
-                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="showDebtHistory(this.dataset.k)" style="${X_BTN}background:#475569;">📜 التفاصيل</button>
-                        <button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="openDebtBill(this.dataset.k)" style="${X_BTN}background:#0f766e;">🧾 فاتورة</button>
-                        ${d.phone ? `<button type="button" data-k="${xEsc(xDebtKey(d))}" onclick="remindDebt(this.dataset.k)" style="${X_BTN}background:#25D366;">📲</button>` : ''}
-                    </td>
-                </tr>`).join('')}</tbody>
-        </table>` : '<p style="text-align:center;color:#64748b;padding:20px;">✓ ما في ديون مسجّلة</p>';
 }
 
 // تحويل المبلغ: رقم صغير = دولار، رقم كبير (≥ 1000) = ليرة
@@ -473,45 +417,8 @@ async function addManualDebt() { openDebtPick(false); }
 
 // ➕ زيادة دين (مع تفاصيل شو أخد) أو 💰 تسديد: نفس النافذة
 function openAddDebt(key) { openDebtMove(xFindDebt(key), 'manual'); }
-function openDebtMove(who, type) {
-    if (!who) return;
-    const pay = type === 'payment';
-    const wrap = xModal('addDebtModal', `${pay ? '💰 تسديد من' : '➕ زيادة دين على'} ${xEsc(xDebtLabel(who))}`, `
-        <div style="font-weight:bold;margin-bottom:10px;">الدين هلق: <span id="add-debt-now" style="color:#7c3aed;"></span></div>
-        <label for="add-debt-amount" style="font-weight:bold;font-size:.88rem;">${pay ? 'قديش دفع؟' : 'المبلغ'}</label>
-        <div style="display:flex;gap:8px;margin:3px 0 10px;">
-            <input id="add-debt-amount" type="text" inputmode="decimal" autocomplete="off" oninput="previewAddDebt()" style="${X_INPUT}flex:1;min-width:0;font-size:1.1rem;font-weight:bold;">
-            <select id="add-debt-cur" onchange="previewAddDebt()" style="${X_INPUT}font-weight:bold;"><option value="lbp">ل.ل</option><option value="usd">$</option></select>
-            ${pay ? `<button type="button" onclick="payAllDebt()" style="${X_BTN}background:#0f766e;">دفع كلو</button>` : ''}
-        </div>
-        ${pay ? `<div id="debt-pay-how" role="group" aria-label="كيف دفع؟" style="display:flex;gap:8px;margin-bottom:10px;">${Object.entries(DEBT_PAY).map(([k, t]) => `<button type="button" data-how="${k}" onclick="setDebtPayHow('${k}')">${t[0]}</button>`).join('')}</div>` : ''}
-        ${pay ? '' : `<label for="add-debt-note" style="font-weight:bold;font-size:.88rem;">التفاصيل (شو أخد؟)</label>
-        <textarea id="add-debt-note" rows="3" maxlength="200" placeholder="مثلاً: 2 خبز، 1 لبنة، دخان" style="${X_INPUT}width:100%;margin:3px 0 10px;resize:vertical;"></textarea>`}
-        <div id="add-debt-preview" style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:9px 12px;font-weight:bold;margin-bottom:10px;">اكتب المبلغ</div>
-        <div style="display:flex;gap:8px;">
-            <button type="button" id="add-debt-save" onclick="saveAddDebt()" style="${X_BTN}background:${pay ? '#16a34a' : '#7c3aed'};flex:1;padding:11px;font-size:.95rem;">💾 ${pay ? 'قبضت، سجّل' : 'سجّل الدين'}</button>
-            ${pay && who.phone ? `<button type="button" onclick="saveAddDebt(true)" style="${X_BTN}background:#25D366;padding:11px;">سجّل + واتساب</button>` : ''}
-        </div>
-        ${pay ? '' : '<p style="font-size:.78rem;color:#64748b;margin:8px 0 0;">💡 من هون بيتسجّل المبلغ بس، والكميات ما بتنقص من المخزون. إذا عم ياخد أغراض هلق، امسحها عالكاشير واكبس "عالدفتر": بتنزاد على نفس الحساب.</p>'}`, 460);
-    wrap._who = who;
-    wrap._type = type;
-    if (pay) setDebtPayHow('cash'); else previewAddDebt();
-    setTimeout(() => wrap.querySelector('#add-debt-amount')?.focus(), 50);
-}
 // 💵 كيف دفع الدين: الكاش بس بيدخل عالصندوق
 const DEBT_PAY = { cash: ['💵 كاش', '#15803d', ''], wish: ['📱 Wish', '#6d28d9', 'Wish Money'], card: ['💳 بطاقة', '#0e7490', 'Card'] };
-function setDebtPayHow(how) {
-    const wrap = document.getElementById('addDebtModal');
-    if (!wrap) return;
-    wrap._how = how;
-    wrap.querySelectorAll('[data-how]').forEach(b => {
-        const on = b.dataset.how === how, c = DEBT_PAY[b.dataset.how][1];
-        b.setAttribute('aria-pressed', on);
-        b.style.cssText = `${X_BTN}flex:1;padding:9px;border:2px solid ${c};background:${on ? c : '#fff'};color:${on ? '#fff' : c};`;
-    });
-    previewAddDebt();
-    document.getElementById('add-debt-amount').focus();
-}
 function debtMoveNow(wrap) { return Number(xFindDebt(xDebtKey(wrap._who))?.balanceUSD) || 0; }
 function payAllDebt() {
     document.getElementById('add-debt-cur').value = 'lbp';
@@ -520,10 +427,10 @@ function payAllDebt() {
     document.getElementById('add-debt-amount').focus();
 }
 
-function readAddDebt() {
-    const t = String(document.getElementById('add-debt-amount')?.value || '')
+function readAddDebt() { return xReadMoney(document.getElementById('add-debt-amount')?.value, document.getElementById('add-debt-cur')?.value === 'lbp'); }
+function xReadMoney(raw, isLBP) {
+    const t = String(raw || '')
         .replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 0x660)).replace(/٫/g, '.').replace(/[٬،\s]/g, ',');
-    const isLBP = document.getElementById('add-debt-cur')?.value === 'lbp';
     // الفاصلة للآلاف بس (500,000)، وبالليرة كمان النقطة (500.000)
     const s = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : isLBP && /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
     if (!/^\d+(\.\d+)?$/.test(s)) return null;
@@ -538,19 +445,6 @@ function debtPayment(a, bal) {
     return { usd: all ? xRound2(bal) : a.usd, lbp: a.lbp > 0 ? a.lbp - over : 0, overUSD: a.lbp > 0 ? xRound2(over / xRate()) : over,
         back: over > 0 ? (a.lbp > 0 ? `${over.toLocaleString()} ل.ل` : `$${over.toFixed(2)}`) : '' };
 }
-function previewAddDebt() {
-    const box = document.getElementById('add-debt-preview'), wrap = document.getElementById('addDebtModal');
-    if (!box || !wrap) return;
-    const a = readAddDebt(), bal = debtMoveNow(wrap), left = v => `<span style="color:#7c3aed;">${xMoney(v)}</span>`;
-    document.getElementById('add-debt-now').innerHTML = xMoney(bal);
-    if (!a) { box.textContent = 'اكتب المبلغ'; return; }
-    if (wrap._type === 'payment') {
-        const p = debtPayment(a, bal), how = wrap._how || 'cash';
-        if (how === 'card' && p.back) { box.innerHTML = '<span style="color:#be123c;">⚠️ أكتر من الدين. عالبطاقة منسحب المبلغ بالضبط، اكبس «دفع كلو»</span>'; return; }
-        box.innerHTML = `بيتسجّل دفع ${DEBT_PAY[how][0]}: ${xMoney(p.usd)}${how === 'cash' ? '' : ' <small>(ما بيدخل عالصندوق)</small>'}<br>بيبقى عليه: ${left(xRound2(bal - p.usd))}${p.back ? `<br><span style="color:#be123c;">رجّعلو الباقي${how === 'wish' ? ' كاش' : ''}: ${p.back}</span>` : ''}`;
-    } else box.innerHTML = `زيادة: ${xMoney(a.usd)}<br>بيصير عليه: ${left(bal + a.usd)}`;
-}
-
 let addDebtBusy = false;
 async function saveAddDebt(whatsapp) {
     const wrap = document.getElementById('addDebtModal');
@@ -579,44 +473,10 @@ async function saveAddDebt(whatsapp) {
             showToast(`📒 انزاد $${a.usd.toFixed(2)} على ${xDebtLabel(who)} — صار عليه $${debtMoveNow(wrap).toFixed(2)}`, 'success');
         }
         wrap.remove();
+        debtView.key = xDebtKey(who);
         renderDebtBook();
-        if (document.getElementById('debtHistoryModal')) showDebtHistory(xDebtKey(who));
-        else document.getElementById('debt-search')?.focus();
+        document.getElementById('debt-search')?.focus();
     } finally { addDebtBusy = false; }
-}
-
-// تفاصيل الحركة: شو أخد بالفاتورة، أو الملاحظة المكتوبة
-function debtEntryDetails(e, sales) {
-    const inv = e.type === 'sale' && sales.get(e.invoice);
-    const items = inv && (inv.items || []).length ? inv.items.map(it => `${it.name || 'صنف'} × ${qtyText(it)}`).join('، ') : (e.note || '');
-    return [items && `<b>${xEsc(items)}</b>`, e.lbp > 0 && `${Number(e.lbp).toLocaleString()} ل.ل`,
-        e.type === 'sale' && Number(e.totalUSD) > Number(e.amountUSD) + 0.009 && `الفاتورة $${Number(e.totalUSD).toFixed(2)}، دفع منها $${(e.totalUSD - e.amountUSD).toFixed(2)}`,
-        [e.invoice && '#' + xEsc(e.invoice), e.employee && xEsc(e.employee), e.pending && '⏳ بعد ما انرفعت'].filter(Boolean).join(' — ')].filter(Boolean).join('<br>');
-}
-
-async function showDebtHistory(key) {
-    const d = xFindDebt(key);
-    if (!d) return;
-    const label = { sale: '🧾 فاتورة', payment: '💰 تسديد', manual: '✍️ يدوي', refund: '↩️ مرتجع' };
-    const entries = (d.entries || []).slice().reverse();
-    // أصناف الفواتير من أرشيف هالجهاز (بلا قراءات Firebase)
-    const saleDates = entries.filter(e => e.type === 'sale' && e.at).map(e => new Date(e.at)).filter(t => !isNaN(t));
-    const sales = new Map(saleDates.length ? (await InvoiceStore.list(new Date(Math.min(...saleDates) - 1000), null, 50000)).map(s => [s.invoiceNumber, s]) : []);
-    xModal('debtHistoryModal', `📜 حساب ${xEsc(xDebtLabel(d))}`, `
-        <div style="margin-bottom:8px;font-weight:bold;display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>الرصيد الحالي: <span style="color:#7c3aed;">${xMoney(d.balanceUSD)}</span></span>
-            <button type="button" data-k="${xEsc(key)}" onclick="openDebtBill(this.dataset.k)" style="${X_BTN}background:#0f766e;margin-inline-start:auto;">🧾 فاتورة بالغير مدفوع</button>
-            <button type="button" data-k="${xEsc(key)}" onclick="openAddDebt(this.dataset.k)" style="${X_BTN}background:#7c3aed;">➕ زيد دين</button></div>
-        <table class="report-table" style="width:100%;">
-            <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>تفاصيل</th></tr></thead>
-            <tbody>${entries.length ? entries.map(e => `
-                <tr>
-                    <td>${xFmtDate(e.at)}</td>
-                    <td>${label[e.type] || xEsc(e.type)}${e.type === 'payment' && payKind(e.method) ? ` (${payKind(e.method)})` : ''}</td>
-                    <td style="font-weight:bold;color:${(Number(e.amountUSD) || 0) < 0 ? '#16a34a' : '#7c3aed'};">${(Number(e.amountUSD) || 0) < 0 ? '-' : '+'}$${Math.abs(Number(e.amountUSD) || 0).toFixed(2)}</td>
-                    <td style="font-size:.8rem;">${debtEntryDetails(e, sales)}</td>
-                </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;">ما في حركات</td></tr>'}</tbody>
-        </table>
-        <p style="font-size:.78rem;color:#64748b;">آخر 80 حركة بس بتنعرض.</p>`, 760);
 }
 
 // 🧾 شو بعدو مش مدفوع؟ المرتجع بينقص من فاتورتو، والتسديد بيسكّر الأقدم أول. المجموع دايماً = الرصيد

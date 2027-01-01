@@ -58,6 +58,7 @@ const MG_CSS = `
 
 // أيقونات مرسومة هون: بتبيّن حتى بلا نت
 const MG_ICONS = {
+    cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/>',
     'clipboard-check': '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/>',
     chart: '<path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/>',
     calendar: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/>',
@@ -145,7 +146,7 @@ window.addEventListener('keydown', e => {
 function verifyReportsArchivePin(message) { return askPin('reports', 'التقارير والأرشيف', message || 'للتقارير والأرشيف والوردية'); }
 
 // ---------- 🗂️ القوائم: كل بطاقة بتكبس الزر الأصلي المخفي ----------
-const MG_LOOKS = { openShiftSummaryModal: ['#0f766e', 'clipboard-check'], openReportsCenterModal: ['#1d4ed8', 'chart'], openInventoryPage: ['#c2410c', 'boxes'], openToolsHub: ['#334155', 'tools'], openLabelsModal: ['#0f766e', 'tag'], openOffersModal: ['#be185d', 'percent'], openDebtBook: ['#6d28d9', 'book'], openExpenseModal: ['#b45309', 'coins'], openInvoiceArchive: ['#15803d', 'calendar'], openStaffModal: ['#1d4ed8', 'users'], openBackupModal: ['#0e7490', 'shield'], openAdminPage: ['#9f1239', 'store'], openLookModal: ['#6d28d9', 'palette'] };
+const MG_LOOKS = { openShiftSummaryModal: ['#0f766e', 'clipboard-check'], openReportsCenterModal: ['#1d4ed8', 'chart'], openInventoryPage: ['#c2410c', 'boxes'], openToolsHub: ['#334155', 'tools'], openLabelsModal: ['#0f766e', 'tag'], openOffersModal: ['#be185d', 'percent'], openDebtBook: ['#6d28d9', 'book'], openExpenseModal: ['#b45309', 'cash'], openInvoiceArchive: ['#15803d', 'calendar'], openStaffModal: ['#1d4ed8', 'users'], openBackupModal: ['#0e7490', 'shield'], openAdminPage: ['#9f1239', 'store'], openLookModal: ['#6d28d9', 'palette'] };
 function mgLive(fn) {
     if (fn === 'openShiftSummaryModal') {
         const last = mgLS('stopshop_day_closings_v1', []).map(x => x.closedAt).filter(Boolean).sort().pop();
@@ -154,6 +155,14 @@ function mgLive(fn) {
     if (fn === 'openBackupModal') {
         const last = localStorage.getItem('stopshop_last_backup');
         return !last ? ['ما في نسخة بعد', 1] : ['آخر نسخة: ' + mgAgo(last), Math.round((Date.now() - repDate(last)) / 864e5) > 2];
+    }
+    if (fn === 'openDebtBook') {
+        const l = refreshDebtCache().filter(d => Number(d.balanceUSD) > 0.009);
+        return [l.length ? `${l.length} زبون · \u2066$${l.reduce((n, d) => n + Number(d.balanceUSD), 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u2069` : 'ما في ديون'];
+    }
+    if (fn === 'openExpenseModal') {
+        const l = getShiftEntries().filter(e => e.kind === 'expense' && localDateKey(e.date) === xToday());
+        return [l.length ? `اليوم: ${l.length} بـ \u2066$${l.reduce((n, e) => n + Number(e.amountUSD), 0).toFixed(2)}\u2069` : 'ما في مصاريف اليوم'];
     }
     if (fn === 'openStaffModal') return currentEmployee ? ['هلق: ' + currentEmployee] : null;
     if (fn === 'openLookModal') return [document.body.classList.contains('v2') ? 'هلق: الجديد' : 'هلق: القديم'];
@@ -174,7 +183,7 @@ function openSideMenu(name) {
     const chips = !boss ? '' : `<div class="mg-chips"><span class="mg-chip">👤 ${xEsc(currentEmployee || '-')}</span>${wait ? `<span class="mg-chip warn">⏳ ${wait} فاتورة لسا ما انرفعت</span>` : '<span class="mg-chip ok">✓ كل الفواتير مرفوعة</span>'}${navigator.onLine ? '' : '<span class="mg-chip warn">📴 بلا نت</span>'}</div>`;
     const sub = boss ? new Date().toLocaleDateString('ar-LB-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
     const w = mgModal('sideMenu', { manager: 'tie', goods: 'boxes', money: 'coins' }[name], xEsc(store.dataset.title), sub,
-        chips + (hero.length ? `<div class="mg-hero">${hero.join('')}</div>` : '') + `<div class="${boss ? 'mg-tiles' : 'mg-cards'}">${rest.join('')}</div>`, boss ? 960 : 760);
+        chips + (hero.length ? `<div class="mg-hero">${hero.join('')}</div>` : '') + (rest.length ? `<div class="${boss ? 'mg-tiles' : 'mg-cards'}">${rest.join('')}</div>` : ''), boss ? 960 : 760);
     w.addEventListener('click', e => {
         const c = e.target.closest('.side-card');
         if (!c) return;

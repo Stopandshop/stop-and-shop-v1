@@ -753,39 +753,18 @@ function testScaleCode(v) {
 // ============================================================
 const EXPENSE_CATS = ['كهربا / اشتراك', 'مولّد', 'ديليفري', 'أغراض للمحل', 'معاش / يومية', 'إيجار', 'تصليح', 'غير شي'];
 
-function openExpenseModal() {
-    const today = xToday();
-    const todays = getShiftEntries().filter(e => e.kind === 'expense' && localDateKey(e.date) === today);
-    xModal('expenseModal', '💸 مصروف من الصندوق', `
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <input id="exp-amount" type="number" min="0" step="any" placeholder="المبلغ" style="${X_INPUT}width:140px;font-size:1.1rem;font-weight:bold;">
-            <select id="exp-cur" style="${X_INPUT}"><option value="lbp">ل.ل</option><option value="usd">$</option></select>
-            <select id="exp-cat" style="${X_INPUT}flex:1;">${EXPENSE_CATS.map(c => `<option>${c}</option>`).join('')}</select>
-        </div>
-        <input id="exp-note" placeholder="ملاحظة (اختياري)" maxlength="120" style="${X_INPUT}width:100%;margin-top:6px;">
-        <button type="button" onclick="saveExpense()" style="${X_BTN}background:#b45309;width:100%;margin-top:8px;padding:10px;font-size:.95rem;">💾 سجّل المصروف (بينطرح من الصندوق)</button>
-        <div style="margin-top:12px;font-weight:bold;">مصاريف اليوم على هالجهاز:</div>
-        ${todays.length ? `<table class="report-table" style="width:100%;"><tbody>${todays.slice().reverse().map(e => `
-            <tr><td>${xFmtDate(e.date)}</td><td>${xEsc(e.category)}</td><td>${xEsc(e.note || '')}</td>
-            <td style="font-weight:bold;">${e.lbp ? Number(e.lbp).toLocaleString() + ' ل.ل' : '$' + Number(e.amountUSD).toFixed(2)}</td><td>${xEsc(e.employee)}</td></tr>`).join('')}</tbody></table>
-            <div style="font-weight:bold;margin-top:4px;">المجموع: ${xMoney(todays.reduce((s, e) => s + (Number(e.amountUSD) || 0), 0))}</div>`
-            : '<p style="color:#64748b;">ما في مصاريف اليوم</p>'}`, 600);
-    setTimeout(() => document.getElementById('exp-amount')?.focus(), 50);
-}
-
 function saveExpense() {
-    const raw = parseFloat(document.getElementById('exp-amount').value);
-    if (!(raw > 0)) { alert('اكتب المبلغ'); return; }
-    const cur = document.getElementById('exp-cur').value;
-    const usd = cur === 'lbp' ? xRound2(raw / xRate()) : xRound2(raw);
+    const a = readExpense(), category = document.getElementById('exp-cat').value;
+    if (!a) { showToast('⚠️ اكتب المبلغ صح', 'warning'); document.getElementById('exp-amount').focus(); return; }
+    if (!category) { showToast('⚠️ اختار على شو المصروف', 'warning'); return; }
     const entry = {
         kind: 'expense', id: tId('EXP'), employee: currentEmployee,
-        amountUSD: usd, lbp: cur === 'lbp' ? raw : 0,
-        category: document.getElementById('exp-cat').value,
+        amountUSD: a.usd, lbp: a.lbp,
+        category,
         note: (document.getElementById('exp-note').value || '').trim().slice(0, 120),
         date: new Date().toISOString()
     };
-    if (!confirm(`تسجيل مصروف ${cur === 'lbp' ? raw.toLocaleString() + ' ل.ل' : '$' + raw} (${entry.category})؟`)) return;
+    if (a.usd >= 100 && !confirm(`المبلغ كبير: $${a.usd.toFixed(2)} (${xLBP(a.usd).toLocaleString()} ل.ل) ${category}. متأكد؟`)) return;
     recordShiftSale(entry);
     // Firebase بيحفظها بالدور حتى لو ما في نت (الكتابة بتنرفع لحالها)
     try {

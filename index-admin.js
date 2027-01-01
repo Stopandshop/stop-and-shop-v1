@@ -1407,6 +1407,8 @@ async function saveProduct() {
     const linkedPieceId = document.getElementById('linked-piece-id')?.value.trim() || '';
     const piecesPerBox = Math.max(0, parseInt(document.getElementById('pieces-per-box')?.value, 10) || 0);
 
+    if (unitType === 'pack' && (!linkedPieceId || piecesPerBox < 2 || linkedPieceId === barcode)) return alert('❌ اكتب باركود الحبة وكم حبة فيه');
+
     const normalizedName = name.toLowerCase();
     const existingProduct = Array.isArray(products)
         ? products.find(p =>
@@ -1438,8 +1440,8 @@ async function saveProduct() {
         stock: safeStock,
         oldPrice,
         unitType,
-        linkedPieceId: unitType === 'box' ? linkedPieceId : '',
-        piecesPerBox: unitType === 'box' ? piecesPerBox : 0,
+        linkedPieceId: unitType !== 'piece' ? linkedPieceId : '',
+        piecesPerBox: unitType !== 'piece' ? piecesPerBox : 0,
         ...productStamp()
     };
 

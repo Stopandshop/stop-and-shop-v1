@@ -618,7 +618,8 @@ async function saveKiloRow(i, next) {
 // ============================================================
 function addProductWithQty(code, n) {
     if (n >= 1 && n <= 99 && n % 1 === 0 && tryKiloLabel(code, n)) return;
-    const p = findMatchingProduct(code), price = p ? resolveUnitPriceForCurrentMode(p) : 0;
+    const p = findMatchingProduct(code), price = p ? resolveUnitPriceForCurrentMode(p) : 0, piece = packPiece(p);
+    if (piece) return addProductWithQty(piece.barcode || piece.name, n * p.piecesPerBox);
     if (canBeLoose(p) && price > 0 && n > 0 && (n >= 5000 || n % 1 || ProductSync.looseGrams(p) > 0)) {
         const base = ProductSync.looseGrams(p) || guessGrams(p.name) || 200;
         putLoose(p, looseMath(price, base, n * base, n >= 5000 ? n : 0, ozOf(p, price)));

@@ -3242,7 +3242,7 @@ function calculateInventoryDetails() {
 function openFormExtras(p) {
     const set = (id, on) => { const d = document.getElementById(id); if (d) d.open = !!on; };
     set('pf-offer', p && (Number(p.oldPrice) > 0 || Number(p.wholesalePrice) > 0));
-    set('pf-link', p && p.unitType === 'box');
+    set('pf-link', p && (p.unitType === 'box' || p.unitType === 'pack'));
     set('pf-stats', false);
 }
 // الأقسام الموجودة فعلاً بالمحل، حتى ما يصير قسم جديد من غلطة كتابة
@@ -3254,7 +3254,7 @@ function fillCategoryList() {
 }
 function toggleBoxLinkFields() {
     const unitType = document.getElementById('product-unit-type')?.value || 'piece';
-    const isBox = unitType === 'box';
+    const isBox = unitType !== 'piece';
     const linkDiv = document.getElementById('box-link-fields');
     const qtyDiv = document.getElementById('box-qty-fields');
     if (linkDiv) linkDiv.style.display = isBox ? 'block' : 'none';

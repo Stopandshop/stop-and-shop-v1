@@ -939,11 +939,12 @@ window.startStaffDisplayListener = function() {
                 <select id="product-unit-type" onchange="toggleBoxLinkFields()">
                     <option value="piece">حبة / قطعة</option>
                     <option value="box">صندوق / كرتونة / كروز</option>
+                    <option value="pack">نص كرتونة (بتنزّل من الحبات الفرط)</option>
                 </select>
                 <div class="pf-two">
                     <div id="box-link-fields" style="display: none;"><label for="linked-piece-id">باركود الحبة</label>
                         <input type="text" id="linked-piece-id" dir="ltr" autocomplete="off" placeholder="مثال: 6221001234567"></div>
-                    <div id="box-qty-fields" style="display: none;"><label for="pieces-per-box">كم حبة بالصندوق</label>
+                    <div id="box-qty-fields" style="display: none;"><label for="pieces-per-box">كم حبة فيه</label>
                         <input type="number" id="pieces-per-box" min="1" placeholder="مثال: 24"></div>
                 </div>
             </details>

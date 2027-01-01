@@ -748,10 +748,16 @@ function findOfferFor(item) {
     if (!item || item.isManual || item.noOffer) return null;
     const id = String(item.id || item.productId || '');
     const bc = (typeof normalizeBarcodeValue === 'function') ? normalizeBarcodeValue(item.barcode || '') : String(item.barcode || '');
-    return posOffers.find(o => offerIsActive(o) && (
+    const own = posOffers.find(o => offerIsActive(o) && (
         (o.productId && String(o.productId) === id) ||
         (o.barcode && bc && ((typeof normalizeBarcodeValue === 'function') ? normalizeBarcodeValue(o.barcode) : o.barcode) === bc)
-    )) || null;
+    ));
+    if (own) return own;
+    // سعر نص الكرتونة بيمشي لحالو لما يكتمل عددها
+    const k = packIndex.size ? packIndex.get(id.toLowerCase()) || packIndex.get(bc.replace(/\s+/g, '').toLowerCase()) : null;
+    if (!k || !packPiece(k) || !(Number(k.price) > 0)) return null;
+    const byLBP = Number(k.priceLBP) / xRate();
+    return { id: 'pack:' + k.id, type: 'pack', qty: Math.round(Number(k.piecesPerBox)), priceUSD: Math.abs(byLBP - k.price) < 0.006 ? byLBP : Number(k.price) };
 }
 
 function offerLabel(o) {
@@ -761,7 +767,7 @@ function offerLabel(o) {
 
 function computeOfferDiscount(cartItems) {
     const out = { total: 0, lines: [] };
-    if (!Array.isArray(cartItems) || !posOffers.length) return out;
+    if (!Array.isArray(cartItems) || !(posOffers.length || packIndex.size)) return out;
     // نجمع نفس الصنف إذا كان بأكتر من سطر
     const groups = new Map();
     cartItems.forEach(it => {
@@ -780,10 +786,10 @@ function computeOfferDiscount(cartItems) {
             const sets = Math.floor(qty / n);
             d = sets * Math.max(0, n * price - (Number(o.priceUSD) || 0));
         }
-        d = xRound2(d);
+        d = o.type === 'pack' ? Math.round(d * 1e4) / 1e4 : xRound2(d);
         if (d > 0) { out.total += d; out.lines.push({ name, label: offerLabel(o), amount: d }); }
     });
-    out.total = xRound2(out.total);
+    out.total = Math.round(out.total * 1e4) / 1e4;
     return out;
 }
 

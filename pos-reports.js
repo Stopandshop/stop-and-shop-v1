@@ -319,7 +319,7 @@ const REP_VIEWS = {
         let general = 3;
         try { const t = parseInt(JSON.parse(localStorage.getItem('stopshop_inventory_settings_v1') || '{}').threshold, 10); if (Number.isFinite(t)) general = t; } catch (e) {}
         const sold = new Map(repItems(rep.clean.list).filter(r => r.p).map(r => [String(r.p.id), Math.max(0, r.qty)]));
-        const low = (products || []).filter(p => p.active !== false && !p.isManual && p.trackStock !== false && !ProductSync.isUncountedSinceReset(p)).map(p => {
+        const low = (products || []).filter(p => p.active !== false && !p.isManual && p.trackStock !== false && p.unitType !== 'pack' && !ProductSync.isUncountedSinceReset(p)).map(p => {
             const min = p.minStock !== undefined && p.minStock !== null && p.minStock !== '' ? Number(p.minStock) || 0 : general, st = getTotalAvailablePieces(p), n = sold.get(String(p.id)) || 0;
             return { p, min, st, sold: Math.round(n * 100) / 100, suggest: Math.max(1, Math.ceil(Math.max(min * 2, n) - st)), supplier: String(p.lastSupplier || '').trim() || 'بلا مورّد محدد' };
         }).filter(x => x.st <= x.min).sort((a, b) => a.supplier.localeCompare(b.supplier, 'ar') || b.sold - a.sold);

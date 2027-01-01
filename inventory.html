@@ -1003,7 +1003,7 @@ function renderCardStats() {
     const p = current;
     document.getElementById('pc-name').textContent = p.name || '(بلا اسم)';
     setImg(document.getElementById('pc-img'), shownImage(p));
-    document.getElementById('pc-sub').textContent = `${p.barcode || 'بلا باركود'} · ${p.category || 'بلا قسم'}${p.unitType === 'box' ? ' · صندوق (' + (p.piecesPerBox || 0) + ' قطعة)' : ''}`;
+    document.getElementById('pc-sub').textContent = `${p.barcode || 'بلا باركود'} · ${p.category || 'بلا قسم'}${p.unitType === 'pack' ? ' · ⚠️ ما بينجرد، بينزّل ' + (p.piecesPerBox || 0) + ' حبة من كود ' + (p.linkedPieceId || '') : p.unitType === 'box' ? ' · صندوق (' + (p.piecesPerBox || 0) + ' قطعة)' : ''}`;
     document.getElementById('pc-system').textContent = Number(p.stock) || 0;
     document.getElementById('pc-price').textContent = money(p.price);
     document.getElementById('pc-cost').textContent = money(p.cost);

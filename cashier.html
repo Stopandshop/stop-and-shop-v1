@@ -1580,6 +1580,7 @@
     let productIdIndex = new Map();
     let productExactNameIndex = new Map();
     let linkedBoxIndex = new Map();
+    let packIndex = new Map(); // باركود أو رقم الحبة ← الأصناف اللي بتنزّل منها (نص كرتونة بيض)
     let cart = [];
     rebuildProductIndexes();
     let heldInvoices = JSON.parse(localStorage.getItem(HELD_INVOICES_KEY) || '[]');
@@ -4318,7 +4319,7 @@
         productBarcodeLooseIndex = new Map();
         productIdIndex = new Map();
         productExactNameIndex = new Map();
-        linkedBoxIndex = new Map();
+        linkedBoxIndex = new Map(); packIndex = new Map();
         if (!Array.isArray(products)) products = [];
         boxListOf = null;
 
@@ -4336,6 +4337,7 @@
                 if (!productBarcodeLooseIndex.has(loose)) productBarcodeLooseIndex.set(loose, product);
             }
 
+            if (product.unitType === 'pack' && Number(product.piecesPerBox) > 1 && product.linkedPieceId) packIndex.set(normalizeBarcodeValue(product.linkedPieceId).replace(/\s+/g, '').toLowerCase(), product);
             if (product.unitType === 'box' && Number(product.piecesPerBox) > 0) {
                 const link = String(product.linkedPieceId || '').trim();
                 if (link) linkedBoxIndex.set(link, product);
@@ -4408,8 +4410,17 @@
         }) || null;
     }
 
+    // نص كرتونة وما شابه: كودها بينزّل كذا حبة من صنف الحبة، فالمخزون والكلفة بينحسبوا عالحبة
+    function packPiece(p) {
+        if (!p || p.unitType !== 'pack' || !(Number(p.piecesPerBox) > 1)) return null;
+        const code = normalizeBarcodeValue(p.linkedPieceId || '').replace(/\s+/g, '');
+        const piece = code ? productIdIndex.get(code) || findMatchingProduct(code) : null;
+        return piece && piece.id !== p.id && !['box', 'pack'].includes(piece.unitType) && !(ProductSync.looseGrams(piece) > 0) ? piece : null;
+    }
     function getTotalAvailablePieces(product) {
         if (!product) return 0;
+        const ofPack = packPiece(product);
+        if (ofPack) return Math.floor(getTotalAvailablePieces(ofPack) / Number(product.piecesPerBox));
         // بعد تصفير المخزون: الصنف اللي ما انجرد بعد مخزونه "مش معروف" — منبيعه عادي
         if (window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(product)) return Infinity;
         // منتج سريع "بلا عدّ مخزون" (خبز، كعك...) بيتباع دايماً
@@ -5136,6 +5147,17 @@
 
         // ⚖️ صنف فلت: بالغرام أو بالمبلغ
         if (ProductSync.looseGrams(p) > 0) { clearBarcodeInput(); openLoose(p); return; }
+
+        const piece = packPiece(p);
+        if (piece) {
+            const n = Math.round(Number(p.piecesPerBox)), left = getTotalAvailablePieces(piece);
+            const had = cart.reduce((s, c) => s + (c.id === piece.id ? Number(c.qty) || 0 : 0), 0);
+            if (had + n > left) { showToast(`⚠️ الباقي من ${piece.name} هو ${left} بس`, 'warning'); clearBarcodeInput(); focusBarcodeInput(); return; }
+            addProduct(piece.barcode || piece.name);
+            const line = cart[lastAddedIndex];
+            if (line && line.id === piece.id) { line.qty += n - 1; renderCart(); }
+            return;
+        }
 
         const unitPrice = resolveUnitPriceForCurrentMode(p);
         const retailPrice = parseFloat(p.price) || 0;

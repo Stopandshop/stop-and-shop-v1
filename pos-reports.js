@@ -134,7 +134,9 @@ function repItems(list) {
         items.forEach(it => {
             const p = it.isManual ? null : byId.get(String(it.productId || '')) || byBc.get(String(it.barcode || '')), key = p ? 'p' + p.id : String(it.barcode || it.name || '?');
             const q = Number(it.qty) || 1, r = map.get(key) || { name: (p && p.name) || it.name || 'صنف', p, cat: (p && p.category) || 'بلا قسم', qty: 0, grams: 0, loose: true, rev: 0, cost: 0, known: 0 };
-            const rev = (Number(it.price) || 0) * q * ratio * sign, unit = Number(it.cost) || Number(p && p.cost) || 0;
+            const fix = p && p.costFix, rev = (Number(it.price) || 0) * q * ratio * sign;
+            // كلفة صلّحناها من التقرير بتمشي عالفواتير اللي قبل التصليح كمان
+            const unit = fix && fix.cost > 0 && Date.parse(s.date) < fix.at ? fix.cost : Number(ProductSync.costUSD(Number(it.cost) || Number(p && p.cost) || 0, it.price, rate)) || 0;
             r.qty += q * sign; r.rev += rev;
             if (it.grams > 0) r.grams += it.grams * sign; else r.loose = false;
             if (unit > 0) { r.cost += unit * q * sign; r.known += rev; }
@@ -150,6 +152,72 @@ function repProfit(items) {
     t.profit = t.known - t.cost;
     t.margin = t.known > 0 ? t.profit / t.known * 100 : 0;
     return t;
+}
+
+// ---------- 🛠️ تصليح الكلفة ----------
+// أول شي الليرة بخانة الدولار (من كل الأصناف)، بعدها اللي انباعوا بخسارة، بعدها اللي بلا كلفة
+function repCostFixes(items) {
+    const out = [], seen = new Set();
+    (products || []).forEach(p => {
+        const c = Number(p.cost) || 0, ok = Number(ProductSync.costUSD(c, p.price, rate)) || 0;
+        if (ok !== c) { out.push({ k: 'lbp', p, name: p.name, ok }); seen.add(String(p.id)); }
+    });
+    const free = r => !r.p || !seen.has(String(r.p.id));
+    items.filter(r => r.known && r.profit < -0.01 && free(r)).sort((a, b) => a.profit - b.profit).forEach(r => { out.push({ k: 'loss', p: r.p, name: r.name, r }); if (r.p) seen.add(String(r.p.id)); });
+    items.filter(r => r.rev - r.known > 0.01 && free(r)).sort((a, b) => (b.rev - b.known) - (a.rev - a.known)).forEach(r => out.push({ k: 'none', p: r.p, name: r.name, r }));
+    return out;
+}
+const repUnit = v => '<bdi>$' + (Number(v) || 0).toLocaleString('en-US', { maximumFractionDigits: v < 0.1 ? 4 : 2 }) + '</bdi>';
+function repFixTable(items) {
+    const all = repCostFixes(items), lbp = all.filter(x => x.k === 'lbp');
+    if (!all.length) return '';
+    const why = x => {
+        if (x.k === 'lbp') return '<span class="rep-bad">مكتوبة بالليرة</span>';
+        if (x.k === 'none') return `بلا كلفة · انباع بـ ${repUSD(x.r.rev - x.r.known)}`;
+        const c = Number(x.p && x.p.cost) || 0, low = x.p && c > (Number(x.p.price) || 0) + 0.004;
+        return `<span class="rep-bad">خسارة ${repUSD(-x.r.profit)}</span> · ${low ? 'سعرو أقل من كلفتو' : 'انباع بأقل من كلفتو'}`;
+    };
+    return `<div class="rep-box" style="margin-bottom:14px;"><h4>🛠️ ${all.length} صنف بدها تصليح</h4>
+        ${lbp.length ? `<p class="rep-hint">${lbp.length} منهم كلفتهم مكتوبة بالليرة بخانة الدولار. <button type="button" class="rep-btn" data-fixall="1" style="background:#0f766e;color:#fff;">✓ صلّح الـ ${lbp.length} سوا</button></p>` : ''}
+        <div style="max-height:340px;overflow:auto;"><table class="rep-t"><thead><tr><th>الصنف</th><th>الباركود</th><th>السعر</th><th>الكلفة هلق</th><th>المشكلة</th><th>الكلفة الصح</th></tr></thead><tbody>${all.slice(0, 80).map(x => `<tr><td class="n">${xEsc(x.name)}</td><td><bdi>${xEsc((x.p && x.p.barcode) || '-')}</bdi></td><td>${x.p ? repUnit(x.p.price) : '-'}</td><td>${x.p && Number(x.p.cost) ? repUnit(x.p.cost) : '-'}</td><td>${why(x)}</td>
+            <td style="white-space:nowrap;">${x.p ? `<input type="number" min="0" step="any" data-fix="${xEsc(String(x.p.id))}" value="${x.ok ? +x.ok.toFixed(4) : ''}" placeholder="$ أو ل.ل" aria-label="الكلفة الصح" style="width:100px;padding:7px;border:1px solid #94a3b8;border-radius:8px;font:inherit;"> <button type="button" class="rep-btn" data-fixone="1">حفظ</button>` : 'صنف يدوي'}</td></tr>`).join('')}</tbody></table></div>
+        ${all.length > 80 ? `<p class="rep-hint">أول 80. صلّحهم وبيطلع الباقي.</p>` : ''}</div>`;
+}
+// بيحفظ الكلفة بس، ما بيلمس السعر
+function repSaveCosts(list) {
+    const at = Date.now(), rows = list.map(([p, cost]) => [p, { cost, costFix: { at, cost } }]);
+    rows.forEach(([p, f]) => Object.assign(p, f));
+    try { ProductSync.putLocal(rows.map(([p, f]) => ({ id: String(p.id), ...f }))); } catch (e) { console.warn(e); }
+    refreshProductsOverlay();
+    for (let i = 0; i < rows.length; i += 400) {
+        const b = db.batch();
+        rows.slice(i, i + 400).forEach(([p, f]) => b.set(db.collection('products').doc(String(p.id)), { ...f, ...ProductSync.stamp() }, { merge: true }));
+        b.commit().catch(e => showToast('⚠️ الكلفة ما انحفظت بالسحابة: ' + cloudWhy(e), 'error'));
+    }
+}
+function repFixOne(btn) {
+    const inp = btn.parentElement.querySelector('[data-fix]'), p = products.find(x => String(x.id) === inp.dataset.fix), v = parseFloat(inp.value);
+    if (!p || !(v > 0)) { showToast('⚠️ اكتب الكلفة', 'warning'); inp.focus(); return; }
+    const cost = Number(ProductSync.costUSD(v, p.price, rate));
+    if (cost >= 500) { showToast('⚠️ الكلفة طالعة كتير', 'warning'); inp.focus(); return; }
+    repSaveCosts([[p, cost]]);
+    showToast(`✅ كلفة «${p.name}» صارت $${+cost.toFixed(4)}${cost > Number(p.price) ? ' — بعدها أعلى من السعر!' : ''}`, cost > Number(p.price) ? 'warning' : 'success');
+    const row = btn.closest('tr'), dirty = [...document.querySelectorAll('#rep-body [data-fix]')].some(i => i !== inp && !i.disabled && i.value !== i.defaultValue);
+    if (dirty) { inp.disabled = true; btn.disabled = true; btn.textContent = '✓'; row.style.opacity = '.55'; } // ما منمحي أرقام تانية عم تنكتب
+    else repKeepScroll();
+}
+function repFixAll() {
+    const list = repCostFixes([]).filter(x => x.k === 'lbp');
+    repSaveCosts(list.map(x => [x.p, x.ok]));
+    showToast(`✅ تصلّحت كلفة ${list.length} صنف`, 'success');
+    repKeepScroll();
+}
+function repKeepScroll() {
+    const body = document.getElementById('rep-body'), top = body.scrollTop, in1 = body.querySelector('[data-fix]'), t2 = in1 ? in1.closest('div').scrollTop : 0;
+    repRender();
+    body.scrollTop = top;
+    const in2 = body.querySelector('[data-fix]');
+    if (in2) in2.closest('div').scrollTop = t2;
 }
 
 // ---------- 🖼️ الرسم ----------
@@ -210,14 +278,12 @@ const REP_VIEWS = {
     },
     profit() {
         const items = repItems(rep.clean.list), t = repProfit(items), rows = items.filter(r => r.known).sort((a, b) => b.profit - a.profit);
-        const blank = items.filter(r => r.rev - r.known > 0.01).sort((a, b) => (b.rev - b.known) - (a.rev - a.known)), loss = rows.filter(r => r.profit < -0.01).reverse();
         const pct = r => r.known > 0 ? (r.profit / r.known * 100).toFixed(1) + '%' : '—';
         const line = (r, i) => [i + 1, xEsc(r.name), repQty(r), repUSD(r.known), repUSD(r.cost), `<span class="${r.profit < 0 ? 'rep-bad' : 'rep-good'}">${repUSD(r.profit)}</span>`, `<bdi>${pct(r)}</bdi>`];
         const table = repTable(['#', 'الصنف', 'الكمية', 'المبيع', 'الكلفة', 'الربح', 'الهامش'], rows.slice(0, 100).map(line), 'profit.csv', rows.map((r, i) => [i + 1, r.name, repQty(r), r.known.toFixed(2), r.cost.toFixed(2), r.profit.toFixed(2), pct(r)]));
         if (!items.length) return repEmpty();
         return `<div class="rep-kpis"><div class="rep-kpi main"><small>ربح البضاعة</small><strong>${repUSD(t.profit)}</strong><em>قبل المصاريف والإيجار والمعاشات</em></div><div class="rep-kpi"><small>المبيع (اللي إلو كلفة)</small><strong>${repUSD(t.known)}</strong></div><div class="rep-kpi"><small>الكلفة</small><strong>${repUSD(t.cost)}</strong></div><div class="rep-kpi"><small>هامش الربح</small><strong><bdi>${t.margin.toFixed(1)}%</bdi></strong></div></div>
-            ${blank.length && t.blank > 0.01 ? `<div class="rep-note">⚠️ مبيع بـ ${repUSD(t.blank)} لأصناف ما إلها سعر كلفة، فما انحسبت بالربح. أكترهم: ${blank.slice(0, 8).map(r => `${xEsc(r.name)} (${repUSD(r.rev - r.known)})`).join('، ')}</div>` : ''}
-            ${loss.length ? `<div class="rep-note" style="background:#fff1f2;border-color:#fda4af;color:#9f1239;">🔴 ${loss.length} صنف انباعوا بخسارة: ${loss.slice(0, 8).map(r => `${xEsc(r.name)} (${repUSD(r.profit)})`).join('، ')}</div>` : ''}${table}${rows.length > 100 ? '<p class="rep-hint">أول 100 صنف. الباقي بملف Excel.</p>' : ''}`;
+            ${t.blank > 0.01 ? `<div class="rep-note">⚠️ مبيع بـ ${repUSD(t.blank)} لأصناف ما إلها سعر كلفة، فما انحسبت بالربح.</div>` : ''}${repFixTable(items)}${table}${rows.length > 100 ? '<p class="rep-hint">أول 100 صنف. الباقي بملف Excel.</p>' : ''}`;
     },
     items() {
         const modes = [['qty', 'بالعدد'], ['rev', 'بالمصاري'], ['cat', 'حسب القسم'], ['slow', '😴 ما انباعوا']], items = repItems(rep.clean.list);
@@ -297,11 +363,14 @@ async function openReportsCenterModal() {
         const st = document.createElement('style'); st.id = 'rep-css'; st.textContent = REP_CSS + REP_UI_CSS; document.head.appendChild(st);
         const tip = e => { const b = e.target.closest && e.target.closest('[data-tip]'); if (b) b.closest('.rep-box').querySelector('.rep-tip').innerHTML = b.dataset.tip; };
         ['pointerover', 'focusin', 'click'].forEach(ev => modal.addEventListener(ev, tip));
+        modal.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.fix) { e.preventDefault(); e.target.parentElement.querySelector('[data-fixone]').click(); } });
         modal.addEventListener('click', e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.tab) { rep.tab = b.dataset.tab; repRender(); }
             else if (b.dataset.period) { rep.p = b.dataset.period; repRefresh(); }
             else if (b.dataset.items) { rep.items = b.dataset.items; repRender(); }
+            else if (b.dataset.fixall) repFixAll();
+            else if (b.dataset.fixone) repFixOne(b);
         });
     }
     modal.style.display = 'flex';

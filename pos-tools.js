@@ -547,7 +547,7 @@ async function saveKiloFromLabel() {
     const k = kiloNow, val = id => document.getElementById(id).value;
     if (!k || k.busy) return;
     k.busy = true;
-    const p = await saveKilo({ key: k.key, name: val('kilo-name'), price: kiloNum(val('kilo-price')), cost: kiloNum(val('kilo-cost')), category: k.guess && k.guess.category });
+    const p = await saveKilo({ key: k.key, name: val('kilo-name'), price: kiloNum(val('kilo-price')), cost: ProductSync.costUSD(kiloNum(val('kilo-cost')), 0, xRate()), category: k.guess && k.guess.category });
     k.busy = false;
     if (!p) return;
     xCloseModal('kiloModal');
@@ -947,7 +947,7 @@ function recvRender(full = true) {
         <tbody>${recvLines.map((l, i) => `<tr>
             <td><b>${xEsc(l.name)}</b></td><td>${l.oldStock}</td>
             <td><input type="number" ${l.loose ? 'min="0" step="any"' : 'min="1"'} value="${l.qty}" style="${X_INPUT}width:70px;" onchange="recvLines[${i}].qty=${l.loose ? 'Math.round((parseFloat(this.value)||1)*1000)/1000' : 'Math.max(1,parseInt(this.value,10)||1)'};recvRender();"></td>
-            <td><input type="number" min="0" step="any" value="${l.cost || ''}" style="${X_INPUT}width:80px;" onchange="recvLines[${i}].cost=Math.max(0,parseFloat(this.value)||0);recvRender();"></td>
+            <td><input type="number" min="0" step="any" value="${l.cost || ''}" style="${X_INPUT}width:80px;" onchange="recvLines[${i}].cost=ProductSync.costUSD(Math.max(0,parseFloat(this.value)||0),0,xRate());recvRender();"></td>
             <td><input type="date" value="${xEsc(l.expiry)}" style="${X_INPUT}" onchange="recvLines[${i}].expiry=this.value;"></td>
             <td>$${((Number(l.cost) || 0) * l.qty).toFixed(2)}</td>
             <td><button type="button" onclick="recvLines.splice(${i},1);recvRender();" style="${X_BTN}background:#dc2626;">✕</button></td></tr>`).join('')}</tbody></table>`

@@ -631,6 +631,12 @@
             });
         },
 
+        /** كلفة مكتوبة بالليرة بخانة الدولار (400000 بدل 4.44) بترجع بالدولار. غير هيك بترجع متل ما هي */
+        costUSD(cost, price, rate) {
+            const c = Number(cost);
+            return c >= 1000 && c > (Number(price) || 0) * 20 && Number(rate) > 1000 ? Math.round(c / rate * 10000) / 10000 : cost;
+        },
+
         /** غلطات الإدخال الشائعة: ليرة بخانة الدولار، أو باركود انمسح بخانة السعر أو الاسم. بترجّع نص المشكلة أو '' */
         entryProblem(name, priceUSD) {
             if (Number(priceUSD) >= 500) return 'السعر طالع ' + Math.round(priceUSD).toLocaleString('en-US') + ' دولار! إذا السعر بالليرة غيّر العملة لليرة، وإذا انمسح باركود بخانة السعر امسحو';

@@ -4833,7 +4833,7 @@
         const name = document.getElementById('np-name').value.trim();
         const rawPrice = parseFloat(document.getElementById('np-price').value);
         const currency = document.getElementById('np-currency').value;
-        const cost = Math.max(0, parseFloat(document.getElementById('np-cost').value) || 0);
+        const cost = ProductSync.costUSD(Math.max(0, parseFloat(document.getElementById('np-cost').value) || 0), 0, rate);
         const category = document.getElementById('np-category').value.trim();
         const addToCart = document.getElementById('np-add-to-cart').checked;
         // الصنف بإيد الكاشير وعم ينباع: أقل شي قطعة وحدة بالمخزون حتى ينزل عالفاتورة

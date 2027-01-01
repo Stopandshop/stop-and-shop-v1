@@ -1755,7 +1755,7 @@ function saveProductEdits() {
     const p = current;
     const name = document.getElementById('edit-name').value.trim().replace(/\s+/g, ' ');
     const price = parseFloat(document.getElementById('edit-price').value);
-    const cost = parseFloat(document.getElementById('edit-cost').value);
+    const cost = ProductSync.costUSD(parseFloat(document.getElementById('edit-cost').value), price, exchangeRate); // ليرة بخانة الدولار بتتحوّل
     const category = document.getElementById('edit-category').value.trim();
     const minRaw = document.getElementById('edit-min').value;
     const min = minRaw === '' ? null : Math.max(0, parseInt(minRaw, 10) || 0);
@@ -1809,7 +1809,7 @@ async function saveNewProduct() {
     const name = document.getElementById('np-name').value.trim();
     const rawPrice = parseFloat(document.getElementById('np-price').value);
     const currency = document.getElementById('np-currency').value;
-    const cost = Math.max(0, parseFloat(document.getElementById('np-cost').value) || 0);
+    const cost = ProductSync.costUSD(Math.max(0, parseFloat(document.getElementById('np-cost').value) || 0), 0, exchangeRate);
     const stock = Math.max(0, parseInt(document.getElementById('np-stock').value, 10) || 0);
     const category = document.getElementById('np-category').value.trim();
     const minRaw = document.getElementById('np-min').value;

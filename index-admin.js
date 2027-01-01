@@ -1379,9 +1379,8 @@ async function saveProduct() {
     const oldPrice = oldPriceInput && oldPriceInput.value ? parseFloat(oldPriceInput.value) : null;
 
     const costPriceInput = document.getElementById('product-cost-input');
-    const costPrice = costPriceInput ? Math.max(0, parseFloat(costPriceInput.value) || 0) : 0;
-
     const currentExchangeRate = typeof exchangeRate === "number" && exchangeRate > 0 ? exchangeRate : 1;
+    const costPrice = costPriceInput ? ProductSync.costUSD(Math.max(0, parseFloat(costPriceInput.value) || 0), price, currentExchangeRate) : 0;
     const priceLBPInput = document.getElementById('new-price-lbp');
     const priceLBP = priceLBPInput && priceLBPInput.value
         ? Math.max(0, parseFloat(priceLBPInput.value.replace(/,/g, '')) || 0)
@@ -3013,7 +3012,7 @@ async function newProdImportRead(file) {
             if (!(price > 0) && priceLBP > 0) price = Math.round((priceLBP / rate) * 100) / 100;
             if (!(price > 0)) { plan.badPrice.push({ code: raw, name }); continue; }
             if (!(priceLBP > 0)) priceLBP = Math.round((price * rate) / 500) * 500;
-            const cost = costI >= 0 ? Math.max(0, newProdNum(r[costI]) || 0) : 0;
+            const cost = costI >= 0 ? ProductSync.costUSD(Math.max(0, newProdNum(r[costI]) || 0), price, rate) : 0;
             const stock = qtyI >= 0 ? Math.max(0, Math.floor(newProdNum(r[qtyI]) || 0)) : 0;
             if (price >= 500) { plan.badPrice.push({ code: raw, name }); continue; }
             plan.add.push({ docId: newProdDocId(raw), code: raw, name, price, priceLBP, cost, stock, category: (nameTwin && nameTwin.category) || 'عام' });
@@ -3321,7 +3320,7 @@ async function priceImportRead(file) {
             if (!(price > 0) && priceLBP > 0) price = Math.round((priceLBP / rate) * 100) / 100;
             if (!(price > 0)) { plan.noPrice++; continue; }
             if (!(priceLBP > 0)) priceLBP = Math.round((price * rate) / 500) * 500;
-            const cost = costI >= 0 ? newProdNum(r[costI]) : NaN;
+            const cost = costI >= 0 ? ProductSync.costUSD(newProdNum(r[costI]), price, rate) : NaN;
             const old = Number(p.price) || 0;
             const upd = {};
             if (Math.abs(price - old) >= 0.005) { upd.price = price; upd.priceLBP = priceLBP; }
@@ -3489,7 +3488,7 @@ window.processAndUploadCSV = function() {
                 const barcode = columns[barcodeIndex]?.trim() || "";
 
                 // 🛠️ استخراج سعر الشراء والكمية من الملف
-                const cost = costIndex !== -1 ? (parseFloat(columns[costIndex]?.trim()) || 0) : 0;
+                const cost = costIndex !== -1 ? ProductSync.costUSD(parseFloat(columns[costIndex]?.trim()) || 0, price, exchangeRate) : 0;
                 const stock = stockIndex !== -1 ? (parseInt(columns[stockIndex]?.trim()) || 0) : 0;
 
                 // 🛠️ استخراج رابط الصورة من الملف، أو إنشاء رابط صورة منتج فريد ومباشر مضمون التحميل 100%
@@ -4119,7 +4118,7 @@ function calculateSupplierTotal() {
 
     rows.forEach(row => {
         let qty = parseFloat(row.querySelector('.item-qty').value) || 0;
-        let unitPrice = parseFloat(row.querySelector('.item-unit-price').value) || 0;
+        let unitPrice = ProductSync.costUSD(parseFloat(row.querySelector('.item-unit-price').value) || 0, 0, exchangeRate); // ليرة بخانة الدولار بتتحوّل
         
         let rowTotal = qty * unitPrice;
         row.querySelector('.item-row-total').innerText = `$${rowTotal.toFixed(2)}`;
@@ -4191,7 +4190,7 @@ async function saveSupplierOrderFromModal() {
     rows.forEach(row => {
         const key = row.querySelector('.item-name').value.trim();
         const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
-        const unitPrice = Math.max(0, parseFloat(row.querySelector('.item-unit-price').value) || 0);
+        const unitPrice = ProductSync.costUSD(Math.max(0, parseFloat(row.querySelector('.item-unit-price').value) || 0), 0, exchangeRate);
         if (!key || qty <= 0) return;
         lines.push({ key, qty, unitPrice, product: findProductForSupplierRow(key) });
     });

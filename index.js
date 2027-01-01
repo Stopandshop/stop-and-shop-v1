@@ -881,7 +881,8 @@ async function confirmWebOrder(orderDocId) {
     if (!isAdmin) return alert('للإدارة فقط');
     if (!confirm('تأكيد هذا الطلب؟\nرح ينخصم المخزون وتنضاف نقاط الزبون.')) return;
     try {
-        const result = await OrderStatus.settle(orderDocId);
+        const result = await OrderStatus.settleSafe(orderDocId, OrderStatus.cached(orderDocId));
+        if (result.queued) return alert('✅ انحفظ التأكيد عالجهاز. بيترفع وبينخصم المخزون لحالو بس يرجع الاتصال مع Firebase. خلّي الصفحة مفتوحة.');
         if (result.already) return alert('هالطلب متأكد من قبل، والمخزون مخصوم.');
         alert([`✅ تم تأكيد الطلب.\nالمجموع الحقيقي (من أسعار المحل): $${result.realTotal.toFixed(2)}`]
             .concat(OrderStatus.settleNotes(result), result.phoneOk ? `🏆 نقاط مضافة: ${result.points}` : []).join('\n'));
@@ -917,7 +918,8 @@ async function openOrderDetails(id, byDocId) {
     try {
         let doc = null;
         if (byDocId) {
-            const d = await db.collection('orders').doc(id).get();
+            const saved = window.OrderStatus && OrderStatus.cached(id); // الحصة خالصة: منعرض النسخة اللي عنا
+            const d = await db.collection('orders').doc(id).get().catch(e => { if (saved) return { id, exists: true, data: () => saved }; throw e; });
             if (d.exists) doc = d;
         } else {
             const snap = await db.collection('orders').where('orderId', '==', id).limit(1).get();
@@ -925,8 +927,8 @@ async function openOrderDetails(id, byDocId) {
             else { const d = await db.collection('orders').doc(id).get(); if (d.exists) doc = d; }
         }
         if (!doc) { box.innerHTML = card(`<p style="text-align:center;">❌ ما لقيت الطلب #${escapeHtml(id)}</p><button onclick="document.getElementById('order-details-modal').remove()" style="width:100%;padding:10px;border:0;border-radius:10px;background:#475569;color:#fff;font-family:inherit;">سكّر</button>`); return; }
-        const o = doc.data() || {};
         const docId = doc.id;
+        const o = window.OrderStatus ? OrderStatus.overlay([{ ...doc.data(), docId }])[0] : doc.data() || {};
         const items = Array.isArray(o.items) ? o.items : [];
         const rate = Number(exchangeRate) || 89500;
         const total = Number(o.total || o.totalPrice) || 0;
@@ -942,7 +944,7 @@ async function openOrderDetails(id, byDocId) {
                 <button onclick="document.getElementById('order-details-modal').remove()" style="background:#ef4444;color:#fff;border:0;border-radius:8px;padding:4px 12px;cursor:pointer;">✕</button>
             </div>
             <div style="background:${confirmed ? '#dcfce7' : '#fef3c7'};border-radius:10px;padding:8px 12px;margin-bottom:10px;font-weight:bold;">
-                ${confirmed ? '✔️ مؤكد (انخصم المخزون)' : '⏳ بانتظار التأكيد'}
+                ${o.waitingUpload ? '⏳ محفوظ عالجهاز، بيترفع لحالو' : confirmed ? '✔️ مؤكد (انخصم المخزون)' : '⏳ بانتظار التأكيد'}
             </div>
             ${window.OrderStatus ? OrderStatus.controlsHtml(docId, o) : ''}
             <div id="od-rating"></div>

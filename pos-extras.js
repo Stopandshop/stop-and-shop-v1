@@ -1385,6 +1385,17 @@ function renderWebOrdersState() {
         : `🟠 عم نتصل بالسيرفر... ${webOrdersAt ? 'هيدي اللائحة من الساعة ' + new Date(webOrdersAt).toLocaleTimeString('ar-LB', { hour: 'numeric', minute: '2-digit' }) : 'ممكن اللائحة تكون قديمة'}`;
 }
 
+// الطلبات من السحابة + اللي قبلناه عالجهاز ولسا ما انرفع
+let webOrdersRaw = [];
+function applyWebOrders() {
+    window.webRecentOrders = window.OrderStatus ? OrderStatus.overlay(webOrdersRaw) : webOrdersRaw;
+    webPendingOrders = window.webRecentOrders.filter(showsInWebOrders);
+    updateWebOrdersBadge();
+    if (document.getElementById('cashierDeliveries')) renderCashierDeliveries();
+    if (document.getElementById('webOrdersModal')) renderWebOrders();
+}
+window.onOrderQueueChanged = applyWebOrders;
+
 function startWebOrdersWatcher() {
     if (webOrdersUnsub || typeof db === 'undefined') return;
     if (!navigator.onLine) {
@@ -1396,11 +1407,9 @@ function startWebOrdersWatcher() {
     webOrdersUnsub = db.collection('orders').orderBy('timestamp', 'desc').limit(20).onSnapshot({ includeMetadataChanges: true }, snap => {
         webOrdersLive = !snap.metadata.fromCache;
         if (webOrdersLive) webOrdersAt = Date.now();
-        const allRecent = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
-        window.webRecentOrders = allRecent;
-        webPendingOrders = allRecent.filter(showsInWebOrders);
-        updateWebOrdersBadge();
-        if (document.getElementById('cashierDeliveries')) renderCashierDeliveries();
+        webOrdersRaw = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        applyWebOrders();
+        const allRecent = window.webRecentOrders;
         // منتذكّر شو شفنا: بعد انقطاع ورجعة، الطلبات القديمة ما بترنّ كأنها جديدة
         snap.docChanges().forEach(ch => {
             if (ch.type !== 'added') return;
@@ -1414,7 +1423,6 @@ function startWebOrdersWatcher() {
         // حدا استلم الطلب من جهاز تاني: الرنّة بتوقف لحالها
         if (document.getElementById('x-order-alarm') && !allRecent.some(isNewWebOrder)) stopOrderAlarm();
         webOrdersFirst = false;
-        if (document.getElementById('webOrdersModal')) renderWebOrders();
     }, err => {
         console.warn('web orders watcher', err);
         webOrdersUnsub = null;
@@ -1539,7 +1547,7 @@ function openCashierDeliveries() {
 function renderCashierDeliveries() {
     const box = document.getElementById('cashier-deliveries-list');
     if (!box || !window.OrderStatus) return;
-    OrderStatus.renderActiveList(box, window.webRecentOrders || []);
+    OrderStatus.renderActiveList(box, webOrdersRaw);
 }
 
 function openWebOrdersModal() {
@@ -1555,14 +1563,13 @@ function openWebOrdersModal() {
 
 // قبول من الكاشير، أو خصم لطلب انقبل قبل ما يصير الخصم لحالو
 async function takeWebOrder(btn, docId, received) {
-    if (!navigator.onLine) return showToast('⚠️ بدها نت: الطلب عالسيرفر', 'error');
     btn.disabled = true;
     try {
         if (!received) await OrderStatus.set(docId, 'accepted');
         else {
-            const r = await OrderStatus.settle(docId);
-            const notes = r.already ? [] : OrderStatus.settleNotes(r);
-            showToast('✅ انخصم المخزون', 'success');
+            const r = await OrderStatus.settleSafe(docId, webOrdersRaw.find(o => o.docId === docId));
+            const notes = r.already || r.queued ? [] : OrderStatus.settleNotes(r);
+            showToast(r.queued ? '✅ انحفظ عالجهاز. المخزون بينخصم لحالو بس يرجع الاتصال' : '✅ انخصم المخزون', 'success');
             if (notes.length) alert(notes.join('\n'));
         }
     } catch (e) { alert('⚠️ ما انخصم المخزون: ' + OrderStatus.errorText(e)); }
@@ -1585,7 +1592,7 @@ function renderWebOrders() {
         const t = o.timestamp && o.timestamp.toDate ? o.timestamp.toDate() : (o.date && o.date.toDate ? o.date.toDate() : null);
         const got = webOrderReceived(o), deducted = !isPendingWebOrder(o);
         const step = o.delivery && o.delivery.status, info = step && step !== 'accepted' && window.OrderStatus && OrderStatus.STEPS[step];
-        const banner = !got ? '' : `<div class="web-order-got" style="background:#dcfce7;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:800;">✅ تم استلام الطلب${info ? ` · ${info.icon} ${info.label}` : ''}${deducted ? '' : '<br><small style="color:#92400e;">⚠️ لسا ما انخصم من المخزون: اكبس «خصم المخزون»</small>'}</div>`;
+        const banner = !got ? '' : `<div class="web-order-got" style="background:#dcfce7;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:800;">✅ تم استلام الطلب${info ? ` · ${info.icon} ${info.label}` : ''}${o.waitingUpload ? '<br><small style="color:#92400e;">⏳ محفوظ عالجهاز. بيترفع وبينخصم المخزون لحالو. صفحة التتبّع عند الزبون بتتحدّث وقتها، فابعتلو واتساب.</small>' : deducted ? '' : '<br><small style="color:#92400e;">⚠️ لسا ما انخصم من المخزون: اكبس «خصم المخزون»</small>'}</div>`;
         return `<div style="border:1px solid ${got ? '#86efac' : '#bfdbfe'};background:${got ? '#f7fef9' : '#f8fbff'};border-radius:10px;padding:10px;margin-bottom:10px;">
             ${banner}
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">

@@ -29,20 +29,21 @@
 
     // 📶 النت بيقطع لحظة ("Connection failed"): منعيد لحالنا. كل خطوة هون آمنة إذا انعادت (الخصم مرة وحدة)
     const isNetError = e => /unavailable|deadline|connection|offline|network|timeout|failed to fetch/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || e));
+    const isQuota = e => /quota|exhausted|429/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || e));
     async function withRetry(run) {
         for (let i = 0; ; i++) {
             let timer;
             try {
-                return await Promise.race([run(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), 12000); })]);
+                return await Promise.race([run(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), 8000); })]);
             } catch (e) {
-                if (!isNetError(e) || i >= 3) throw e;
+                if (!isNetError(e) || i >= 3 || e.message === 'timeout') throw e; // ما ردّ: بيروح عالطابور بدل ما ينطر الموظف
                 await new Promise(r => setTimeout(r, 1000 * (i + 1)));
             } finally { clearTimeout(timer); }
         }
     }
     function errorText(e) {
         if (isNetError(e)) return 'النت ضعيف أو مقطوع. تأكد من النت واكبس مرة تانية (المخزون ما بينخصم مرتين).';
-        if (/quota|exhausted|429/i.test(String((e && e.code) || '') + ' ' + String((e && e.message) || e))) return 'خلصت حصة Firebase المجانية لليوم. بترجع الساعة 10 الصبح.';
+        if (isQuota(e)) return 'خلصت حصة Firebase المجانية لليوم. بترجع الساعة 10 الصبح.';
         return (e && e.message) || String(e);
     }
     function busyBar(text) {
@@ -86,7 +87,8 @@
             const snap = await tx.get(orderRef);
             if (!snap.exists) throw new Error('الطلب مش موجود');
             const o = snap.data() || {};
-            if (o.status === 'confirmed') return mine || { already: true };
+            const st = (o.delivery && o.delivery.status) || '';
+            if (o.status === 'confirmed') return mine || { already: true, st };
             if (o.status === 'cancelled' || (o.delivery && o.delivery.status === 'cancelled')) throw new Error('هالطلب ملغى');
 
             const qty = orderQty(o), ids = [...qty.keys()];
@@ -132,7 +134,7 @@
                 stockShortages: shortages,
                 stockTaken
             });
-            return mine = { claimed: Number(o.total) || 0, realTotal, points, missing, shortages, phoneOk };
+            return mine = { claimed: Number(o.total) || 0, realTotal, points, missing, shortages, phoneOk, st };
         }));
     }
 
@@ -181,6 +183,121 @@
         return n;
     }
 
+    // ============================================================
+    // 📥 الحصة خلصت أو النت مقطوع: القبول بينحفظ عالجهاز وبيترفع لحالو بالترتيب. الموظف ما بينطر
+    // ============================================================
+    const Q_KEY = 'stopshop_order_actions_v1';
+    let waitUntil = 0, flushing = false, lastList = null;
+    const readQ = () => { try { return JSON.parse(localStorage.getItem(Q_KEY)) || []; } catch (e) { return []; } };
+    const writeQ = list => localStorage.setItem(Q_KEY, JSON.stringify(list));
+    const canWait = e => isNetError(e) || isQuota(e);
+    const holdOff = e => { waitUntil = Date.now() + (isNetError(e) ? 30000 : 5 * 60000); };
+    function enqueue(act) {
+        writeQ([...readQ(), { uid: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), ...act }]);
+        queueChanged();
+    }
+    function queueChanged() {
+        if (lastList && lastList.box.isConnected) renderActiveList(lastList.box, lastList.orders, lastList.opts);
+        if (typeof window.onOrderQueueChanged === 'function') window.onOrderQueueChanged();
+    }
+    // الطلب متل ما صار عنا، حتى لو السحابة لسا ما عرفت
+    function overlay(list) {
+        const q = readQ();
+        if (!q.length) return list || [];
+        return (list || []).map(o => {
+            const acts = q.filter(a => a.docId === o.docId);
+            if (!acts.length) return o;
+            const r = { ...o, delivery: { ...o.delivery, times: { ...(o.delivery && o.delivery.times) } }, waitingUpload: true };
+            acts.forEach(a => {
+                r.status = a.status === 'cancelled' ? 'cancelled' : 'confirmed';
+                if (a.status === 'settle') return;
+                r.delivery.status = a.status; r.delivery.etaAt = a.etaAt; r.delivery.times[a.status] = a.at;
+            });
+            return r;
+        });
+    }
+    const overlayOne = (docId, o) => overlay([{ ...o, docId }])[0];
+    // تنبيه الأسعار من نسخة الجهاز، لأن السحابة ما بتردّ
+    function localNotes(order) {
+        const all = typeof products !== 'undefined' && Array.isArray(products) ? products : [];
+        if (!all.length) return [];
+        const r = { claimed: Number(order.total || order.totalPrice) || 0, realTotal: 0, missing: [], shortages: [], phoneOk: true };
+        const byId = new Map(all.map(p => [String(p.id), p]));
+        orderQty(order).forEach((q, id) => {
+            const p = byId.get(id);
+            if (!p) { r.missing.push(id); return; }
+            r.realTotal += (parseFloat(p.price) || 0) * q;
+            const cur = Math.max(0, Number(p.stock) || 0);
+            if (q > cur && !(window.ProductSync && ProductSync.isUncountedSinceReset && ProductSync.isUncountedSinceReset(p))) r.shortages.push({ name: p.name || '', qty: q, available: cur });
+        });
+        if (r.missing.length) r.realTotal = r.claimed;
+        return settleNotes(r);
+    }
+    function savedHere(text) {
+        document.getElementById('order-saved-bar')?.remove();
+        const bar = document.createElement('div');
+        bar.id = 'order-saved-bar';
+        bar.dir = 'rtl';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483000;max-width:92vw;background:#166534;color:#fff;border-radius:14px;padding:12px 20px;font-family:Tajawal,Cairo,sans-serif;font-weight:bold;box-shadow:0 8px 24px rgba(0,0,0,.35);';
+        bar.textContent = text;
+        document.body.appendChild(bar);
+        setTimeout(() => bar.remove(), 7000);
+    }
+    async function sendQueued(a) {
+        if (a.status === 'cancelled') await unsettleOrder(a.docId);
+        else {
+            const done = await settleOrder(a.docId);
+            // جهاز تاني سبقنا بالحالة: ما منرجّعها لورا
+            if (a.status === 'settle' || ORDER.indexOf(done.st) >= ORDER.indexOf(a.status)) return;
+        }
+        await saveDelivery(a);
+    }
+    async function flushQueue() {
+        if (flushing || !navigator.onLine || Date.now() < waitUntil || !readQ().length) return;
+        flushing = true;
+        const run = async () => {
+            for (let a = readQ()[0]; a; a = readQ()[0]) {
+                try { await sendQueued(a); } catch (e) {
+                    console.warn('order queue', e);
+                    if (!/مش موجود|ملغى/.test((e && e.message) || '')) { holdOff(e); return; } // بينضل محفوظ
+                    alert(`⚠️ الطلب ${a.order.orderId || ''}: ${e.message}. ما انخصم شي من المخزون.`);
+                }
+                writeQ(readQ().filter(x => x.uid !== a.uid));
+                queueChanged();
+            }
+        };
+        try { if (navigator.locks) await navigator.locks.request('stopshop-order-actions', { ifAvailable: true }, l => l && run()); else await run(); }
+        finally { flushing = false; }
+    }
+    setInterval(flushQueue, 60000);
+    setTimeout(flushQueue, 12000);
+    window.addEventListener('online', () => { waitUntil = 0; setTimeout(flushQueue, 2000); });
+
+    function saveDelivery(a) {
+        const db = firebase.firestore(), o = a.order || {};
+        return withRetry(() => {
+            const batch = db.batch();
+            const upd = { 'delivery.status': a.status, ['delivery.times.' + a.status]: a.at, 'delivery.etaAt': a.etaAt };
+            if (a.note) upd['delivery.note'] = a.note;
+            batch.update(db.collection('orders').doc(a.docId), upd);
+            batch.set(db.collection('order_tracking').doc(a.docId), {
+                orderId: String(o.orderId || '').slice(0, 20), status: a.status, times: { [a.status]: a.at }, etaAt: a.etaAt, note: a.note || '',
+                total: o.total, count: o.count, pieces: o.pieces, createdAt: o.createdAt,
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            }, { merge: true });
+            return batch.commit();
+        });
+    }
+    // خصم المخزون لحالو (طلب انقبل قبل، أو زر التأكيد بالإدارة)
+    async function settleSafe(docId, order) {
+        if (!readQ().some(a => a.docId === docId) && navigator.onLine && Date.now() >= waitUntil) {
+            try { return await settleOrder(docId); } catch (e) { if (!canWait(e)) throw e; holdOff(e); }
+        }
+        enqueue({ docId, status: 'settle', etaAt: null, note: '', at: Date.now(), order: { orderId: (order && order.orderId) || '' } });
+        return { queued: true };
+    }
+
     // تغيير الحالة: كتابتين بس (الطلب + نسخة التتبّع)
     async function setDeliveryStatus(docId, order, status) {
         if (!STEPS[status]) return false;
@@ -206,37 +323,38 @@
         } else if (status === 'delivered') {
             etaAt = null;
         }
-        busyBar('⏳ عم نحفظ...');
-        // المخزون أول شي: إذا ما زبط، الحالة ما بتتغيّر والموظف بيعرف
-        if (status === 'cancelled') await unsettleOrder(docId);
-        else if (order.status !== 'confirmed') {
-            const done = await settleOrder(docId);
-            const notes = done.already ? [] : settleNotes(done);
-            if (notes.length) alert('✅ انخصم المخزون.\n' + notes.join('\n'));
-        }
         const now = Date.now();
         const items = Array.isArray(order.items) ? order.items : [];
-        const pieces = items.reduce((s, it) => s + (Number(it.quantity != null ? it.quantity : it.qty) || 1), 0);
-        const db = firebase.firestore();
-        const save = () => { const batch = db.batch();
-        const upd = { 'delivery.status': status, ['delivery.times.' + status]: now, 'delivery.etaAt': etaAt };
-        if (note) upd['delivery.note'] = note;
-        batch.update(db.collection('orders').doc(docId), upd);
-        batch.set(db.collection('order_tracking').doc(docId), {
-            orderId: String(order.orderId || '').slice(0, 20),
-            status,
-            times: { [status]: now },
-            etaAt,
-            note: note || '',
-            total: Number(order.total || order.totalPrice) || 0,
-            count: items.length,
-            pieces,
-            createdAt: order.timestamp && order.timestamp.toMillis ? order.timestamp.toMillis() : (cur.createdAt || now),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-        return batch.commit(); };
-        await withRetry(save);
-        busyBar('');
+        const act = { docId, status, etaAt, note, at: now, order: {
+            orderId: String(order.orderId || ''), total: Number(order.total || order.totalPrice) || 0, count: items.length,
+            pieces: items.reduce((s, it) => s + (Number(it.quantity != null ? it.quantity : it.qty) || 1), 0),
+            createdAt: order.timestamp && order.timestamp.toMillis ? order.timestamp.toMillis() : (cur.createdAt || now)
+        } };
+        let later = readQ().some(a => a.docId === docId) || !navigator.onLine || Date.now() < waitUntil;
+        if (!later) {
+            busyBar('⏳ عم نحفظ...');
+            try {
+                // المخزون أول شي: إذا ما زبط، الحالة ما بتتغيّر والموظف بيعرف
+                if (status === 'cancelled') await unsettleOrder(docId);
+                else if (order.status !== 'confirmed') {
+                    const done = await settleOrder(docId);
+                    const notes = done.already ? [] : settleNotes(done);
+                    if (notes.length) alert('✅ انخصم المخزون.\n' + notes.join('\n'));
+                }
+                await saveDelivery(act);
+            } catch (e) {
+                if (!canWait(e)) throw e;
+                holdOff(e);
+                later = true;
+            }
+            busyBar('');
+        }
+        if (later) {
+            const notes = status === 'cancelled' || order.status === 'confirmed' ? [] : localNotes(order);
+            enqueue(act);
+            savedHere('✅ انحفظ عالجهاز: ' + STEPS[status].label + '. بيترفع لحالو بس يرجع الاتصال مع Firebase.');
+            if (notes.length) alert('✅ انحفظ الطلب.\n' + notes.join('\n'));
+        }
         // إشعار للزبون (إذا سمح بالإشعارات)
         try {
             if (window.PushClient && PushClient.adminKey()) {
@@ -343,13 +461,14 @@
         working.add(docId);
         let order = cache.get(docId);
         try {
+            if (!order) order = (window.webRecentOrders || []).find(o => o.docId === docId);
             if (!order) {
                 const d = await withRetry(() => firebase.firestore().collection('orders').doc(docId).get());
                 order = d.exists ? d.data() : {};
             }
-            const ok = await setDeliveryStatus(docId, order, status);
+            const ok = await setDeliveryStatus(docId, overlayOne(docId, order), status);
             if (ok) {
-                cache.delete(docId);
+                if (!readQ().some(a => a.docId === docId)) cache.delete(docId);
                 // إذا نافذة التفاصيل مفتوحة منحدّثها (لائحة الطلبات الجارية بتتحدّث لحالها)
                 if (document.getElementById('order-details-modal') && typeof window.openOrderDetails === 'function') window.openOrderDetails(docId, true);
                 if (typeof window.onDeliveryStatusChanged === 'function') window.onDeliveryStatusChanged(docId, status);
@@ -388,7 +507,8 @@
     function renderActiveList(box, orders, opts) {
         if (!box) return 0;
         opts = opts || {};
-        const list = (orders || []).filter(isActive).sort((a, b) => {
+        lastList = { box, orders, opts };
+        const list = overlay(orders).filter(isActive).sort((a, b) => {
             const ra = ORDER.indexOf((a.delivery && a.delivery.status) || ''), rb = ORDER.indexOf((b.delivery && b.delivery.status) || '');
             return ra - rb || orderMs(a) - orderMs(b);
         });
@@ -416,6 +536,7 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <b>🧾 #${escH(o.orderId || docId)}</b> ${chip}
                 </div>
+                ${o.waitingUpload ? '<div style="font-size:.82rem;font-weight:bold;color:#92400e;">⏳ محفوظ عالجهاز، بيترفع لحالو</div>' : ''}
                 <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:6px 0;font-size:.88rem;color:#334155;">
                     <span>💰 ${(Math.round(total * rate / 500) * 500).toLocaleString()} ل.ل · $${total.toFixed(2)}</span>
                     <span>🕒 ${agoText(orderMs(o))}</span>
@@ -436,15 +557,16 @@
         }).join('');
         return list.length;
     }
-    function countActive(orders) { return (orders || []).filter(isActive).length; }
+    function countActive(orders) { return overlay(orders).filter(isActive).length; }
 
     window.OrderStatus = {
         STEPS, ORDER,
         renderActiveList, countActive, isActive,
         set: setFromButton,
-        settle: settleOrder, settleNotes, errorText,
+        settle: settleOrder, settleSafe, settleNotes, errorText,
+        overlay, flush: flushQueue, queued: () => readQ().length, cached: id => cache.get(id),
         setDeliveryStatus,
-        controlsHtml: (docId, order) => { cache.set(docId, order); return deliveryControlsHtml(docId, order); },
+        controlsHtml: (docId, order) => { cache.set(docId, order); order = overlayOne(docId, order); return deliveryControlsHtml(docId, order); },
         shareLocation: startDriverShare,
         stopShare: stopDriverShare
     };

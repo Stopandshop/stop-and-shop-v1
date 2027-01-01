@@ -56,14 +56,22 @@ function startAdminListeners() {
     try { startStaffPerformanceTimer(); } catch (e) { console.warn(e); }
 }
 async function syncExchangeRate() {
-    const rateDoc = await db.collection("settings").doc("exchange_rate").get();
-    if (rateDoc.exists) {
-        exchangeRate = rateDoc.data().value;
+    let value = null;
+    try { value = window.webEarly ? await window.webEarly.rate : null; } catch (e) {}
+    if (!(value > 0)) {
+        const rateDoc = await db.collection("settings").doc("exchange_rate").get();
+        value = rateDoc.exists ? rateDoc.data().value : null;
+    }
+    if (value) {
+        const changed = Number(value) !== Number(exchangeRate);
+        exchangeRate = value;
         localStorage.setItem('exchangeRate', exchangeRate);
         try { updateCartCount(); } catch (e) {}
+        // البضاعة بيّنت قبل ما يوصل السعر الجديد: منعيد رسمها حتى ما يضل سعر قديم بالليرة
+        if (changed && products.length && !isAdmin) displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
     }
 }
-syncExchangeRate();
+const rateReady = syncExchangeRate().catch(e => console.warn('exchange rate', e));
 
 // --- وظائف النافذة والترحيب ---
 function toggleCartPopup() {
@@ -158,7 +166,9 @@ function loadProducts() {
         console.error(error);
     };
     if (window.WebCatalog) {
-        WebCatalog.start(db, { onProducts: applyProductsList, onError });
+        // سعر الصرف أول (بالكتير 4 ثواني)، حتى ما يبيّن سعر غلط بالليرة
+        Promise.race([rateReady, new Promise(r => setTimeout(r, 4000))])
+            .then(() => { if (productsSource === 'web') WebCatalog.start(db, { onProducts: applyProductsList, onError }); });
     } else {
         db.collection("products").get()
             .then(snap => applyProductsList(snap.docs.map(d => ({ ...d.data(), id: d.id }))))

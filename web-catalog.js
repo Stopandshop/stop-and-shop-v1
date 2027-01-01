@@ -70,6 +70,10 @@
     function status(s, info) { if (state.onStatus) try { state.onStatus(s, info); } catch (e) {} }
 
     async function readMeta(fromServer) {
+        // أول فتحة: الوصف انطلب من رأس الصفحة قبل ما تنزل مكتبة Firebase
+        if (!fromServer && global.webEarly) {
+            try { const m = await withTimeout(global.webEarly.meta, 12000, 'early meta'); if (m && m.buildId) return m; } catch (e) {}
+        }
         const snap = await withTimeout(
             state.db.collection('settings').doc(META_DOC).get(fromServer ? { source: 'server' } : undefined),
             20000, 'catalog meta');
@@ -80,7 +84,14 @@
 
     async function loadChunks(meta) {
         const settings = state.db.collection('settings'), n = meta.chunks || 0;
+        const early = global.webEarly;
         const part = async i => {
+            // قراءة مباشرة: بلا ما ننطر اتصال Firebase الدائم يفتح (كان ياخد لحالو ~9 ثواني عالنت الضعيف)
+            if (early) try {
+                const f = i === 0 ? await early.first : null;
+                const data = f && f.buildId === meta.buildId ? f.data : (await early.get(CHUNK_PREFIX + meta.buildId + '_' + i)).data;
+                if (data) return JSON.parse(data);
+            } catch (e) {}
             const s = await settings.doc(CHUNK_PREFIX + meta.buildId + '_' + i).get();
             if (!s.exists) throw new Error('catalog chunk missing');
             return JSON.parse(s.data().data || '[]');
@@ -88,7 +99,9 @@
         return withTimeout((async () => {
             // أول زيارة: أول دفعة لحالها وبتبيّن فوراً، والباقي بيكمّل وراها
             const first = n ? await part(0) : [];
-            if (n > 1 && !state.map.size) { state.map = mapOf(first); emit(true); }
+            if (n > 1 && (!state.map.size || state.topOnly)) {
+                state.topOnly = false;
+                state.map = mapOf(first); emit(true); }
             const rest = await Promise.all(Array.from({ length: Math.max(0, n - 1) }, (_, i) => part(i + 1)));
             return first.concat(...rest);
         })(), 90000, 'catalog chunks');
@@ -105,7 +118,8 @@
         state.map = mapOf(items);
         currentBuildId = meta.buildId;
         emit();
-        idbSet('catalog', { buildId: meta.buildId, builtAtMs: meta.builtAtMs, items }).catch(() => {});
+        idbSet('catalog', { buildId: meta.buildId, builtAtMs: meta.builtAtMs, items })
+            .then(() => localStorage.setItem('stopshop_webcat_build', meta.buildId)).catch(() => {});
     }
 
     function startPolling() {
@@ -154,6 +168,11 @@
                 let meta = await readMeta(false);
                 if (!meta || !meta.buildId) { await fallbackFull(); return; }
 
+                // أول زيارة: أول 60 صنف جايين مع الوصف، منعرضهم فوراً والباقي بيلحق
+                if (!state.map.size && meta.top) {
+                    try { state.map = mapOf(JSON.parse(meta.top)); state.topOnly = state.map.size > 0; if (state.topOnly) emit(true); } catch (e) { state.map = new Map(); }
+                }
+
                 // 3) إذا في بناء أجدد من اللي بالجهاز: منحمّل الأجزاء (~7 قراءات)
                 if (!cached || cached.buildId !== meta.buildId) {
                     try { await applyBuild(meta); }
@@ -172,7 +191,7 @@
             } catch (e) {
                 console.warn('[WebCatalog] فشل التحميل:', e);
                 status('error', e);
-                if (!state.map.size && onError) onError(e);
+                if ((!state.map.size || state.topOnly) && onError) onError(e);
             }
         },
 

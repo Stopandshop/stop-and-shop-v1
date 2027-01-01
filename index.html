@@ -33,11 +33,28 @@
 
     <!-- الخطوط والأيقونات والتنسيقات. الخط والأيقونات ما بيوقّفوا ظهور الصفحة -->
     <link rel="preconnect" href="https://www.gstatic.com">
+    <script>
+      // ⚡ البضاعة وسعر الصرف بينطلبوا من أول لحظة، بلا ما ينطروا مكتبة Firebase (بيستعملهم web-catalog.js و index.js)
+      // نفس المستندات العامة ونفس عدد القراءات. إذا فشل شي، الكود بيرجع للطريقة العادية.
+      window.webEarly = (() => {
+        const base = 'https://firestore.googleapis.com/v1/projects/stopandshop-157ff/databases/(default)/documents/settings/';
+        const val = v => 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? v.doubleValue : 'stringValue' in v ? v.stringValue : null;
+        const get = id => fetch(base + id).then(r => { if (!r.ok) throw new Error(id + ' ' + r.status); return r.json(); })
+          .then(d => Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, val(v)])));
+        let have = null; try { have = localStorage.getItem('stopshop_webcat_build'); } catch (e) {}
+        const meta = get('web_catalog');
+        // أول دفعة: بس إذا مش محفوظة عالجهاز، وما إجا أول 60 صنف مع الوصف
+        const first = meta.then(m => m.buildId && m.chunks && !m.top && m.buildId !== have ? get('webcat_' + m.buildId + '_0').then(c => ({ buildId: m.buildId, data: c.data })) : null);
+        const rate = get('exchange_rate').then(r => r.value);
+        [meta, first, rate].forEach(p => p.catch(() => {}));
+        return { get, meta, first, rate };
+      })();
+    </script>
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" media="print" onload="this.media='all'">
  <link rel="stylesheet" href="index.css?v=2.0">
-    <link rel="icon" type="image/jpeg" href="logo.jpg">
+    <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
     <link rel="manifest" href="./manifest.json">
 
@@ -1228,7 +1245,7 @@ window.startStaffDisplayListener = function() {
 
 <div id="whish-payment-modal" class="modal-overlay" style="display: none;">
     <div class="modal-content" style="background: white; text-align: center; padding: 25px; border-radius: 20px; border-top: 5px solid #27ae60; width: 90%; max-width: 400px; margin: auto;">
-        <img src="logo.jpg" alt="Stop & Shop" style="width: 70px; border-radius: 10px;">
+        <img src="logo.jpg" loading="lazy" alt="Stop & Shop" style="width: 70px; border-radius: 10px;">
         <h2 style="color: #2c3e50; margin-top: 10px;">Whish Money</h2>
         <p id="whish-order" style="font-weight: bold; color: #16a34a; margin: 4px 0;"></p>
         <p style="font-size: 0.9rem; color: #555; margin: 4px 0;">حوّل هالمبلغ، وابعتلنا صورة التحويل:</p>

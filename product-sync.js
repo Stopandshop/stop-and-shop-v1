@@ -330,6 +330,7 @@
             const enc = new TextEncoder();
             const chunks = [];
             let cur = [], curBytes = 2, totalBytes = 0;
+            const top = []; let topBytes = 0; // أول 60 صنف بينحطّوا جوّا الوصف نفسه: الزبون بيشوفهم من أول قراءة
             // الأجدد أول: أول دفعة بتوصل للزبون هي نفسها اللي بتبيّن بأول الصفحة
             const born = p => toMillis(p.createdAt) || 0;
             const all = Array.from(state.map.values()).sort((a, b) => born(b) - born(a));
@@ -344,6 +345,10 @@
                     cur = []; curBytes = 2;
                 }
                 cur.push(s); curBytes += b; totalBytes += b;
+                if (top.length < 60 && topBytes < 90 * 1024) {
+                    const t = /^data:/i.test(slim.image || '') ? JSON.stringify({ ...slim, image: undefined }) : s; // الصورة الملزوقة بتلحق مع الدفعة
+                    top.push(t); topBytes += t.length;
+                }
             }
             if (cur.length) chunks.push('[' + cur.join(',') + ']');
 
@@ -365,6 +370,7 @@
                 buildId,
                 v: WEB_CATALOG_VERSION,
                 chunks: chunks.length,
+                top: '[' + top.join(',') + ']',
                 count: all.length,
                 bytes: totalBytes,
                 builtAtMs,

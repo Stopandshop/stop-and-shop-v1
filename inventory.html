@@ -1364,6 +1364,7 @@ async function commitList(list, opts) {
     let ok = 0;
     try {
         await refreshPosStatuses();
+        if (opts.auto && waitsForCashier(list)) return 0;
         const late = list.filter(i => Date.now() - (Date.parse(i.countedAt) || 0) > LATE_MS);
         const oldest = late.map(countFrom).sort()[0];
         const readAt = Date.now();
@@ -1392,13 +1393,29 @@ async function commitAllPending() {
     toast(`تم اعتماد ${ok} من ${pending.length}`, ok === pending.length ? 'success' : 'warning');
 }
 
+// كاشير مسكّر بلا ما يرفع: ما في شي رح ينرفع، فما منقرا فواتير كل دقيقة عالفاضي (كانت تاكل الحصة بالليل)
+function waitsForCashier(list) {
+    const d = getDeviceStates().find(x => x.stale);
+    if (!d) return false;
+    const why = `بانتظار ${d.label} ليفتح (ممكن عندو فواتير مش مرفوعة)`, changed = list.filter(i => i.error !== why);
+    changed.forEach(i => { delete i.queued; i.error = why; saveSession(i.productId); });
+    if (changed.length) refreshAll();
+    return true;
+}
+
 // 🔁 كل دقيقة: المعلّقين بينرفعوا لحالهم أول ما ترجع الحصة أو النت
+// محاولة ما رفعت شي = اللي بعدها بتتأخر (2، 4، 8، 15 دقيقة)، لأن كل محاولة بتقرا الفواتير
+let drainFails = 0, drainNext = 0;
+function drainTick() { if (Date.now() >= drainNext) autoDrain(); }
 async function autoDrain() {
     if (!session || draining || !navigator.onLine || Date.now() < quotaUntil) return;
     if (!document.getElementById('auto-commit').checked) return;
     const list = Object.values(session.items).filter(i => !i.committed && !i.held && !i.waitingSync && Date.now() - (Date.parse(i.countedAt) || 0) > LATE_MS);
-    if (!list.length) return;
+    if (!list.length) { drainFails = 0; return; }
+    if (waitsForCashier(list)) return;
     const ok = await commitList(list, { auto: true });
+    drainFails = ok ? 0 : drainFails + 1;
+    drainNext = ok ? 0 : Date.now() + Math.min(15, 2 ** drainFails) * 60 * 1000 - 5000;
     if (ok) toast(`☁️ انرفع ${ok} صنف من الجرد لحالهم، ناقص اللي انباع`, 'success', 5000);
 }
 async function refreshPosStatuses() {
@@ -1533,7 +1550,7 @@ function startPosStatusWatch() {
         }, err => { console.warn('pos_status', err); setTimeout(startPosStatusWatch, QUOTA_WAIT_MS); }); // المستمع بيموت بعد الخطأ: منرجّعو
     if (posWatchTimers) return;
     posWatchTimers = true;
-    setInterval(autoDrain, 60 * 1000);
+    setInterval(drainTick, 60 * 1000);
     setTimeout(autoDrain, 15 * 1000);
     // طابور الكاشير على نفس الجهاز يتغير من تبويب آخر
     window.addEventListener('storage', e => { if (e.key === OFFLINE_QUEUE_KEY) onPendingChanged(); });

@@ -153,6 +153,8 @@
         live: false,
         retryTimer: null,
         lastSyncMs: 0,
+        gotSinceListen: 0,
+        anchorTimer: null,
         status: 'idle'
     };
 
@@ -186,8 +188,24 @@
         return list.length;
     }
 
+    // جهاز نام أكتر من نص ساعة: Firebase بيعيد قراءة كل اللي تغيّر من وقت ما بلّش المستمع (آلاف القراءات بيوم جرد).
+    // فلما تتجمّع تغييرات، منبلّش المستمع من آخر وقت وصلنا، ومنختار لحظة هادية ليكون تقريباً بلا قراءات.
+    const ANCHOR_AFTER = 100, ANCHOR_MAX = 600;
+    function reanchor() {
+        clearTimeout(state.anchorTimer);
+        if (state.gotSinceListen < ANCHOR_AFTER || !state.live || !navigator.onLine) return;
+        listen();
+    }
+    function planAnchor() {
+        clearTimeout(state.anchorTimer);
+        if (state.gotSinceListen >= ANCHOR_MAX) reanchor();
+        else if (state.gotSinceListen >= ANCHOR_AFTER) state.anchorTimer = setTimeout(reanchor, SAFETY_MARGIN_MS + 30 * 1000);
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) reanchor(); }); // التلفون عم ينام
+
     function listen() {
         stopListening();
+        state.gotSinceListen = 0;
         const since = firebase.firestore.Timestamp.fromMillis(Math.max(0, state.lastSyncMs));
 
         state.unsubProducts = state.db.collection('products')
@@ -210,7 +228,9 @@
                     idbPut(changed).then(() => {
                         if (maxSync && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
                             const next = maxSync - SAFETY_MARGIN_MS;
-                            if (next > state.lastSyncMs) { state.lastSyncMs = next; return metaSet('lastSyncMs', next); }
+                            if (next > state.lastSyncMs) { state.lastSyncMs = next; metaSet('lastSyncMs', next).catch(e => console.warn('[ProductSync] idb meta', e)); }
+                            state.gotSinceListen += changed.length;
+                            planAnchor();
                         }
                     }).catch(e => console.warn('[ProductSync] idb put', e));
                 }
@@ -236,6 +256,7 @@
     }
 
     function stopListening() {
+        clearTimeout(state.anchorTimer);
         if (state.unsubProducts) { try { state.unsubProducts(); } catch (e) {} state.unsubProducts = null; }
         if (state.unsubDeleted) { try { state.unsubDeleted(); } catch (e) {} state.unsubDeleted = null; }
     }

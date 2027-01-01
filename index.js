@@ -1276,6 +1276,8 @@ async function checkout() {
     // ===== الطلب وصل. من هون وبالرايح ولا غلطة لازم تبيّن للزبون إنو ما انبعت =====
     const trackUrl = new URL('track.html?t=' + trackId, location.href).href;
     try { if (window.PushClient) PushClient.notifyOrder({ orderId, total: totalUsd, phone: customerPhone + (deliveryDate.startsWith('🌙') ? ' 🌙للصبح' : ''), count: sent.length }); } catch (e) {}
+    // الطلب جايي من «يا سريع»: منبعت إشعار لإدارة «يا سريع» كمان (رقم الطلب وقيمتو وبلدتو بس، بلا رقم الزبون)
+    if (fromYaSaree) fetch('https://yasaree-push.mohamadbahjat38.workers.dev/shop-order', { method: 'POST', keepalive: true, body: JSON.stringify({ orderId, total: totalUsd, area: ship.name }) }).catch(() => {});
     try {
         const mine = JSON.parse(localStorage.getItem('stopshop_my_orders') || '[]').filter(x => x && x.t !== trackId);
         // موقع الزبون (إذا حدّدو) بيضل عالتلفون تبعو بس، لحتى الخريطة تبيّن 🏠 والمسافة

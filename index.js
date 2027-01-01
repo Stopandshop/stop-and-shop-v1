@@ -556,6 +556,71 @@ function updateCartCount() {
     }
 }
 
+// 🚚 سعر التوصيل حسب البلدة والمسافة: نفس بلدات وأسعار تطبيق «يا سريع» (بتتغيّر من هونيك مع سعر البنزين)
+const FREE_DELIVERY_USD = 50;
+const deliveryRates = { list: [], asked: false };
+let deliveryArea = '';
+try {
+    deliveryArea = localStorage.getItem('stopshop_area') || '';
+    const q = new URLSearchParams(location.search).get('area'); // البلدة اللي اختارها بـ «يا سريع»
+    if (/^\d{1,6}$/.test(q || '')) deliveryArea = q;
+    deliveryRates.list = JSON.parse(localStorage.getItem('stopshop_area_fees') || '[]');
+} catch (e) {}
+
+function deliveryFees(home) {
+    const p = home.settings, shop = home.stores.find(s => s.source === 'stopandshop');
+    const from = shop && shop.lat != null ? shop : { lat: 33.37075, lng: 35.4403 };
+    const r = x => x * Math.PI / 180;
+    return home.areas.filter(a => a.enabled).map(a => {
+        const h = Math.sin(r(a.lat - from.lat) / 2) ** 2 + Math.cos(r(from.lat)) * Math.cos(r(a.lat)) * Math.sin(r(a.lng - from.lng) / 2) ** 2;
+        const km = Math.max(1, Math.round(12742 * Math.asin(Math.sqrt(h)) * p.road_factor * 10) / 10);
+        return { id: String(a.id), name: String(a.name), fee: p.base_fee + Math.ceil(Math.max(0, km - p.included_km)) * p.per_km };
+    }).filter(a => a.fee > 0);
+}
+async function loadDeliveryRates() {
+    if (deliveryRates.asked || isAdmin) return;
+    deliveryRates.asked = true;
+    try {
+        const r = await fetch('https://firestore.googleapis.com/v1/projects/ya-saree3/databases/(default)/documents/site/home');
+        if (!r.ok) throw new Error('rates ' + r.status);
+        const list = deliveryFees(JSON.parse((await r.json()).fields.json.stringValue));
+        if (!list.length) return;
+        deliveryRates.list = list;
+        try { localStorage.setItem('stopshop_area_fees', JSON.stringify(list)); } catch (e) {}
+        if (!orderSending) renderCartItems();
+    } catch (e) { console.warn('delivery rates', e); deliveryRates.asked = false; }
+}
+// fee = null: السعر بعدو مش معروف (ما اختار بلدة، أو بلدتو برّا اللائحة)
+function deliveryQuote(totalUsd) {
+    const a = deliveryRates.list.find(x => x.id === deliveryArea);
+    const other = deliveryArea === 'other';
+    const free = totalUsd >= FREE_DELIVERY_USD;
+    return { chosen: Boolean(a || other), name: a ? a.name : '', other, free, fee: free ? 0 : a ? a.fee : null };
+}
+function pickDeliveryArea(id) {
+    deliveryArea = id;
+    try { localStorage.setItem('stopshop_area', id); } catch (e) {}
+    renderCartItems();
+}
+function renderDelivery(totalUsd, goodsLbp) {
+    const q = deliveryQuote(totalUsd), money = n => n.toLocaleString('en-US') + ' ل.ل';
+    const sel = document.getElementById('delivery-area');
+    const key = JSON.stringify([deliveryRates.list, q.free]);
+    if (sel && sel.dataset.key !== key) {
+        sel.dataset.key = key;
+        sel.innerHTML = '<option value="">اختار بلدتك ليبيّن سعر التوصيل</option>' +
+            deliveryRates.list.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}${q.free ? '' : ' — ' + money(a.fee)}</option>`).join('') +
+            '<option value="other">بلدة تانية (منخبّرك بالسعر)</option>';
+    }
+    if (sel) sel.value = q.chosen ? deliveryArea : '';
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
+    set('cart-goods', money(goodsLbp));
+    set('cart-fee-label', 'التوصيل' + (q.name ? ' إلى ' + q.name : ''));
+    set('cart-fee', q.free ? 'مجاني 🎉' : q.fee != null ? money(q.fee) : q.other ? 'منخبّرك بالسعر' : 'اختار بلدتك');
+    set('cart-total-label', q.fee != null ? 'المجموع' : 'المجموع بلا توصيل');
+    return q.fee || 0;
+}
+
 // 🛒 السلة الجديدة: صورة الصنف، +/-، المجموع ثابت تحت مع زر الطلب
 function renderCartItems() {
     const list = document.getElementById('cart-items-list');
@@ -604,9 +669,12 @@ function renderCartItems() {
         list.innerHTML = rows.join('');
     }
 
-    const totalLbp = toLbp(totalUsd);
+    const goodsLbp = toLbp(totalUsd);
+    const feeLbp = isAdmin ? 0 : renderDelivery(totalUsd, goodsLbp);
+    const totalLbp = goodsLbp + feeLbp;
+    if (cart.length) loadDeliveryRates();
     const setText = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
-    setText('total-usd', totalUsd.toFixed(2));
+    setText('total-usd', (totalUsd + feeLbp / rate).toFixed(2));
     setText('total-lbp', totalLbp.toLocaleString());
     setText('cart-head-count', cart.length ? `${cart.length} صنف · ${pieces} قطعة` : 'فاضية');
     setText('cart-foot-count', `${pieces} قطعة`);
@@ -617,7 +685,7 @@ function renderCartItems() {
     if (foot) foot.style.display = cart.length ? '' : 'none';
 
     // شريط التوصيل المجاني جوّا السلة
-    const goal = 50;
+    const goal = FREE_DELIVERY_USD;
     const bar = document.getElementById('cart-ship-bar');
     const msg = document.getElementById('cart-ship-msg');
     if (bar) bar.style.width = Math.min(100, (totalUsd / goal) * 100) + '%';
@@ -1147,10 +1215,17 @@ async function checkout() {
         if (hour < 8 || hour >= 22) return cartFieldError(field('delivery-time'), 'التوصيل من 8 الصبح لـ 10 بالليل');
     }
 
+    const goodsUsd = Math.round(cart.reduce((s, it) => s + (Number(it.price) || 0) * Number(it.quantity || it.qty || 1), 0) * 100) / 100;
+    const ship = deliveryQuote(goodsUsd);
+    if (!ship.chosen) return cartFieldError(field('delivery-area'), 'اختار بلدتك حتى تعرف سعر التوصيل');
     const customerLocation = val('location-url').slice(0, 300), typedAddress = val('customer-address').slice(0, 300);
     if (!typedAddress && !customerLocation) return cartFieldError(field('customer-address'), 'اكتب عنوانك، أو اكبس الزر الأخضر ليتحدّد موقعك');
-    const manualAddress = typedAddress || 'الموقع عالخريطة 📍';
-    const orderNotes = [fromYaSaree ? '🛵 عن طريق يا سريع يا جنوب' : '', val('order-notes')].filter(Boolean).join(' — ').slice(0, 500);
+    const manualAddress = [ship.name, typedAddress || 'الموقع عالخريطة 📍'].filter(Boolean).join('، ').slice(0, 300);
+    const goodsLbp = Math.round(goodsUsd * (Number(exchangeRate) || 89500) / 500) * 500;
+    const shipNote = ship.free ? '🚚 التوصيل مجاني' : ship.fee != null
+        ? `🚚 التوصيل إلى ${ship.name}: ${ship.fee.toLocaleString('en-US')} ل.ل، المجموع مع التوصيل: ${(goodsLbp + ship.fee).toLocaleString('en-US')} ل.ل`
+        : '🚚 بلدة برّا اللائحة: لازم نخبّر الزبون بسعر التوصيل';
+    const orderNotes = [fromYaSaree ? '🛵 عن طريق يا سريع يا جنوب' : '', shipNote, val('order-notes')].filter(Boolean).join(' — ').slice(0, 500);
     try {
         localStorage.setItem('stopshop_customer_phone', customerPhone);
         if (typedAddress) localStorage.setItem('stopshop_customer_address', typedAddress);
@@ -1170,7 +1245,7 @@ async function checkout() {
         if (customerLocation) msg += `🗺️ *رابط الموقع:* ${customerLocation}\n`;
         msg += line;
         if (orderNotes) msg += `📝 *ملاحظات الطلب:* ${orderNotes}\n${line}`;
-        msg += `💰 *الإجمالي:* $${totalUsd}\n💳 *الدفع:* ${payment}\n✨ *نقاط هذا الطلب:* ${pointsEarned} نقطة (بتنضاف بعد تأكيد الطلب)`;
+        msg += `💰 *المشتريات:* $${totalUsd}\n💳 *الدفع:* ${payment}\n✨ *نقاط هذا الطلب:* ${pointsEarned} نقطة (بتنضاف بعد تأكيد الطلب)`;
         if (balance != null) msg += `\n🏆 *رصيدك الحالي:* ${balance} نقطة`;
         if (trackLink) msg += `\n\n📍 *لتتبع حالة طلبك اضغط هنا:*\n${trackLink}`;
         return `https://wa.me/96181479786?text=${encodeURIComponent(msg)}`;
@@ -1220,6 +1295,8 @@ async function checkout() {
         // موقع الزبون (إذا حدّدو) بيضل عالتلفون تبعو بس، لحتى الخريطة تبيّن 🏠 والمسافة
         const ll = customerLocation.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
         const entry = { t: trackId, o: orderId, at: Date.now(), total: totalUsd, n: sent.length };
+        if (ship.fee != null) entry.fee = ship.fee;
+        if (ship.name) entry.area = ship.name;
         if (night) entry.night = 1;
         if (ll) entry.dest = [parseFloat(ll[1]), parseFloat(ll[2])];
         mine.unshift(entry);
@@ -1247,9 +1324,9 @@ async function checkout() {
     const whish = payment === 'عن طريق Whish Money' && field('whish-payment-modal');
     if (!whish) return goTrack();
     // الطلب انحفظ. الزبون بيحوّل، وبعدين بيتابع طلبو
-    const lbp = Math.round(totalUsd * (Number(exchangeRate) || 89500) / 500) * 500;
+    const lbp = goodsLbp + (ship.fee || 0);
     field('whish-order').innerText = 'وصلنا طلبك #' + orderId;
-    field('whish-amount').innerText = `$${totalUsd.toFixed(2)} (${lbp.toLocaleString('en-US')} ل.ل)`;
+    field('whish-amount').innerText = `$${(totalUsd + (ship.fee || 0) / (Number(exchangeRate) || 89500)).toFixed(2)} (${lbp.toLocaleString('en-US')} ل.ل)`;
     field('whish-wa').href = wa;
     field('whish-track').onclick = goTrack;
     whish.style.display = 'flex';

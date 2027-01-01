@@ -1136,6 +1136,8 @@ window.startStaffDisplayListener = function() {
     .cd-total { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; }
     .cd-total .lbl { font-weight: 800; color: #555; }
     .cd-total .lbl small { display: block; color: #9a9aa5; font-weight: 700; font-size: .78rem; }
+    .cd-sum { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; font-weight: 700; color: #555; margin-bottom: 5px; }
+    .cd-sec select.bad { border-color: #c8102e; background: #fff1f3; }
     .cd-amt { text-align: left; direction: ltr; }
     .cd-amt strong { display: block; font-size: 1.45rem; font-weight: 900; color: #17181d; }
     .cd-amt em { font-style: normal; color: #c8102e; font-weight: 900; }
@@ -1199,6 +1201,8 @@ window.startStaffDisplayListener = function() {
                     <div><label>التاريخ</label><input type="date" id="delivery-date"></div>
                     <div><label>الوقت (8 الصبح – 10 بالليل)</label><input type="time" id="delivery-time"></div>
                 </div>
+                <label for="delivery-area">🏘️ البلدة</label>
+                <select id="delivery-area" onchange="pickDeliveryArea(this.value)"><option value="">اختار بلدتك ليبيّن سعر التوصيل</option></select>
                 <label>📍 العنوان</label>
                 <div class="cd-addr" style="display:flex;gap:6px;">
                     <input type="text" id="customer-address" placeholder="المنطقة، الشارع، البناية..." style="flex:1;">
@@ -1220,8 +1224,10 @@ window.startStaffDisplayListener = function() {
     </div>
 
     <div class="cd-foot" id="cart-foot">
+        <div class="cd-sum"><span>المشتريات</span><span id="cart-goods"></span></div>
+        <div class="cd-sum"><span id="cart-fee-label">التوصيل</span><span id="cart-fee"></span></div>
         <div class="cd-total">
-            <div class="lbl">المجموع<small id="cart-foot-count">0 قطعة</small></div>
+            <div class="lbl"><span id="cart-total-label">المجموع</span><small id="cart-foot-count">0 قطعة</small></div>
             <div class="cd-amt">
                 <strong><span id="total-lbp">0</span> ل.ل</strong>
                 <em>$<span id="total-usd">0.00</span></em>

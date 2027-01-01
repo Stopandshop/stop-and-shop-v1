@@ -141,6 +141,7 @@
         times.placed = d.createdAt || (local && local.at) || null;
         const orderNo = d.orderId || (local && local.o) || '';
         const total = d.total != null ? d.total : (local && local.total);
+        const fee = local && Number.isFinite(local.fee) ? local.fee : null; // سعر التوصيل محفوظ عتلفون الزبون
         const count = d.count != null ? d.count : (local && local.n);
         let hero = HERO[status] || HERO.pending;
         const h = new Date().getHours();
@@ -185,7 +186,9 @@
             <div class="card">
                 <div class="row"><span>🧾 رقم الطلب</span><b>#${esc(orderNo)}</b></div>
                 ${count ? `<div class="row"><span>🛍️ الأصناف</span><b>${Number(count)} صنف</b></div>` : ''}
-                ${total != null ? `<div class="row"><span>💰 المجموع</span><b>${lbp(total)} ل.ل · $${Number(total).toFixed(2)}</b></div>` : ''}
+                ${total != null && fee != null ? `<div class="row"><span>🛒 المشتريات</span><b>${lbp(total)} ل.ل</b></div>
+                <div class="row"><span>🚚 التوصيل${local.area ? ' إلى ' + esc(local.area) : ''}</span><b>${fee ? fee.toLocaleString('en-US') + ' ل.ل' : 'مجاني'}</b></div>` : ''}
+                ${total != null ? `<div class="row"><span>💰 ${fee != null ? 'المجموع مع التوصيل' : 'المجموع'}</span><b>${lbp(Number(total) + (fee || 0) / rate)} ل.ل · $${(Number(total) + (fee || 0) / rate).toFixed(2)}</b></div>` : ''}
             </div>
 
             <div class="btns">

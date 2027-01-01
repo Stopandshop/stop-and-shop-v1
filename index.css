@@ -1997,3 +1997,65 @@ main { max-width:1320px !important; margin:24px auto !important; }
 @media(max-width:700px) { .shop-hero { grid-template-columns:1fr .45fr; min-height:245px; padding:24px 18px 68px; border-radius:20px; }.hero-copy h1 { font-size:1.7rem; }.hero-copy p { font-size:.88rem; max-width:320px; }.hero-art { min-height:140px; }.hero-bag { width:105px; height:105px; border-radius:27px 27px 35px 35px; }.hero-bag i { font-size:2.5rem; }.hero-bag:before { width:40px; height:23px; border-width:5px; top:-17px; }.hero-sticker { width:52px; height:52px; font-size:.65rem; right:0; }.hero-bottom { gap:12px; font-size:.7rem; padding:11px 6px; }.hero-bottom span { gap:5px; }.shop-stories { padding:16px 13px 12px; border-radius:18px; }.stories-track { gap:14px; }.story-item { flex-basis:76px; font-size:.75rem; }.story-ring { width:68px; height:68px; } }
 @media(max-width:420px) { .shop-hero { grid-template-columns:1fr; padding-bottom:62px; }.hero-art { position:absolute; left:-5px; top:28px; opacity:.42; transform:scale(.8); }.hero-copy { max-width:85%; }.hero-copy h1 { font-size:1.55rem; }.hero-copy p { max-width:260px; }.hero-bottom { justify-content:space-around; font-size:.66rem; } }
 @media(prefers-reduced-motion:reduce) { .story-viewer.is-open { animation:none; } }
+
+/* =========================================================
+   فحص الموقع (v189): الصفحة هي اللي بتنزل، والأصناف أقرب، والأزرار أوضح
+   ========================================================= */
+/* كان الـ body هو اللي بينزل مش الصفحة، فما كان يطلع إلا أول 50 صنف */
+html { height: auto !important; overflow: visible !important; }
+body { height: auto !important; min-height: 100vh; overflow-x: hidden; overflow-y: visible; }
+body.cart-open, body.story-open { overflow: hidden; }
+header { position: sticky; }
+.controls, .points-checker-container { scroll-margin-top: 130px; }
+input[type="tel"]:placeholder-shown { direction: rtl; }
+
+.scan-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; background: none; color: var(--stop-red); font-size: 1.5rem; cursor: pointer; display: grid; place-items: center; }
+#search-input { padding-right: 52px !important; }
+
+body.searching .shop-hero, body.searching .shop-stories, body.searching #offers-banner, body.searching .points-checker-container { display: none !important; }
+
+.no-results { grid-column: 1/-1; text-align: center; padding: 30px 16px; color: #64748b; }
+.no-results b { color: #17181d; font-size: 1.1rem; overflow-wrap: anywhere; }
+.no-results p { margin: 6px 0 16px; font-weight: 700; }
+.no-results a, .no-results button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 4px; padding: 0 18px; border: 0; border-radius: 12px; font: inherit; font-weight: 800; text-decoration: none; cursor: pointer; background: #ececf1; color: #17181d; }
+.no-results a { background: #128c4b; color: #fff; }
+
+details.points-checker-container { padding: 0 !important; margin: 0 0 14px !important; }
+details.points-checker-container > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 16px; cursor: pointer; list-style: none; color: #17181d; font-weight: 900; }
+details.points-checker-container > summary::-webkit-details-marker { display: none; }
+details.points-checker-container > summary::after { content: '⌄'; color: var(--stop-red); font-size: 1.4rem; line-height: 1; }
+details.points-checker-container[open] > summary::after { transform: rotate(180deg); }
+details.points-checker-container[open] { padding-bottom: 16px !important; }
+details.points-checker-container > button, details.points-checker-container #check-phone-input { width: calc(100% - 28px) !important; }
+
+.shop-social { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 22px 0 90px; }
+.shop-social a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid #e3e3e9; border-radius: 99px; background: #fff; color: #17181d; font-weight: 800; text-decoration: none; }
+.shop-social i { color: var(--stop-red); font-size: 1.15rem; }
+body.searching .shop-social, body.ap-open .shop-social { display: none; }
+
+.floating-social { transition: transform .22s ease, opacity .22s ease; }
+body.going-down .floating-social { transform: translateX(-80px); opacity: 0; pointer-events: none; }
+
+.quantity-control { gap: 6px !important; }
+.quantity-control button { width: 40px !important; height: 40px !important; flex: 0 0 auto; }
+.quantity-control input { width: 38px !important; height: 36px; padding: 0 !important; flex: 0 1 auto; min-width: 0; }
+
+@media (max-width: 600px) {
+  #search-input, #check-phone-input { font-size: 16px !important; }
+  .shop-hero { min-height: 0; padding: 16px 16px 52px; margin: 4px 0 14px; }
+  .hero-kicker, .hero-copy p { display: none; }
+  .hero-copy h1 { margin: 0 0 12px; font-size: 1.4rem; }
+  .hero-cta { padding: 10px 16px; }
+  .hero-art { top: 0; }
+  .shop-stories { padding: 12px 12px 8px; margin-bottom: 14px; }
+  .stories-heading { margin-bottom: 8px; }
+  .stories-eyebrow, .stories-heading p { display: none; }
+  .stories-heading h2 { font-size: 1.1rem; }
+  .story-item { flex-basis: 66px; gap: 5px; }
+  .story-ring { width: 58px; height: 58px; }
+  .story-art { font-size: 1.3rem; }
+  .section-title { margin-top: 10px !important; }
+  .product-card img.img-fallback { height: 76px !important; padding: 8px !important; }
+  .cd-qty button { width: 38px; height: 38px; }
+  .cd-del { padding: 6px 4px; }
+}

@@ -450,9 +450,20 @@ function productSearchKey(p) {
     return k.s;
 }
 let catalogView = null;       // آخر بحث أو قسم مفتوح
+function clearSearch() {
+    document.getElementById('search-input').value = '';
+    searchProducts();
+}
 function searchProducts() {
     const term = document.getElementById('search-input').value.toLowerCase().trim();
     catalogView = term ? searchProducts : null;
+    if (!isAdmin) {
+        // وقت التفتيش: النتايج بتطلع دغري تحت خانة البحث
+        const was = document.body.classList.contains('searching');
+        document.body.classList.toggle('searching', !!term);
+        if (term || was) window.scrollTo({ top: 0, behavior: 'instant' });
+        document.querySelectorAll('.categories button').forEach((b, i) => b.classList.toggle('active', i === 0));
+    }
     const termN = normSearchText(term);
     // البحث بالاسم (إنجليزي أو عربي، بلا فرق بين أ/ا وة/ه وى/ي) والقسم والباركود
     const filtered = products.filter(p => {
@@ -484,7 +495,7 @@ function searchProducts() {
 // 3. دالة الاستماع للتمرير (Scroll Listener) لزيادة المنتجات تلقائياً
 // =========================================================
 window.addEventListener('scroll', () => {
-    if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 200) {
+    if ((window.innerHeight + window.scrollY) >= document.documentElement.scrollHeight - 900) {
         if (displayedProductsCount < activeFilteredProducts.length) {
             displayedProductsCount += 50; // زيادة 50 منتجاً إضافياً عند النزول لقاع الصفحة
             displayProducts(activeFilteredProducts.slice(0, displayedProductsCount));
@@ -498,6 +509,8 @@ function filterByCategory(category, btn) {
     if(btn) {
         document.querySelectorAll('.categories button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
+        const box = document.getElementById('search-input');
+        if (!isAdmin && box && box.value) { box.value = ''; document.body.classList.remove('searching'); }
     }
     
     const cleanCategory = category.trim();
@@ -619,6 +632,7 @@ function renderDelivery(goodsLbp) {
     return q.fee || 0;
 }
 
+const countWord = (n, one, two, few, many) => n === 1 ? one : n === 2 ? two : `${n} ${n >= 3 && n <= 10 ? few : many}`;
 // 🛒 السلة الجديدة: صورة الصنف، +/-، المجموع ثابت تحت مع زر الطلب
 function renderCartItems() {
     const list = document.getElementById('cart-items-list');
@@ -674,8 +688,8 @@ function renderCartItems() {
     const setText = (id, v) => { const el = document.getElementById(id); if (el) el.innerText = v; };
     setText('total-usd', (totalUsd + feeLbp / rate).toFixed(2));
     setText('total-lbp', totalLbp.toLocaleString());
-    setText('cart-head-count', cart.length ? `${cart.length} صنف · ${pieces} قطعة` : 'فاضية');
-    setText('cart-foot-count', `${pieces} قطعة`);
+    setText('cart-head-count', cart.length ? `${countWord(cart.length, 'صنف واحد', 'صنفين', 'أصناف', 'صنف')} · ${countWord(pieces, 'قطعة وحدة', 'قطعتين', 'قطع', 'قطعة')}` : 'فاضية');
+    setText('cart-foot-count', countWord(pieces, 'قطعة وحدة', 'قطعتين', 'قطع', 'قطعة'));
 
     const details = document.getElementById('cart-details');
     if (details) details.style.display = cart.length ? '' : 'none';
@@ -1985,6 +1999,11 @@ function printInvoice(printWindow) {
 window.onscroll = function() {
     const btn = document.getElementById("backToTop");
     if (btn) btn.style.display = (window.scrollY > 300) ? "flex" : "none";
+    // الأزرار العايمة بتختفي والزبون نازل، حتى ما تغطّي «أضف للسلة»، وبترجع بس يطلع شوي
+    const y = Math.max(0, window.scrollY), last = window.__lastY || 0;
+    if (Math.abs(y - last) < 12) return;
+    document.body.classList.toggle('going-down', y > last && y > 120);
+    window.__lastY = y;
 };
 
 function scrollToTop() {
@@ -2586,6 +2605,10 @@ function updateOffersBanner(productsList) {
     // نختار فقط المنتجات التي عليها عرض وليست نافذة
     const offerProducts = productsList.filter(p => p.oldPrice && parseFloat(p.oldPrice) > parseFloat(p.price) && !p.isOutOfStock);
 
+    // قصة «عروض اليوم» بتبيّن بس إذا في عروض عنجد
+    const dealsStory = document.querySelector('.story-item');
+    if (dealsStory) dealsStory.style.display = offerProducts.length ? '' : 'none';
+
     if (offerProducts.length > 0) {
         if(bannerSection) bannerSection.style.display = 'block';
         if(slider) {
@@ -2600,8 +2623,8 @@ function updateOffersBanner(productsList) {
                             <span class="banner-discount-badge">خصم ${discount}%</span>
                             <h4 style="margin: 5px 0; font-size: 0.9rem;">${product.name}</h4>
                             <div style="display: flex; gap: 8px; align-items: baseline;">
-                                <span style="color: #27ae60; font-weight: bold; font-size: 1.1rem;">$${product.price}</span>
-                                <span style="text-decoration: line-through; color: #888; font-size: 0.8rem;">$${product.oldPrice}</span>
+                                <span style="color: #27ae60; font-weight: bold; font-size: 1.1rem;">$${Number(product.price).toFixed(2)}</span>
+                                <span style="text-decoration: line-through; color: #888; font-size: 0.8rem;">$${Number(product.oldPrice).toFixed(2)}</span>
                             </div>
                             <button onclick="addToCart('${product.id}')" style="background:#27ae60; color:white; border:none; border-radius:4px; padding:4px 10px; cursor:pointer; width:100%; margin-top:5px;">أضف للعرض</button>
                         </div>
@@ -3338,6 +3361,8 @@ function toggleBoxLinkFields() {
 function displayProducts(productsList) {
     const container = document.getElementById('products-container');
     if (!container) return;
+    // الكميات اللي اختارها الزبون وبعد ما كبس «أضف» بتضل محلها لما يكمّل الباقي
+    const chosen = [...container.querySelectorAll('.quantity-control input')].filter(i => i.value !== '1').map(i => [i.id, i.value]);
     container.innerHTML = "";
 
     const sortedProducts = [...productsList].sort((a, b) => {
@@ -3374,10 +3399,15 @@ function displayProducts(productsList) {
     uniqueProducts.forEach(p => { const k = String(p.name || '').trim().toLowerCase(); nameCount[k] = (nameCount[k] || 0) + 1; });
 
     if (!uniqueProducts.length && !isAdmin && productsSource === 'web' && !catalogPartial) {
-        container.innerHTML = '<p style="grid-column:1/-1;width:100%;text-align:center;padding:40px 16px;color:#64748b;font-weight:bold;">ما في أصناف متوفرة هون هلق. جرّب اسم تاني أو قسم تاني.</p>';
+        const term = document.getElementById('search-input').value.trim().slice(0, 60);
+        container.innerHTML = term
+            ? `<div class="no-results"><b>ما لقينا «${xEscImg(term)}»</b><p>يمكن خالص هلق أو مكتوب غير شكل. جرّب كلمة أقصر، أو اسألنا.</p>
+                <a href="https://wa.me/96181479786?text=${encodeURIComponent('مرحبا، عندكن ' + term + '؟')}" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i> اسألنا عالواتساب</a>
+                <button type="button" onclick="clearSearch()">فرجيني كل الأصناف</button></div>`
+            : '<div class="no-results"><b>ما في أصناف متوفرة هون هلق</b><p>جرّب قسم تاني.</p></div>';
     }
     uniqueProducts.forEach(product => {
-        const priceLBP = (parseFloat(product.price) || 0) * exchangeRate;
+        const priceLBP = Math.round((parseFloat(product.price) || 0) * exchangeRate / 500) * 500; // نفس حساب السلة
 
         const now = Date.now();
         const threeDays = 3 * 24 * 60 * 60 * 1000;
@@ -3394,8 +3424,6 @@ function displayProducts(productsList) {
         let isNew = false;
         if (productTime) {
             isNew = (now - productTime) < threeDays;
-        } else if (product.barcode) {
-            isNew = true;
         }
 
         const hasOffer = product.oldPrice && parseFloat(product.oldPrice) > parseFloat(product.price);
@@ -3440,18 +3468,18 @@ function displayProducts(productsList) {
         if (!isEffectivelyOut) {
             quantityHTML = `
             <div class="quantity-control" style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px;">
-                <button onclick="updateQty('${product.id}', -1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">-</button>
+                <button type="button" aria-label="نقّص الكمية" onclick="updateQty('${product.id}', -1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">-</button>
                 <input type="number" id="qty-${product.id}" value="1" min="1" readonly style="width: 40px; text-align: center; border: 1px solid #ddd; border-radius: 5px; font-weight: bold; background: transparent;">
-                <button onclick="updateQty('${product.id}', 1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">+</button>
+                <button type="button" aria-label="زيد الكمية" onclick="updateQty('${product.id}', 1)" style="width: 30px; height: 30px; border-radius: 50%; border: 1px solid #ddd; background: #f8f9fa; cursor:pointer;">+</button>
             </div>`;
         }
 
         const card = document.createElement('div');
         card.className = `product-card ${outOfStockClass}`;
         card.innerHTML = `
-            ${badgeHTML} <img src="${productImageSrc(product)}" loading="lazy" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}';this.classList.add('img-fallback')" class="${productImageSrc(product) === PRODUCT_FALLBACK_IMG ? 'img-fallback' : ''}">
+            ${badgeHTML} <img src="${productImageSrc(product)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${PRODUCT_FALLBACK_IMG}';this.classList.add('img-fallback')" class="${productImageSrc(product) === PRODUCT_FALLBACK_IMG ? 'img-fallback' : ''}">
             ${adminButtons}
-            <h3>${product.name}</h3>
+            <h3>${xEscImg(product.name)}</h3>
             ${product.barcode && nameCount[String(product.name || '').trim().toLowerCase()] > 1 ? `<p class="same-name-code" dir="ltr" style="margin:-4px 0 6px;font-size:.72rem;color:#64748b;">🔖 ${xEscImg(String(product.barcode))}</p>` : ''}
             ${product.nameAr && product.nameAr !== product.name ? `<p style="margin:-4px 0 6px;font-size:.8rem;color:#64748b;font-weight:bold;">${xEscImg(product.nameAr)}</p>` : ''}
             <div class="price-container">
@@ -3470,6 +3498,7 @@ function displayProducts(productsList) {
         `;
         container.appendChild(card);
     });
+    chosen.forEach(([id, v]) => { const i = document.getElementById(id); if (i) i.value = v; });
 }
 // 🔍 الزبون بيكبس عالصورة ليشوفها كبيرة (زر الرجوع بالتلفون بيسكّرها)
 function openProductPhoto(src, name, price) {

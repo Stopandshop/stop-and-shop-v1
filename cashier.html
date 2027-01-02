@@ -16,7 +16,6 @@
     <script src="product-sync.js"></script>
     <script src="auth-gate.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     
     <link rel="icon" type="image/jpeg" href="logo.jpg">
 
@@ -5554,65 +5553,12 @@
 
         if (!rawPhone && !wsName) return;
 
-        const customerTitle = wsName ? `زبون جملة: ${wsName}` : `الزبون: ${rawPhone}`;
-        const rowsHtml = (snapshotData.items || []).map(item => {
-            const lineTotal = (Number(item.price) || 0) * (Number(item.qty) || 1);
-            return `
-                <tr>
-                    <td style="padding:6px;border-bottom:1px solid #ddd;text-align:right;">${item.name}</td>
-                    <td style="padding:6px;border-bottom:1px solid #ddd;text-align:center;">${qtyText(item)}</td>
-                    <td style="padding:6px;border-bottom:1px solid #ddd;text-align:left;">$${lineTotal.toFixed(2)}</td>
-                </tr>`;
-        }).join('');
-
-        const pdfContainer = document.createElement('div');
-        pdfContainer.style.cssText = 'width: 76mm; padding: 10px; font-family: Arial, sans-serif; direction: rtl; color: #111; background: #fff;';
-        pdfContainer.innerHTML = `
-            <div style="text-align:center;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:8px;">
-                <h2 style="margin:0;font-size:18px;">STOP & SHOP</h2>
-                <div style="font-size:12px;">فاتورة رقم: <b>#${invoiceSerial}</b></div>
-                <div style="font-size:12px;">${customerTitle}</div>
-                <div style="font-size:11px;color:#555;">${new Date().toLocaleString('ar-LB')}</div>
-            </div>
-            <table style="width:100%;border-collapse:collapse;font-size:12px;">
-                <thead>
-                    <tr style="background:#f3f4f6;">
-                        <th style="padding:6px;text-align:right;">الصنف</th>
-                        <th style="padding:6px;text-align:center;">الكمية</th>
-                        <th style="padding:6px;text-align:left;">الإجمالي</th>
-                    </tr>
-                </thead>
-                <tbody>${rowsHtml}</tbody>
-            </table>
-            <div style="margin-top:10px;border-top:2px solid #111;padding-top:8px;font-size:13px;">
-                <div>الإجمالي بالليرة: <b>${snapshotData.totalLBP.toLocaleString()} L.L</b></div>
-                <div>الصافي بالدولار: <b>$${snapshotData.totalUSD.toFixed(2)}</b></div>
-                ${snapshotData.pointsEarned > 0 ? `<div>نقاط الولاء المكتسبة: <b>+${snapshotData.pointsEarned}</b></div>` : ''}
-            </div>
-        `;
-
-        const fileName = `Invoice_${invoiceSerial}_${(rawPhone || 'Customer').replace(/\D/g, '')}.pdf`;
-
-        if (typeof html2pdf !== 'undefined') {
-            try {
-                await html2pdf().set({
-                    margin: 3,
-                    filename: fileName,
-                    image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true },
-                    jsPDF: { unit: 'mm', format: [80, 180], orientation: 'portrait' }
-                }).from(pdfContainer).save();
-                showToast(`📄 تم تحميل ملف PDF: ${fileName}`, 'success');
-            } catch (err) {
-                console.error('تعذر توليد ملف PDF:', err);
-            }
-        }
-
-        if (waPhone) {
-            const text = encodeURIComponent(
-                `مرحباً بكم في *Stop & Shop*\nتم إصدار فاتورتكم رقم *#${invoiceSerial}* بصيغة PDF.\n• الإجمالي: *${snapshotData.totalLBP.toLocaleString()} L.L* ($${snapshotData.totalUSD.toFixed(2)})\nيرجى إرفاق ملف PDF المحمّل (${fileName}) للزبون.`
-            );
-            window.open(`https://wa.me/${waPhone}?text=${text}`, '_blank');
+        // نفس تصميم الفاتورة اللي بيطلع من «مراجعة الفواتير» (pos-tools.js)
+        try {
+            await sendInvoicePdf({ ...snapshotData, invoiceNumber: invoiceSerial, wholesaleName: wsName }, waPhone);
+        } catch (err) {
+            console.error('تعذر توليد ملف PDF:', err);
+            showToast('⚠️ ما قدرت اعمل ملف الفاتورة. جرّب من «مراجعة الفواتير»', 'error');
         }
     }
 
@@ -5839,7 +5785,10 @@
         if (hasSelectedCustomer && typeof generateInvoicePDFAndShareWhatsApp === 'function') {
             offerWhatsAppShare(invoiceSerial, {
                 customerPhone: customerPhoneVal,
-                items: currentCartCopy.map(i => ({ name: i.name || '', qty: i.qty || 1, price: i.price || 0 })),
+                items: invoicePayload.items,
+                date: invoicePayload.date,
+                discountUSD: totalDiscountUSD,
+                paymentMeta: { ...paymentMetaObj, ...(debtInfo ? { debtUSD: debtInfo.amountUSD, debtLBP: Math.abs(debtInfo.amountUSD - totalUSD) < 0.01 ? totalLBP : Math.round(debtInfo.amountUSD * rate / 500) * 500 } : {}) },
                 totalUSD: totalUSD,
                 totalLBP: totalLBP,
                 pointsEarned: pointsToSave,

@@ -231,7 +231,7 @@ function invoiceSheetHTML(s) {
 // ============================================================
 const INVOICE_LOGO = 'data:image/jpeg;base64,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U8fSornxpYWxmYWt9Nb2yobq4iiBS33ANhuc5AIJwDiqzeBtIZLu0eVpGnsI7VPNVHeFEDKHUkZB5/QVJN4Mgla4gXVLuK0vAhvLVCuJyFC5zjK7goBweaBFy28Wafda1/Zax3KymV4UlaP927ooYgEH+6Qa3ax9M8N2Gl6heX0cayXNzM0gkdBujBAGxT/d+WtigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAMrV9Kk1KSCSK4EEtuHaKTbuKSHGGx34DAj3qgnhh4lMMd0UtQSUjRmUj7+MkH+84P4V0lFS4pu5rGtOMeVPQxJNDludNWzurgSZuPNdsHJ6kY9wcH8KpP4ZvVR/KvlMkpDyv8yZlIwZPlPXjgHjB9q6iihwTGq81sc43h27FytxFqLpIFkDHJO4uxIPJ/hBGB0yOnpNomhz6bdfaLifzpGg8piXZiMMSMZ7c/nW7RRyq9wdebXKwoooqjEKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/9k=';
 async function invoicePdfPages(s) {
-    const W = 1240, H = 1754, M = 80, R = W - M, G = '#0f766e';
+    const W = 1240, H = 1754, M = 80, R = W - M, G = '#c8102e', INK = '#17181d';
     const font = (px, w = 700) => `${w} ${px}px Cairo, Tahoma, Arial, sans-serif`;
     try { await Promise.race([Promise.all([400, 700, 900].map(w => document.fonts.load(font(30, w), 'فاتورة 12'))), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
     const logo = new Image();
@@ -253,9 +253,10 @@ async function invoicePdfPages(s) {
         });
         return out.length > 3 ? [...out.slice(0, 2), out[2] + '…'] : out;
     };
+    const box = (x, yy, w, h, r) => { c.beginPath(); c.roundRect(x, yy, w, h, r); c.fill(); };
     const X = { no: R - 25, name: R - 65, qty: 625, price: 495, usd: 345, lbp: 175 };
     const head = () => {
-        c.fillStyle = G; c.fillRect(M, y, R - M, 52);
+        c.fillStyle = INK; box(M, y, R - M, 52, 12);
         const o = { color: '#fff', align: 'center' };
         text('#', X.no, y + 36, 25, o); text('الصنف', X.name, y + 36, 25, { color: '#fff' });
         text('الكمية', X.qty, y + 36, 25, o); text('السعر', X.price, y + 36, 25, o); text('المجموع $', X.usd, y + 36, 25, o); text('المجموع ل.ل', X.lbp, y + 36, 25, o);
@@ -266,6 +267,7 @@ async function invoicePdfPages(s) {
         cv.width = W; cv.height = H;
         c = cv.getContext('2d');
         c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+        c.fillStyle = G; c.fillRect(0, 0, W, 16);
         pages.push(cv);
         y = M;
     };
@@ -276,31 +278,46 @@ async function invoicePdfPages(s) {
     text(s.bills ? 'فاتورة غير مدفوعة' : 'فاتورة', M, y + 45, 44, { w: 900, color: G, align: 'left' });
     if (!s.bills) text('#' + s.invoiceNumber, M, y + 85, 26, { align: 'left', dir: 'ltr' });
     text(new Date(s.date).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }), M, y + 120, 26, { w: 400, align: 'left', dir: 'ltr' });
-    y += 150; c.fillStyle = G; c.fillRect(M, y, R - M, 6); y += 30;
-    const who = [s.wholesaleName, s.customerPhone && `\u2066${s.customerPhone}\u2069`].filter(Boolean).join(' · ');
-    if (who) { text('الزبون: ' + who, R, y + 24, 28, { max: R - M }); y += 50; }
+    y += 160;
+    // الزبون عاليمين، وعدد الأصناف والقطع عالشمال
+    const phone = s.customerPhone ? `\u2066${s.customerPhone}\u2069` : '', who = s.wholesaleName || phone, list = s.items || [];
+    const pieces = list.reduce((a, it) => a + (it.grams ? 1 : Number(it.qty) || 1), 0);
+    const word = (v, one, two, few, many) => v === 1 ? one : v === 2 ? two : `${n(v)} ${v % 100 >= 3 && v % 100 <= 10 ? few : many}`;
+    const count = s.bills || !Number.isInteger(pieces) ? '' : `${word(list.length, 'صنف واحد', 'صنفين', 'أصناف', 'صنف')} · ${word(pieces, 'قطعة وحدة', 'قطعتين', 'قطع', 'قطعة')}`;
+    if (who || count) {
+        const h = who && !s.bills ? 92 : 56;
+        c.fillStyle = '#f4f4f6'; box(M, y, R - M, h, 14);
+        if (s.bills) text('الزبون: ' + [s.wholesaleName, phone].filter(Boolean).join(' · '), R - 24, y + 38, 28, { color: INK, max: R - M - 48 });
+        else if (who) {
+            text('الزبون', R - 24, y + 34, 21, { w: 400, color: '#64748b' });
+            text(who, R - 24, y + 72, 33, { w: 900, color: INK, max: 620 });
+        }
+        if (!s.bills && who && phone && who !== phone) text(phone, M + 24, y + (count ? 38 : 56), 26, { align: 'left', dir: 'ltr' });
+        if (count) text(count, M + 24, y + (who ? (phone && who !== phone ? 74 : 56) : 37), 24, { w: 400, color: '#475569', align: 'left' });
+        y += h + (s.bills ? 14 : 22);
+    }
     head();
     (s.items || []).forEach((it, k) => {
         if (it.band) { // فاتورة الدين: عنوان كل فاتورة، وتحت أصنافها الباقي منها
             const h = it.end ? 50 : 56;
             if (y + h + (it.end ? 0 : 120) > H - M - 30) { page(); head(); }
-            c.fillStyle = it.end ? '#fff1f2' : '#ccfbf1'; c.fillRect(M, y, R - M, h);
-            const o = { w: 900, color: it.end ? '#be123c' : '#115e59' };
+            c.fillStyle = it.end ? '#fff1f2' : '#e5e7eb'; c.fillRect(M, y, R - M, h);
+            const o = { w: 900, color: it.end ? '#be123c' : INK };
             text(it.band, R - 20, y + 37, 26, { ...o, max: 690 });
             text(it.side, M + 20, y + 37, 26, { ...o, align: 'left', max: 340 });
             y += h + (it.end ? 16 : 0);
             return;
         }
-        const names = wrap(it.name || 'صنف', X.name - X.qty - 75, 27), price = Number(it.price) || 0, sum = price * (Number(it.qty) || 1);
+        const names = wrap(it.name || 'صنف', X.name - X.qty - 60, 27), price = Number(it.price) || 0, sum = price * (Number(it.qty) || 1);
         const h = names.length * 34 + (it.barcode ? 26 : 0) + 18, mid = y + h / 2 + 9;
         if (y + h > H - M - 30) { page(); head(); return row(); }
         row();
         function row() {
             const at = y, mm = at + h / 2 + 9, num = { align: 'center', dir: 'ltr', w: 400 };
-            if (k % 2) { c.fillStyle = '#f1f5f9'; c.fillRect(M, at, R - M, h); }
-            c.fillStyle = '#cbd5e1'; c.fillRect(M, at + h - 1, R - M, 1);
+            if (k % 2) { c.fillStyle = '#f8f8fa'; c.fillRect(M, at, R - M, h); }
+            c.fillStyle = '#e2e3e8'; c.fillRect(M, at + h - 1, R - M, 1);
             text(String(it.no || k + 1), X.no, mm, 24, num);
-            names.forEach((t, j) => text(t, X.name, at + 34 + j * 34, 27, { max: X.name - X.qty - 75 }));
+            names.forEach((t, j) => text(t, X.name, at + 34 + j * 34, 27, { max: X.name - X.qty - 60 }));
             if (it.barcode) text(String(it.barcode), X.name, at + 28 + names.length * 34, 20, { w: 400, color: '#64748b', dir: 'ltr' });
             text(qtyText(it), X.qty, mm, 26, { align: 'center' });
             text(usd(price), X.price, mm, 25, num); text(usd(sum), X.usd, mm, 26, { ...num, w: 700 });
@@ -312,7 +329,7 @@ async function invoicePdfPages(s) {
     if (y + 330 > H - M) page();
     y += 25;
     const sums = (a, u, l, color, big) => {
-        if (big) { c.fillStyle = G; c.fillRect(M, y, 780, 68); }
+        if (big) { c.fillStyle = G; box(M, y, 780, 68, 14); }
         const px = big ? 36 : 28, base = y + (big ? 47 : 32), o = { color: big ? '#fff' : color, w: big ? 900 : 700 };
         text(a, M + 760, base, px, o);
         if (u) text(u, M + 325, base, px, { ...o, align: 'left', dir: 'ltr' });
@@ -326,11 +343,20 @@ async function invoicePdfPages(s) {
     sums(s.bills ? 'المطلوب دفعه' : d ? 'بعد الخصم' : 'المجموع', usd(s.totalUSD), ll(Number(s.totalLBP) || 0), '', true);
     if (kind) sums('الدفع', '', kind === 'Wish' ? 'Wish Money' : 'بطاقة', '#1e293b');
     if (debt) sums('باقي دين', '', debt, '#be123c');
-    text('شكراً لزيارتكم', W / 2, y + 60, 28, { align: 'center', color: '#475569' });
+    if (s.pointsEarned > 0) sums('نقاط هالفاتورة', '', `\u2066+${n(s.pointsEarned)}\u2069 نقطة`, '#b45309');
+    text('شكراً لزيارتكم', W / 2, y + 62, 30, { align: 'center', color: INK });
+    text('STOP & SHOP · Mini Market', W / 2, y + 98, 21, { align: 'center', w: 400, color: '#94a3b8', dir: 'ltr' });
+    y += 98;
     if (pages.length > 1) pages.forEach((p, k) => { c = p.getContext('2d'); text(`${k + 1} / ${pages.length}`, W / 2, H - 40, 22, { align: 'center', w: 400, color: '#64748b', dir: 'ltr' }); });
+    else if (!s.bills && y + 70 < H) { // فاتورة قصيرة: منقصّ الفراغ الأبيض، فبتبيّن كبيرة عالتلفون
+        const cut = document.createElement('canvas');
+        cut.width = W; cut.height = Math.round(Math.max(y + 70, 877));
+        cut.getContext('2d').drawImage(pages[0], 0, 0);
+        pages[0] = cut;
+    }
     return pages;
 }
-// ملف PDF بسيط: كل صفحة صورة A4
+// ملف PDF بسيط: كل صفحة صورة بعرض A4
 function pagesToPdf(pages) {
     const enc = new TextEncoder(), parts = [], at = [];
     let size = 0;
@@ -346,8 +372,8 @@ function pagesToPdf(pages) {
     obj(2, `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`);
     pages.forEach((cv, i) => {
         const id = 3 + i * 3, jpg = Uint8Array.from(atob(cv.toDataURL('image/jpeg', 0.88).split(',')[1]), ch => ch.charCodeAt(0));
-        const draw = enc.encode('q 595.28 0 0 841.89 0 0 cm /I Do Q');
-        obj(id, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Resources<</XObject<</I ${id + 1} 0 R>>>>/Contents ${id + 2} 0 R>>`);
+        const high = (595.28 * cv.height / cv.width).toFixed(2), draw = enc.encode(`q 595.28 0 0 ${high} 0 0 cm /I Do Q`);
+        obj(id, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 ${high}]/Resources<</XObject<</I ${id + 1} 0 R>>>>/Contents ${id + 2} 0 R>>`);
         obj(id + 1, `<</Type/XObject/Subtype/Image/Width ${cv.width}/Height ${cv.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>`, jpg);
         obj(id + 2, `<</Length ${draw.length}>>`, draw);
     });
@@ -356,12 +382,20 @@ function pagesToPdf(pages) {
     return new Blob(parts, { type: 'application/pdf' });
 }
 let invoiceWa = null;
+async function invoicePdfFile(s) {
+    return new File([pagesToPdf(await invoicePdfPages(s))], `${s.bills ? 'Unpaid' : 'Invoice'}-${String(s.invoiceNumber).replace(/[^\w-]/g, '')}.pdf`, { type: 'application/pdf' });
+}
+// زر «بعتها واتساب» بعد الحفظ
+async function sendInvoicePdf(s, num) {
+    invoiceWa = { s, file: await invoicePdfFile(s) };
+    sendInvoiceChat(num);
+}
 async function openInvoiceWhatsApp(i) {
     const s = i && i.bills ? i : window.archivedInvoicesCache?.[i], box = document.getElementById('inv-wa');
     if (!s || !box) return;
     box.innerHTML = '<div style="padding:8px;text-align:center;font-weight:800;color:#15803d;">⏳ عم جهّز الملف...</div>';
     try {
-        const file = new File([pagesToPdf(await invoicePdfPages(s))], `${s.bills ? 'Unpaid' : 'Invoice'}-${String(s.invoiceNumber).replace(/[^\w-]/g, '')}.pdf`, { type: 'application/pdf' });
+        const file = await invoicePdfFile(s);
         if (!box.isConnected) return;
         invoiceWa = { s, file };
     } catch (e) {
@@ -393,10 +427,14 @@ function chatInvoicePdf() {
     if (raw && digits.length < 7) { showToast('⚠️ الرقم ناقص', 'warning'); return; }
     // رقم من برّا لبنان بينكتب مع + أو 00
     const num = /^(\+|00)/.test(raw) ? digits.replace(/^00/, '') : formatLebanonWhatsAppNumber(raw);
+    sendInvoiceChat(num);
+}
+function sendInvoiceChat(num) {
+    const { s } = invoiceWa;
     const msg = `${s.bills ? `مرحبا ${s.wholesaleName}، هيدي فاتورة حسابك غير المدفوع عند Stop & Shop` : `مرحبا، هيدي فاتورتك من Stop & Shop\nرقم #${s.invoiceNumber}`}\nالمجموع: ${Number(s.totalLBP).toLocaleString('en-US')} ل.ل ($${Number(s.totalUSD).toFixed(2)})`;
     downloadInvoicePdf();
-    window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
-    showToast('📄 نزل الملف ' + invoiceWa.file.name + '. اسحبو عالمحادثة', 'success');
+    if (num != null) window.open(`https://wa.me/${num}?text=${encodeURIComponent(msg)}`, '_blank');
+    showToast('📄 نزل الملف ' + invoiceWa.file.name + (num != null ? '. اسحبو عالمحادثة' : ''), 'success');
 }
 async function shareInvoicePdf() {
     if (!invoiceWa) return;

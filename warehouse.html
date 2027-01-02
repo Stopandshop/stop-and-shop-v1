@@ -81,7 +81,7 @@
         <h2 style="margin:6px 0;">المستودع</h2>
         <p class="muted">نفس رمز الجردة</p>
         <input id="emp-input" placeholder="اسمك" autocomplete="name">
-        <input id="pin-input" type="password" inputmode="numeric" placeholder="الرمز السري" onkeydown="if(event.key==='Enter')doLogin()">
+        <input id="pin-input" type="text" style="-webkit-text-security:disc;" autocomplete="off" spellcheck="false" inputmode="numeric" placeholder="الرمز السري" onkeydown="if(event.key==='Enter')doLogin()">
         <button class="btn b-blue full" style="margin-top:8px;" onclick="doLogin()">دخول</button>
     </div>
 </div>

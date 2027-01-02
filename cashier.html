@@ -915,7 +915,7 @@
                 <h3 style="color: var(--dark); margin: 10px 0; font-weight: 700;">دخول الإدارة</h3>
             </div>
             <p style="color: #718093; font-size: 0.95rem;">هذه المنطقة محمية، يرجى إدخال الرمز السري</p>
-            <input type="password" id="adminLoginInput" placeholder="••••" onkeydown="if(event.key==='Enter') checkAndShowDashboard()">
+            <input type="text" style="-webkit-text-security:disc;" autocomplete="off" spellcheck="false" id="adminLoginInput" placeholder="••••" onkeydown="if(event.key==='Enter') checkAndShowDashboard()">
             <div class="modal-buttons" style="display: flex; gap: 12px;">
                 <button onclick="checkAndShowDashboard()" class="btn-confirm-admin">دخول</button>
                 <button onclick="closeAdminPassModal()" class="btn-cancel">إلغاء</button>
@@ -1450,7 +1450,7 @@
         <h3 style="margin: 0 0 5px 0; font-size: 1.3rem;">النظام مقفل مؤقتاً</h3>
         <p style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 20px;">أدخل كلمة المرور لإلغاء القفل واستكمال العمل</p>
         
-        <input type="password" id="lock-screen-pass" placeholder="****" onkeydown="if(event.key==='Enter') unlockPOS()" style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: white; text-align: center; font-size: 1.4rem; letter-spacing: 5px; margin-bottom: 15px; outline: none;">
+        <input type="text" autocomplete="off" spellcheck="false" id="lock-screen-pass" placeholder="****" onkeydown="if(event.key==='Enter') unlockPOS()" style="-webkit-text-security:disc; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: white; text-align: center; font-size: 1.4rem; letter-spacing: 5px; margin-bottom: 15px; outline: none;">
         
         <button onclick="unlockPOS()" style="width: 100%; background: #10b981; color: white; border: none; padding: 12px; border-radius: 10px; font-weight: bold; font-size: 1rem; cursor: pointer; transition: 0.2s;">
             <i class="fas fa-key"></i> فتح الشاشة

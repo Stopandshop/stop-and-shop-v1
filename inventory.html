@@ -182,7 +182,7 @@
         <i class="fas fa-boxes-stacked" style="font-size: 2.6rem; color: var(--primary);"></i>
         <h3 style="margin: 10px 0 4px;">الجردة وإدارة المخزون</h3>
         <p style="color: var(--muted); font-size: .88rem; margin: 0;">أدخل الرمز السري للمتابعة</p>
-        <input type="password" id="pin-input" inputmode="numeric" autocomplete="off" onkeydown="if(event.key==='Enter') checkPin()">
+        <input type="text" style="-webkit-text-security:disc;" id="pin-input" inputmode="numeric" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter') checkPin()">
         <input type="text" id="emp-input" placeholder="اسم الموظف الذي يقوم بالجرد" style="font-size: 1rem; letter-spacing: 0;">
         <button class="btn btn-primary btn-big" style="width: 100%;" onclick="checkPin()">دخول</button>
     </div>

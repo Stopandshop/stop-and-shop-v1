@@ -97,12 +97,13 @@ function mgModal(id, icon, title, sub, body, width = 900, cls = '') {
 }
 
 // ---------- 🔒 الرمز السري: نافذة بنجوم بدل صندوق المتصفح اللي كان يبيّن الرمز ----------
+// الخانة نوعها text بنقاط مش password: المتصفح كان يعبّيها لحالو بكلمة سر محفوظة
 let mgPin = null;
 // opts.check: فحص خاص بدل رمز الإدارة (بيرجّع true أو نص الغلط). opts.show: بيبيّن الأرقام (لرمز جديد)
 function askPin(kind, label, message, opts = {}) {
     if (mgPin) mgPin.done(false);
     return new Promise(res => {
-        const w = mgModal('mgPin', 'lock', xEsc(opts.title || 'الرمز السري'), xEsc(message), `<input id="mg-pin-in" class="mg-in" type="${opts.show ? 'text' : 'password'}" inputmode="numeric" autocomplete="off" aria-label="الرمز السري"><div class="err" role="alert"></div>
+        const w = mgModal('mgPin', 'lock', xEsc(opts.title || 'الرمز السري'), xEsc(message), `<input id="mg-pin-in" class="mg-in" type="text" ${opts.show ? '' : 'style="-webkit-text-security:disc" '}inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="الرمز السري"><div class="err" role="alert"></div>
             <div class="mg-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-k="${n}">${n}</button>`).join('')}<button type="button" data-k="del" aria-label="امسح">⌫</button><button type="button" data-k="0">0</button><button type="button" data-k="ok" class="go">${opts.ok || 'دخول'}</button></div>`, 370, 'mg-pin');
         w.style.zIndex = 2147482000;
         const inp = w.querySelector('input'), err = w.querySelector('.err');
